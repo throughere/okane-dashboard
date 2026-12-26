@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiError, Conflict, ReloadRequired, Unauthorized, type Api, type WireDoc, type WirePut } from "#lib/client/api.ts";
@@ -95,6 +95,172 @@ describe("option names", () => {
     expect(await okane("tx", "--search", "show")).toBe("Nothing found");
     expect(JSON.parse(await okane("--search", "silpo", "tx", "--json")).total).toBe(1);
     expect(tidy(["--min", "-5", "--search", "--json"])).toEqual(["--min=-5", "--search", "--json"]);
+  });
+});
+
+describe("changes", () => {
+  const json = async (...argv: string[]) => JSON.parse(await okane(...argv, "--json"));
+
+  test("a rule changes only where asked", async () => {
+    await okane("rules", "add", "--name", "Shop", "--when", "payee contains silpo", "--category", "Food");
+    await okane("rules", "set", "shop", "--priority", "5");
+    expect(await json("rules", "show", "Shop")).toMatchObject({ priority: 5, on: true, match: "all", conditions: ["payee contains silpo"], category: "Food", payee: null, leftOut: false });
+    await okane("rules", "set", "Shop", "--name", "Cafes", "--when", "payee contains aroma", "--when", "amount lt -50", "--any", "--on", "no", "--payee", "Cafe", "--category", "");
+    expect(await json("rules", "show", "Cafes")).toMatchObject({
+      priority: 5, on: false, match: "any", conditions: ["payee contains aroma", "amount lt -50"], category: null, payee: "Cafe", transactions: 0,
+    });
+    await okane("rules", "enable", "Cafes");
+    expect((await json("rules", "show", "Cafes")).transactions).toBe(2);
+    expect(await refused("rules", "set", "Cafes", "--payee", "")).toBe("Choose what the rule does");
+    expect(await refused("rules", "set", "Cafes")).toStartWith("Add what to change: --name");
+    expect(await refused("rules", "set", "Nope", "--order", "1")).toStartWith("No rule “Nope”.");
+    await okane("rules", "add", "--name", "cafes", "--when", "payee contains x", "--left-out");
+    expect(await refused("rules", "delete", "Cafes", "--yes")).toStartWith("2 rules are called “Cafes”.");
+  });
+
+  test("several transactions at once", async () => {
+    expect(await okane("tx", "set", shop.id, cafe.id, "--category", "food", "--dry")).toBe("Would change 2 transactions. Nothing saved.");
+    expect((await json("tx", "set", shop.id, cafe.id, "--category", "food", "--status", "pending")).transactions).toMatchObject([{ category: "Food", status: "pending" }, { category: "Food" }]);
+    await okane("tx", "revert", shop.id, cafe.id);
+    expect(await first()).toMatchObject({ category: null, status: "booked" });
+    expect(await refused("tx", "set", shop.id, "--status", "gone")).toBe("--status can be booked, pending, information");
+  });
+
+  test("only cash entries are deleted", async () => {
+    await okane("accounts", "add-cash", "Wallet");
+    const { id } = await json("tx", "add", "--account", "Wallet", "--amount", "-5", "--note", "tip");
+    expect((await json("tx", "show", id)).note).toBe("tip");
+    expect(await refused("tx", "delete", id)).toBe("Delete 1 transaction? Add --yes");
+    expect(await refused("tx", "delete", id, shop.id, "--yes")).toBe("Only cash entries can be deleted");
+    expect(await okane("tx", "delete", id, "--yes")).toBe("Deleted");
+    expect(docs.has(id)).toBe(false);
+  });
+
+  test("categories and groups", async () => {
+    await okane("groups", "add", "Home");
+    await okane("groups", "set", "home", "--kind", "income");
+    expect(await json("groups")).toMatchObject([{ group: "Home", kind: "income" }]);
+    await okane("tx", "set", shop.id, "--category", "Food");
+    await okane("categories", "set", "Food", "--icon", "🛒", "--color", "green", "--group", "Home");
+    await okane("categories", "set", "Food", "--name", "Groceries");
+    expect((await json("categories")).categories).toMatchObject([{ category: "Groceries", group: "Home", icon: "🛒", colour: "green", transactions: 1 }]);
+    await okane("categories", "set", "Groceries", "--group", "", "--icon=");
+    expect((await json("categories")).categories).toMatchObject([{ group: null, icon: null, colour: "green" }]);
+    await okane("categories", "add", "Taxi", "--colour", "#4f9d69");
+    expect(await refused("categories", "set", "Taxi", "--name", "groceries")).toStartWith("“groceries” already exists.");
+    expect(await refused("categories", "set", "Taxi", "--colour", "blurple")).toStartWith("No colour “blurple”.");
+    expect(await refused("categories", "set", "Taxi", "--icon", "ab")).toBe("--icon needs one emoji");
+  });
+
+  test("things", async () => {
+    await okane("things", "add", "Laptop", "--price", "1200.50", "--currency", "USD", "--tx", shop.id);
+    expect(await json("things", "show", "laptop")).toMatchObject({ price: 1200.5, currency: "USD", bought: "2026-11-05", transactions: [shop.id], sold: null });
+    await okane("things", "set", "Laptop", "--used-today", "600", "--note", "work");
+    await okane("things", "set", "Laptop", "--sold", "500", "--sold-on", "2026-12-01");
+    expect(await json("things", "show", "Laptop")).toMatchObject({ price: 1200.5, usedToday: 600, note: "work", sold: 500, soldOn: "2026-12-01", transactions: [shop.id] });
+    await okane("things", "set", "Laptop", "--sold", "", "--tx", "");
+    expect(await json("things", "show", "Laptop")).toMatchObject({ sold: null, soldOn: null, transactions: [], bought: "2026-11-05" });
+    expect(await refused("things", "set", "Laptop", "--sold-on", "2026-12-01")).toBe("Add --sold <price>");
+    expect(await refused("things", "add", "Desk")).toBe("Enter a price");
+    const [photo, text] = [join(config, "a.png"), join(config, "a.txt")];
+    writeFileSync(photo, Buffer.from("89504e470d0a1a0a", "hex"));
+    writeFileSync(text, "hello");
+    await okane("things", "set", "Laptop", "--photo", photo);
+    expect((await json("things", "show", "Laptop")).photo).toBe("file");
+    await okane("things", "set", "Laptop", "--photo", "https://example.com/a.png");
+    expect((await json("things", "show", "Laptop")).photo).toBe("https://example.com/a.png");
+    expect(await refused("things", "set", "Laptop", "--photo", text)).toBe("The photo must be JPEG, PNG or WebP");
+    expect(await okane("things", "delete", "Laptop", "--dry")).toBe("Would delete 1 thing. Nothing saved.");
+    expect(await okane("things", "delete", "Laptop", "--yes")).toBe("Deleted");
+  });
+
+  test("dashboards", async () => {
+    await okane("dashboards", "add", "Main");
+    await okane("dashboards", "set", "Main", "--name", "Home", "--currency", "eur", "--from", "2026-11-01", "--to", "2026-11-30");
+    expect(await json("dashboards")).toMatchObject([{ name: "Home", period: "2026-11-01 – 2026-11-30", currency: "EUR", widgets: 0 }]);
+    for (const period of ["this-month", "last-month", "this-year", "last-year", "all", "12m", "2y", "2026-11"]) {
+      await okane("dashboards", "set", "Home", "--period", period);
+      expect((await json("dashboards"))[0].period).toBe(period);
+    }
+    expect(await refused("dashboards", "set", "Home", "--period", "soon")).toStartWith("--period can be this-month");
+    expect(await refused("dashboards", "delete", "Home", "--yes")).toBe("You need at least one dashboard");
+  });
+
+  test("widgets", async () => {
+    await okane("dashboards", "add", "Main");
+    await okane("widgets", "add", "Shops", "--by", "payee", "--limit", "5", "--period", "2026-11", "--except", "account Black", "--except", "category uncategorised");
+    expect((await json("widgets", "show", "Shops")).settings).toMatchObject({
+      chart: "bars", show: "spending", by: "payee", limit: 5, period: "2026-11", sort: "biggest", currency: "dashboard", except: ["account Black", "or category uncategorised"],
+    });
+    await okane("widgets", "set", "Shops", "--except", "", "--sort", "smallest");
+    expect(await json("widgets", "show", "Shops")).toMatchObject({
+      on: ["Main"], currency: "UAH", rows: [{ name: "Aroma Kava", value: -70 }, { name: "Silpo", value: -120.5 }], settings: { except: [], limit: 5 },
+    });
+    await okane("widgets", "set", "Shops", "--chart", "stacked", "--by", "month", "--split", "payee", "--month-shift", "-5,-5", "--name", "By month");
+    expect((await json("widgets", "show", "By month")).settings).toMatchObject({ chart: "stacked", by: "month", split: "payee", "month-shift": "-5,-5", period: "2026-11" });
+    await okane("widgets", "add", "Second", "--chart", "number", "--show", "income", "--compare", "previous");
+    await okane("widgets", "copy", "Second", "--on", "Main");
+    await okane("widgets", "place", "Second (copy)", "--position", "1", "--width", "full");
+    expect((await json("dashboards", "show", "Main")).widgets).toMatchObject([{ widget: "Second (copy)", width: "full" }, { widget: "By month" }, { widget: "Second", width: "quarter" }]);
+    await okane("widgets", "remove", "By month");
+    expect((await json("widgets"))).toMatchObject([{ name: "By month", on: [] }, { on: ["Main"] }, { on: ["Main"] }]);
+    expect(await okane("widgets", "place", "By month", "--position", "2")).toBe("Added to Main");
+    expect((await json("dashboards", "show", "Main")).widgets.map((w: { widget: string }) => w.widget)).toEqual(["Second (copy)", "By month", "Second"]);
+    expect(await refused("widgets", "delete", "Second")).toBe("Delete the widget “Second” from Main? Add --yes");
+    expect(await okane("widgets", "delete", "Second", "--yes")).toBe("Deleted");
+  });
+
+  test("widget filters joined with and, or", async () => {
+    await okane("dashboards", "add", "Main");
+    await okane("categories", "add", "Cafes");
+    await okane("groups", "add", "Home");
+    await okane("tx", "set", shop.id, "--category", "Food");
+    await okane("widgets", "add", "W", "--by", "payee");
+    const set = async (option: string, ...conds: string[]) => {
+      await okane("widgets", "set", "W", "--only", "", "--except", "");
+      await okane("widgets", "set", "W", ...conds.flatMap((c) => [option, c]));
+      const { settings, rows } = await json("widgets", "show", "W");
+      const [widget] = [...docs.values()].filter((d) => d.kind === "widget").map((d) => (d.data as { config: { filters: object } }).config.filters);
+      const shown = settings[option.slice(2)] as string[];
+      await okane("widgets", "set", "W", ...shown.flatMap((c) => [option, c]));
+      expect([...docs.values()].filter((d) => d.kind === "widget").map((d) => (d.data as { config: { filters: object } }).config.filters)).toEqual([widget]);
+      return { shown, names: rows.map((r: { name: string }) => r.name) };
+    };
+    expect(await set("--only", "category Cafes", "account Black")).toEqual({ shown: ["category Cafes", "account Black"], names: [] });
+    expect((await set("--only", "category Cafes", "or account Black")).names).toEqual(["Silpo", "Aroma Kava"]);
+    expect((await set("--only", "category Cafes", "account Black", "category Food")).names).toEqual(["Silpo"]);
+    expect((await set("--only", "bank cash", "or category Cafes", "category Food", "account Black")).shown).toEqual(["bank Cash", "or category Cafes", "category Food", "account Black"]);
+    expect((await set("--except", "category Food", "account Black")).names).toEqual([]);
+    expect((await set("--except", "category Food", "and account Black")).names).toEqual(["Aroma Kava"]);
+    expect((await set("--except", "account Black", "and category Cafes", "category Food", "or category uncategorised")).shown)
+      .toEqual(["account Black", "and category Cafes", "category Food", "or category uncategorised"]);
+  });
+
+  test("a widget setting that doesn't fit is refused", async () => {
+    await okane("dashboards", "add", "Main");
+    const add = (...argv: string[]) => refused("widgets", "add", "X", ...argv);
+    expect(await add("--show", "net", "--chart", "donut")).toStartWith("net can’t be shown as donut. Choose from bars,");
+    expect(await add("--chart", "line", "--by", "payee")).toBe("--by payee doesn’t work with spending as line. Choose from month, year, day");
+    expect(await add("--chart", "stacked", "--by", "payee")).toEndWith("Use --by month --split payee");
+    expect(await add("--chart", "number", "--limit", "5")).toBe("--limit 5 doesn’t work with spending as number");
+    expect(await add("--by", "month", "--sort", "a-z")).toBe("--sort a-z doesn’t work with spending as bars");
+    expect(await add("--show", "balance", "--by", "account", "--only", "category Food")).toBe("A balance can only be narrowed by bank or account");
+    expect(await add("--only", "shop Silpo")).toStartWith("--only needs category, group, bank or account");
+    expect(await add("--shift", "5")).toStartWith("--shift needs days");
+    expect(await json("widgets")).toEqual([]);
+  });
+
+  test("date format", async () => {
+    await okane("settings", "set", "--date-format", "dd.mm.yyyy");
+    expect(await json("settings")).toEqual({ dateFormat: "DD.MM.YYYY" });
+    expect(await refused("settings", "set", "--date-format", "YY")).toStartWith("--date-format can be YYYY.MM.DD");
+  });
+
+  test("the last import is undone", async () => {
+    expect(await okane("connections", "undo", "Monobank", "--dry")).toStartWith("Would ");
+    expect(await refused("connections", "undo", "Monobank")).toBe("Undo the last import of “Monobank” with 2 transactions from Black? Add --yes");
+    expect(await okane("connections", "undo", "Monobank", "--yes")).toBe("Import undone");
+    expect(await okane("connections", "undo", "Monobank", "--yes")).toBe("Nothing to undo");
   });
 });
 

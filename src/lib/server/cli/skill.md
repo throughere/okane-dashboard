@@ -1,6 +1,6 @@
 ---
 name: okane
-description: Read and change the user's personal finances in Okane ({{SITE}}) with the okane command-line tool. Use when the user asks about their spending, income, balances, accounts, transactions, categories, rules, exchange rates or bank statements, or wants to categorise, rename, leave out, add or import transactions in Okane.
+description: Read and change the user's personal finances in Okane ({{SITE}}) with the okane command-line tool. Use when the user asks about their spending, income, balances, accounts, transactions, categories, rules, things they own, dashboards, widgets, exchange rates or bank statements, or wants to change any of these or import transactions in Okane.
 ---
 
 # Okane
@@ -22,7 +22,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 
 ## Commands
 
-`okane --help` lists everything, `okane <command> --help` one command. Accounts and connections go by name or ID.
+`okane --help` lists everything, `okane <command> --help` one command. Everything goes by name or ID, transactions only by ID. `set` changes only the options you give; an empty value clears (`--note ""`).
 
 | Task | Command |
 | --- | --- |
@@ -32,23 +32,27 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Uncategorised transactions | `okane tx --uncategorised --json` |
 | One transaction with the bank's values | `okane tx show <id> --json` |
 | Totals | `okane summary <by> --from 2026-01-01 --currency UAH --json` (`<by>`: month, year, weekday, day, category, group, payee, account, bank, mcc, currency) |
-| Change a transaction | `okane tx set <id> --category Groceries --payee "Silpo" --note "..." --left-out yes` |
-| Back to the bank's values | `okane tx revert <id>` |
-| Add a cash entry | `okane tx add --account <cash account> --amount -120.50 --date 2026-12-01 --payee Market --category Groceries` |
-| Categories | `okane categories`, `categories add/rename/move/delete` |
-| Groups of categories | `okane groups`, `groups add/rename/delete` |
-| Rules | `okane rules`, `rules preview --when "payee contains silpo"`, `rules add --name Silpo --when "payee contains silpo" --category Groceries`, `rules enable/disable/delete <id>` |
+| Change transactions | `okane tx set <id> [<id> ...] --category Groceries --payee "Silpo" --note "..." --left-out yes --amount -120.50 --date "2026-12-01 14:30" --status booked` |
+| Back to the bank's values | `okane tx revert <id> [<id> ...]` |
+| Add a cash entry | `okane tx add --account <cash account> --amount -120.50 --date 2026-12-01 --payee Market --category Groceries --note "..."`, `tx delete <id> --yes` |
+| Categories | `okane categories`, `categories set Groceries --name Food --group Home --icon 🛒 --colour green`, `categories add/rename/move/delete` |
+| Groups of categories | `okane groups`, `groups set Home --name House --kind spending`, `groups add/rename/delete` |
+| Rules | `okane rules`, `rules show <rule> --json`, `rules set <rule> --order 10 --name Silpo --when "payee contains silpo" --any --category Groceries --payee Silpo --left-out no --on yes`, `rules preview --when "payee contains silpo"`, `rules add --name Silpo --when "payee contains silpo" --category Groceries`, `rules delete <rule>` |
+| Things they own | `okane things --json`, `things show <thing>`, `things add Laptop --price 1200 --currency USD --bought 2026-12-01 --tx <id>`, `things set <thing> --new-today 900 --used-today 600 --note "..." --photo <file or link> --sold 500 --sold-on 2026-12-01`, `things delete <thing>` |
+| Dashboards | `okane dashboards`, `dashboards show <dashboard> --json`, `dashboards add <name>`, `dashboards set <dashboard> --name Home --period 12m --currency USD`, `dashboards delete <dashboard>` |
+| Widgets | `okane widgets`, `widgets show <widget> --json` (settings and numbers), `widgets add <name> --on <dashboard> --chart columns --show spending --by month --only "group Food"`, `widgets set <widget> --period 3m`, `widgets place <widget> --on <dashboard> --width half --position 1`, `widgets copy/remove/delete`. Or between filters: `--only "category Groceries" --only "or account Black"`. All settings: `okane widgets --help` |
+| Date format | `okane settings`, `settings set --date-format DD.MM.YYYY` |
 | Exchange rates | `okane rates USD --date 2026-12-01 --amount 100 --json`, `okane rates refresh` |
-| Banks and accounts | `okane connections`, `connections add <bank>`, `accounts add-cash <name> --currency UAH`, `accounts rename <account> <new name>` |
+| Banks and accounts | `okane connections`, `connections add <bank>`, `accounts add-cash <name> --currency UAH`, `accounts rename <account> <new name>`, `connections rename <connection> <new name>`, `accounts delete`, `connections delete` |
 | Import a bank statement | `okane import <file> --connection <connection> [--part <card or currency>] [--account <account> \| --new-account <name>]` |
 
-A new rule also applies to old transactions. A transaction left out (`hidden` in the JSON) is not in the sums; `tx` shows it with `--all`.
+A new or changed rule also applies to old transactions. The first rule that matches wins, lowest order first. `--when` in `rules set` replaces all conditions. A transaction left out (`hidden` in the JSON) is not in the sums; `tx` shows it with `--all`.
 
 ## Importing statements
 
 Files the banks export: CSV from Monobank, Revolut and Česká spořitelna, Excel from Privatbank and OTP bank, PDF from Air Bank. When a file has several cards or currencies, or no account is given, it exits with code 3 and lists them; run it again with `--part`, and `--account` or `--new-account`. Always ask the user which account it is. Give several files at once only for the same account.
 
-Transactions already there are skipped. `notInStatement` counts the ones Okane has and the file lacks; they stay. Then run `okane mirrors` to update jars, deposits, bonds and investments.
+Transactions already there are skipped. `notInStatement` counts the ones Okane has and the file lacks; they stay. Then run `okane mirrors` to update jars, deposits, bonds and investments. `okane connections undo <connection>` takes back the last import.
 
 ## Privacy
 

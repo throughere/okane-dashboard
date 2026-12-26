@@ -21,7 +21,10 @@ const ORDER: Kind[] = [
   "rule", "dashboard", "widget", "placement", "asset", "settings", "photo",
 ];
 
-const NAMED: Kind[] = ["connection", "account", "transaction", "group", "category", "rule", "widget"];
+const NAMED: Partial<Record<Kind, string>> = {
+  connection: "connection", account: "account", transaction: "transaction", group: "group", category: "category", rule: "rule",
+  dashboard: "dashboard", widget: "widget", asset: "thing",
+};
 
 const NO_SIGN_IN = "Couldn’t sign in. Try again.";
 
@@ -307,8 +310,8 @@ export class Session {
 
   would(plan: Plan): string {
     const words = (verb: string, kinds: Kind[]) => {
-      const parts = NAMED.map((k) => [k, kinds.filter((x) => x === k).length] as const).filter(([, n]) => n);
-      return parts.length ? [`${verb} ${listed(parts.map(([k, n]) => count(n, k)))}`] : [];
+      const parts = Object.entries(NAMED).map(([k, name]) => [name, kinds.filter((x) => x === k).length] as const).filter(([, n]) => n);
+      return parts.length ? [`${verb} ${listed(parts.map(([name, n]) => count(n, name)))}`] : [];
     };
     const kept = new Set(plan.puts.map((p) => p.id));
     const gone = [...this.#within(plan.deletes)].filter((id) => !kept.has(id)).map((id) => this.#docs.get(id)!.kind);
@@ -317,7 +320,8 @@ export class Session {
       ...words("change", plan.puts.filter((p) => this.#docs.has(p.id)).map((p) => p.kind)),
       ...words("delete", gone),
     ];
-    return `Would ${listed(all) || "change nothing"}. Nothing saved.`;
+    const other = plan.puts.length || plan.deletes.length ? (plan.puts.some((p) => p.kind === "settings") ? "change the settings" : "change the dashboard") : "change nothing";
+    return `Would ${listed(all) || other}. Nothing saved.`;
   }
 
   async commit(c: Change): Promise<Record<string, number>> {
