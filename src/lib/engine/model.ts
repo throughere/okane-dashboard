@@ -1,4 +1,4 @@
-import type { Condition } from "#lib/rules/match.ts";
+import type { Condition, Outcome } from "#lib/rules/match.ts";
 
 export type TxEdit = {
   date?: string | null;
@@ -66,4 +66,4 @@ export type Rate = { quote: number; day: string; rate: number };
 
 export type Store = { docs: Docs; rates: Rate[]; today?: string; now?: number };
 
-export type Computed = { ruleId: string | null; category: string | null; description: string | null; excluded: boolean | null };
+export type Computed = Outcome;

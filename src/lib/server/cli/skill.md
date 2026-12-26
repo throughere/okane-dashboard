@@ -37,7 +37,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Add a cash entry | `okane tx add --account <cash account> --amount -120.50 --date 2026-12-01 --payee Market --category Groceries --note "..."`, `tx delete <id> --yes` |
 | Categories | `okane categories`, `categories set Groceries --name Food --group Home --icon 🛒 --colour green`, `categories add/rename/move/delete` |
 | Groups of categories | `okane groups`, `groups set Home --name House --kind spending`, `groups add/rename/delete` |
-| Rules | `okane rules`, `rules show <rule> --json`, `rules set <rule> --order 10 --name Silpo --when "payee contains silpo" --any --category Groceries --payee Silpo --left-out no --on yes`, `rules preview --when "payee contains silpo"`, `rules add --name Silpo --when "payee contains silpo" --category Groceries`, `rules delete <rule>` |
+| Rules | `okane rules`, `rules show <rule> --json`, `rules set <rule> --priority 10 --name Silpo --when "payee contains silpo" --any --category Groceries --payee Silpo --left-out no --on yes`, `rules preview --when "payee contains silpo"`, `rules add --name Silpo --when "payee contains silpo" --category Groceries`, `rules delete <rule>` |
 | Things they own | `okane things --json`, `things show <thing>`, `things add Laptop --price 1200 --currency USD --bought 2026-12-01 --tx <id>`, `things set <thing> --new-today 900 --used-today 600 --note "..." --photo <file or link> --sold 500 --sold-on 2026-12-01`, `things delete <thing>` |
 | Dashboards | `okane dashboards`, `dashboards show <dashboard> --json`, `dashboards add <name>`, `dashboards set <dashboard> --name Home --period 12m --currency USD`, `dashboards delete <dashboard>` |
 | Widgets | `okane widgets`, `widgets show <widget> --json` (settings and numbers), `widgets add <name> --on <dashboard> --chart columns --show spending --by month --only "group Food"`, `widgets set <widget> --period 3m`, `widgets place <widget> --on <dashboard> --width half --position 1`, `widgets copy/remove/delete`. Or between filters: `--only "category Groceries" --only "or account Black"`. All settings: `okane widgets --help` |
@@ -46,7 +46,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Banks and accounts | `okane connections`, `connections add <bank>`, `accounts add-cash <name> --currency UAH`, `accounts rename <account> <new name>`, `connections rename <connection> <new name>`, `accounts delete`, `connections delete` |
 | Import a bank statement | `okane import <file> --connection <connection> [--part <card or currency>] [--account <account> \| --new-account <name>]` |
 
-A new or changed rule also applies to old transactions. The first rule that matches wins, lowest order first. `--when` in `rules set` replaces all conditions. A transaction left out (`hidden` in the JSON) is not in the sums; `tx` shows it with `--all`.
+A new or changed rule also applies to old transactions. Rules run one after another, lowest priority number first: each one sees the payee and category the earlier ones set, but can’t change them again. `--when` in `rules set` replaces all conditions. A transaction left out (`hidden` in the JSON) is not in the sums; `tx` shows it with `--all`.
 
 ## Importing statements
 

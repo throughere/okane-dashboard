@@ -1,5 +1,5 @@
 import { DEFAULT_DATE_FORMAT, isDateFormat, type DateFormat } from "#lib/dates.ts";
-import { ruleMatcher, type Candidate, type RuleRow } from "#lib/rules/match.ts";
+import { ruleRunner, type Candidate, type RuleRow } from "#lib/rules/match.ts";
 import { local, localDay, type Local } from "./clock.ts";
 import { buildFx, sqlConvert, type Fx } from "./fx.ts";
 import { isMirror, MIRROR_BANKS } from "./mirrors.ts";
@@ -118,8 +118,7 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
   const categoryByName = new Map(categories.map((c) => [c.body.name, c]));
 
   const rules = ruleOrder(d.rule ?? []);
-  const match = opts.computed ? null : ruleMatcher(rules.map(ruleRow));
-  const ruleById = new Map(rules.map((r) => [r.id, r]));
+  const run = opts.computed ? null : ruleRunner(rules.map(ruleRow));
 
   const txs: Tx[] = [];
   for (const t of d.transaction ?? []) {
@@ -133,11 +132,8 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
         id: t.id, description: b.description, category: b.category, mcc: b.mcc, amount: BigInt(b.amount),
         currency: b.currency, provider: account.provider, account: account.label,
       };
-      const hit = match!(cand);
-      if (hit) {
-        const r = ruleById.get(hit.id)!.body;
-        rule = { ruleId: hit.id, category: r.setCategory, description: r.setDescription, excluded: r.setExcluded };
-      }
+      const done = run!(cand);
+      if (done.ruleIds.length) rule = done;
     }
     const at = Date.parse(e?.date ?? b.date);
     const amount = e?.amount ?? b.amount;

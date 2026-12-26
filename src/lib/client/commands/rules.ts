@@ -1,5 +1,5 @@
 import { currencyAlpha, fromMinor } from "#lib/currency.ts";
-import { compileConditions, conditionProblem, ruleMatcher, type Candidate, type Condition } from "#lib/rules/match.ts";
+import { adds, after, compileConditions, conditionProblem, ruleRunner, type Candidate, type Condition } from "#lib/rules/match.ts";
 import { ruleOrder, ruleRow, type Ledger, type Rule, type Tx } from "#lib/engine/ledger.ts";
 import type { Bodies } from "#lib/engine/model.ts";
 import { change, fail, int, ledgerOf, none, now, patch, put, text, uuid, type Change, type Source } from "./util.ts";
@@ -53,7 +53,7 @@ export function readRule(input: RuleInput) {
   if (!setCategory && !setDescription && !setExcluded) fail("Choose what the rule does", "category");
   return {
     name: text(input.name),
-    priority: int(input.priority, "Order", { fallback: 100, min: 0, max: 100000 }),
+    priority: int(input.priority, "Priority", { fallback: 100, min: 0, max: 100000 }),
     conditions,
     match: readMatch(input.match),
     setCategory,
@@ -63,9 +63,9 @@ export function readRule(input: RuleInput) {
 }
 
 export function matchedWith(l: Ledger, rules: Rule[]) {
-  const match = ruleMatcher(ruleOrder(rules).map(ruleRow));
+  const run = ruleRunner(ruleOrder(rules).map(ruleRow));
   let matched = 0;
-  for (const t of l.txs) if (match(candidate(t))) matched++;
+  for (const t of l.txs) if (run(candidate(t)).ruleIds.length) matched++;
   return { matched, total: l.txs.length };
 }
 
@@ -105,33 +105,37 @@ export function applyRules(s: Source): Change {
   return none(`Rules match ${matched.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} transactions`);
 }
 
-type Preview = { conditions: RuleInput["conditions"]; match?: unknown };
+type Preview = Pick<RuleInput, "conditions" | "match" | "priority" | "setCategory" | "setDescription" | "setExcluded"> & { id?: string };
 
-export function matchingTransactions(s: Source, input: Preview): Tx[] {
-  const test = compileConditions(readConditions(input.conditions), readMatch(input.match));
-  return ledgerOf(s).txs.filter((t) => test(candidate(t))).sort((a, b) => b.at - a.at);
-}
-
-export function ruleTransactions(s: Source, input: Preview & { id?: string; priority?: unknown }) {
+export function ruleTransactions(s: Source, input: Preview) {
   const l = ledgerOf(s);
-  const hit = matchingTransactions(l, input);
+  const test = compileConditions(readConditions(input.conditions), readMatch(input.match));
   const old = l.rules.find((r) => r.id === input.id);
   const priority = Number(text(input.priority) || 100);
   const at = now();
   const rule = { id: "", createdAt: at, ...old, body: { createdAt: at, ...old?.body, priority: Number.isFinite(priority) ? priority : 100 } } as Rule;
-  const order = ruleOrder([...l.rules.filter((r) => r !== old && r.body.enabled), rule]);
-  const taken = ruleMatcher(order.slice(0, order.indexOf(rule)).map(ruleRow));
-  const rows = hit.filter((t) => !taken(candidate(t)));
-  return { rows, others: hit.length - rows.length };
+  const order = ruleOrder([...l.rules.filter((r) => r !== old), rule]);
+  const before = ruleRunner(order.slice(0, order.indexOf(rule)).map(ruleRow));
+  const does = { set_category: text(input.setCategory) || null, set_description: text(input.setDescription) || null, set_excluded: checked(input.setExcluded) || null };
+  const open = !does.set_category && !does.set_description && !does.set_excluded;
+  const rows: { tx: Tx; payee: string | null }[] = [];
+  let others = 0;
+  for (const tx of l.txs) {
+    const bank = candidate(tx), done = before(bank), seen = after(bank, done);
+    if (!test(seen)) continue;
+    if (open || adds(does, done)) rows.push({ tx, payee: seen.description });
+    else others++;
+  }
+  return { rows: rows.sort((a, b) => b.tx.at - a.tx.at), others };
 }
 
 export function previewRule(s: Source, input: Preview) {
-  const hit = matchingTransactions(s, input);
+  const { rows } = ruleTransactions(s, input);
   return {
-    previewCount: hit.length,
-    preview: hit.slice(0, 8).map((t) => {
-      const b = t.doc.body;
-      return { day: t.day, description: b.description ?? "—", amount: fromMinor(b.amount, b.currency), currency: currencyAlpha(b.currency) };
+    previewCount: rows.length,
+    preview: rows.slice(0, 8).map(({ tx, payee }) => {
+      const b = tx.doc.body;
+      return { day: tx.day, description: payee ?? "—", amount: fromMinor(b.amount, b.currency), currency: currencyAlpha(b.currency) };
     }),
   };
 }

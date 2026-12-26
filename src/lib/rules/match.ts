@@ -2,7 +2,7 @@ import { fromMinor, plainNumber } from "#lib/currency.ts";
 
 export const FIELDS = [
   { id: "description", label: "Payee" },
-  { id: "category", label: "Bank’s category" },
+  { id: "category", label: "Category" },
   { id: "mcc", label: "Shop type (MCC)" },
   { id: "amount", label: "Amount" },
   { id: "direction", label: "Direction" },
@@ -137,12 +137,33 @@ export function compileConditions(conds: Condition[], match: string = "all"): Te
   return match === "any" ? (tx) => tests.some((t) => t(tx)) : (tx) => tests.every((t) => t(tx));
 }
 
-export function ruleMatcher(rules: RuleRow[]): (tx: Candidate) => RuleRow | null {
+export type Outcome = { ruleIds: string[]; category: string | null; description: string | null; excluded: boolean | null };
+
+export type Does = Pick<RuleRow, "set_category" | "set_description" | "set_excluded">;
+
+export const adds = (r: Does, o: Outcome) =>
+  Boolean((r.set_category && o.category == null) || (r.set_description && o.description == null) || (r.set_excluded && !o.excluded));
+
+export const after = (tx: Candidate, o: Outcome): Candidate => ({ ...tx, category: o.category ?? tx.category, description: o.description ?? tx.description });
+
+export function ruleRunner(rules: RuleRow[]): (tx: Candidate) => Outcome {
   const compiled = rules
     .filter((r) => r.enabled)
     .map((r) => {
       const conds = (r.conditions as Condition[]) ?? [];
       return { rule: r, test: conds.length ? compileConditions(conds, r.match) : () => true };
     });
-  return (tx) => compiled.find((c) => c.test(tx))?.rule ?? null;
+  return (tx) => {
+    const o: Outcome = { ruleIds: [], category: null, description: null, excluded: null };
+    let seen = tx;
+    for (const { rule: r, test } of compiled) {
+      if (!adds(r, o) || !test(seen)) continue;
+      o.ruleIds.push(r.id);
+      o.category ??= r.set_category || null;
+      o.description ??= r.set_description || null;
+      o.excluded ??= r.set_excluded || null;
+      seen = after(tx, o);
+    }
+    return o;
+  };
 }

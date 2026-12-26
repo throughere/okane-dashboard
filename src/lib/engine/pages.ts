@@ -217,10 +217,10 @@ export function rates(s: Source, p: Params = {}) {
 export function rules(s: Source) {
   const l = ledgerOf(s);
   const f = facets(l);
-  const byRule = new Map<string | null, number>();
+  const byRule = new Map<string, number>();
   let none = 0;
   for (const t of l.txs) {
-    if (t.rule) byRule.set(t.rule.ruleId, (byRule.get(t.rule.ruleId) ?? 0) + 1);
+    for (const id of t.rule?.ruleIds ?? []) byRule.set(id, (byRule.get(id) ?? 0) + 1);
     if (t.category == null) none++;
   }
   return {

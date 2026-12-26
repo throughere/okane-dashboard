@@ -15,6 +15,7 @@
     onchange,
     class: klass = "",
     id,
+    label,
     disabled = false,
   }: {
     options: Option[];
@@ -24,6 +25,7 @@
     onchange?: (v: string) => void;
     class?: string;
     id?: string;
+    label?: string;
     disabled?: boolean;
   } = $props();
 
@@ -48,7 +50,7 @@
   onValueChange={(v) => onchange?.(v)}
   items={options.map((o) => ({ value: o.value, label: o.label }))}
 >
-  <Select.Trigger {id} class={cn("w-full min-w-0 justify-between", klass)}>
+  <Select.Trigger {id} aria-label={label && `${label}: ${selected?.label ?? placeholder}`} class={cn("w-full min-w-0 justify-between", klass)}>
     <span class={cn("truncate", !selected && "text-muted-foreground")}>
       {#if selected?.bank}<BankLogo provider={selected.bank} class="mr-2 size-6 align-middle" />{/if}
       {selected?.label ?? placeholder}

@@ -66,10 +66,10 @@
   const LIST: Record<string, string> = { description: "Bolt, Uber", mcc: "5411, 5499" };
 
   const found = $derived.by(() => {
-    const { conditions, match, priority } = form;
+    const { conditions } = form;
     if (!conditions.some((c) => c.value.trim())) return null;
     try {
-      return { ...ruleTransactions(db.ledger, { id: rule?.id, conditions, match, priority }), problem: null };
+      return { ...ruleTransactions(db.ledger, { ...form, id: rule?.id }), problem: null };
     } catch (e) {
       return { rows: [], others: 0, problem: errorMessage(e) };
     }
@@ -159,8 +159,8 @@
     </label>
     {#if data.rules.some((r) => r.id !== rule?.id)}
       <label class="flex h-8 items-center gap-3 text-sm font-medium touch:h-10">
-        Order
-        <Input id="r-order" bind:value={form.priority} inputmode="numeric" class="num w-20" />
+        Priority
+        <Input id="r-priority" bind:value={form.priority} inputmode="numeric" class="num w-20" />
         <span class="text-muted-foreground text-xs font-normal">Lower goes first</span>
       </label>
     {/if}
@@ -175,15 +175,15 @@
           {@const total = count(found.rows.length, "transaction")}
           {#if href}<a {href} class="font-medium underline decoration-muted-foreground underline-offset-4 hover:decoration-current">{total}</a>{:else}<span class="font-medium">{total}</span>{/if}
           {#if !form.enabled && found.rows.length}<span class="text-muted-foreground">when on</span>{/if}
-          {#if found.others}<span class="text-muted-foreground">{found.others.toLocaleString("en-GB")} {found.others === 1 ? "goes" : "go"} to other rules</span>{/if}
+          {#if found.others}<span class="text-muted-foreground">{found.others.toLocaleString("en-GB")} already set by earlier rules</span>{/if}
         {/if}
       </p>
       {#if found.rows.length}
         <ul class="max-h-[max(9rem,calc(100dvh-43rem))] overflow-y-auto border-t" onscroll={({ currentTarget: u }) => { if (u.scrollTop + u.clientHeight * 2 > u.scrollHeight) shown += MORE; }}>
-          {#each found.rows.slice(0, shown) as t (t.id)}
+          {#each found.rows.slice(0, shown) as { tx: t, payee } (t.id)}
             <li class="grid h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 px-3 max-sm:h-12 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:content-center">
               <span class="num text-muted-foreground max-sm:order-last max-sm:text-xs">{showDay(t.day)}</span>
-              <span class="truncate">{t.doc.body.description ?? "No payee"}</span>
+              <span class="truncate">{payee || "No payee"}</span>
               <Money value={t.amount} currency={t.currency} />
             </li>
           {/each}
