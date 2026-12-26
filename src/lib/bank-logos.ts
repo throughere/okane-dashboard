@@ -1,3 +1,4 @@
+import airBank from "#lib/assets/banks/air-bank.svg";
 import cash from "#lib/assets/banks/cash.svg";
 import ceskaSporitelna from "#lib/assets/banks/ceska-sporitelna.png";
 import monobank from "#lib/assets/banks/monobank.png";
@@ -16,4 +17,5 @@ export const BANK_LOGOS: Record<string, BankLogo> = {
   otp: logo(otp, "#fff", "14%"),
   revolut: logo(revolut, "#fff", "20%"),
   "ceska-sporitelna": logo(ceskaSporitelna, "#2870ed", "0%"),
+  "air-bank": logo(airBank, "#9c3", "0%"),
 };

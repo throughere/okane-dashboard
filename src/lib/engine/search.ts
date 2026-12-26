@@ -157,6 +157,16 @@ const add = (s: Sum, v: number) => {
   else s.expense += v;
 };
 
+export function byColumn({ by, dir }: Sort) {
+  const key = (r: FoundRow): string | number =>
+    by === "date" ? r.date : by === "amount" ? (r.value ?? r.amount) : (r[by] ?? "").toLowerCase();
+  const way = dir === "asc" ? 1 : -1;
+  return (a: FoundRow, b: FoundRow) => {
+    const x = key(a), y = key(b);
+    return (x < y ? -1 : x > y ? 1 : 0) * way || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  };
+}
+
 export function findTransactions(
   l: Ledger,
   rows: TxRow[],
@@ -225,12 +235,6 @@ export function findTransactions(
     }
   }
 
-  const key = (r: FoundRow): string | number =>
-    f.sort.by === "date" ? r.date : f.sort.by === "amount" ? (r.value ?? r.amount) : (r[f.sort.by] ?? "").toLowerCase();
-  const way = f.sort.dir === "asc" ? 1 : -1;
-  found.sort((a, b) => {
-    const x = key(a), y = key(b);
-    return (x < y ? -1 : x > y ? 1 : 0) * way || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
-  });
+  found.sort(byColumn(f.sort));
   return { show, rows: found, counts, totals: { ...totals, own: [...totals.own].map(([currency, s]) => ({ currency, ...s })) } };
 }

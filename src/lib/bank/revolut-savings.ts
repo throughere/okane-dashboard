@@ -1,4 +1,5 @@
 import { currencyCode } from "#lib/currency.ts";
+import { DAILY_INTEREST } from "#lib/engine/bundles.ts";
 import { parseLocal } from "#lib/time.ts";
 import { abs, money, toStatements, type Entry, type TableRow } from "./table.ts";
 import type { Statement } from "./types.ts";
@@ -11,7 +12,7 @@ const BUY = /^buy\b/i;
 const SELL = /^sell\b/i;
 const WITHDRAWN = /^(return|interest) withdrawn\b/i;
 const REINVESTED = /^(return|interest) reinvested\b/i;
-const KNOWN = [BUY, SELL, WITHDRAWN, REINVESTED, /^(return|interest) paid\b/i, /^service fee charged\b/i];
+const KNOWN = [BUY, SELL, WITHDRAWN, REINVESTED, ...DAILY_INTEREST];
 const REINVEST_WINDOW = 31 * 24 * 3600_000;
 
 function parseDate(text: string): Date | null {

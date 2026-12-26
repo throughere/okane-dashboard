@@ -46,7 +46,7 @@ A new rule also applies to old transactions. A transaction left out (`hidden` in
 
 ## Importing statements
 
-Files the banks export: CSV from Monobank, Revolut and Česká spořitelna, Excel from Privatbank and OTP bank. When a file has several cards or currencies, or no account is given, it exits with code 3 and lists them; run it again with `--part`, and `--account` or `--new-account`. Always ask the user which account it is. Give several files at once only for the same account.
+Files the banks export: CSV from Monobank, Revolut and Česká spořitelna, Excel from Privatbank and OTP bank, PDF from Air Bank. When a file has several cards or currencies, or no account is given, it exits with code 3 and lists them; run it again with `--part`, and `--account` or `--new-account`. Always ask the user which account it is. Give several files at once only for the same account.
 
 Transactions already there are skipped. `notInStatement` counts the ones Okane has and the file lacks; they stay. Then run `okane mirrors` to update jars, deposits, bonds and investments.
 

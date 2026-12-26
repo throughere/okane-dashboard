@@ -9,5 +9,6 @@ export * from "./categories.ts";
 export * from "./assets.ts";
 export * from "./transactions.ts";
 export { FIND_KEYS, MARKS, NO_CATEGORY, type Column, type FoundRow, type Mark, type Sort, type TxFilter } from "./search.ts";
+export { bundleDaily, type ListRow } from "./bundles.ts";
 export * as pages from "./pages.ts";
 export * from "./onboarding.ts";
