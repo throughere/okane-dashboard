@@ -1,4 +1,6 @@
+import { page } from "$app/state";
 import { plainNumber } from "#lib/currency.ts";
+import { filtersKey } from "#lib/client/filters-key.ts";
 import { gotoHash, hash } from "#lib/client/hash-params.svelte.ts";
 import type { Pick } from "#lib/components/app/period-picker.svelte";
 import { FIND_KEYS, MARKS, type Column, type pages } from "#lib/engine/index.ts";
@@ -13,8 +15,18 @@ const KEYS = { accounts: ["account", "connection", "provider"], categories: ["ca
 
 let going: URLSearchParams | undefined;
 
+const key = () => filtersKey(page.data.user.id);
+
+export const remembered = () => new URLSearchParams(localStorage.getItem(key()) ?? "");
+
+export function restore() {
+  const p = remembered();
+  if (p.size) void write(p);
+}
+
 async function write(p: URLSearchParams) {
   going = p;
+  if (!p.has("d")) localStorage.setItem(key(), p.toString());
   await gotoHash(p, { replace: true, reset: false }).finally(() => {
     if (going === p) going = undefined;
   });
