@@ -3,6 +3,7 @@ export const PROVIDERS = [
   { id: "privatbank", label: "Privatbank" },
   { id: "otp", label: "OTP bank" },
   { id: "ceska-sporitelna", label: "Česká spořitelna" },
+  { id: "air-bank", label: "Air Bank" },
   { id: "revolut", label: "Revolut" },
 ] as const;
 

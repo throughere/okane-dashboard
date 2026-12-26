@@ -8,7 +8,8 @@
 
   export type Connection = ReturnType<typeof pages.connections>["connections"][number];
 
-  const EXTENSION = { CSV: ".csv", Excel: ".xlsx" };
+  const EXTENSION = { CSV: ".csv", Excel: ".xlsx", PDF: ".pdf" };
+  const A_FILE = { CSV: "a CSV file", Excel: "an Excel file", PDF: "a PDF file" };
 
   const known = (e: unknown) => e instanceof ApiError || e instanceof Stale || e instanceof Locked || e instanceof Downgrade || e instanceof CommandError;
 
@@ -69,7 +70,7 @@
   export async function importFiles(from: Connection, chosen: File[]) {
     act.reset();
     const format = statementFormat(from.provider)!;
-    if (chosen.some((f) => !f.name.toLowerCase().endsWith(EXTENSION[format]))) return refuse(`Choose ${format === "CSV" ? "a CSV" : "an Excel"} file`);
+    if (chosen.some((f) => !f.name.toLowerCase().endsWith(EXTENSION[format]))) return refuse(`Choose ${A_FILE[format]}`);
     const files: Picked[] = [];
     for (const f of chosen) {
       try {

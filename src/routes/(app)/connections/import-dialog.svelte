@@ -373,7 +373,7 @@
                     <button type="button" aria-pressed={openFile === n} title="{name} · {count(statement.rows.length, 'transaction')}" onclick={() => showFile(n)}
                       class="{FOCUS} {HOVER} aria-pressed:bg-foreground/[0.07] flex min-h-12 w-full flex-col justify-center py-1.5 pr-1 pl-3 text-left leading-[1.125rem] lg:min-h-11">
                       <span class="num font-medium whitespace-normal">{period(statement)}</span>
-                      <span class="text-muted-foreground w-full truncate text-xs">{[own.length > 1 ? null : alpha, statement.part, name.replace(/\.(csv|xlsx)$/i, "")].filter(Boolean).join(" · ")}</span>
+                      <span class="text-muted-foreground w-full truncate text-xs">{[own.length > 1 ? null : alpha, statement.part, name.replace(/\.(csv|xlsx|pdf)$/i, "")].filter(Boolean).join(" · ")}</span>
                     </button>
                   </td>
                   <td class="p-0!">

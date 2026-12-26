@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { zipSync } from "fflate";
+import { zipSync, zlibSync } from "fflate";
 import type { Bodies, Store } from "#lib/engine/model.ts";
 import { localDay, localTime } from "#lib/time.ts";
 import { planImport, readStatements } from "./import.ts";
@@ -117,6 +117,85 @@ describe("česká spořitelna", () => {
         ]);
       }
     }
+  });
+});
+
+describe("air bank", () => {
+  type Line = [x: number, y: number, text: string];
+  type Row = { date: string[]; type: string[]; name?: string[]; details?: string[]; amount: string; fee?: string };
+
+  const CZECH: Record<string, number> = { á: 0xe1, í: 0xed, ý: 0xfd, č: 0xe8, Č: 0xc8, ě: 0xec, ř: 0xf8, ů: 0xf9, ú: 0xfa, ž: 0x9e };
+  const latin = (text: string) => Uint8Array.from(text, (c) => CZECH[c] ?? c.charCodeAt(0));
+
+  function pdf(pages: Line[][]): Uint8Array {
+    const parts = [latin("%PDF-1.3\n")];
+    pages.forEach((lines, i) => {
+      const text = lines.map(([x, y, s]) => `q 0.000 g BT ${x.toFixed(2)} ${y.toFixed(2)} Td (${s.replace(/[\\()]/g, "\\$&")}) Tj ET Q`).join("\n");
+      const body = zlibSync(latin(text));
+      const id = 3 + i * 2;
+      parts.push(latin(`${id} 0 obj\n<</Type /Page /Contents ${id + 1} 0 R>>\nendobj\n${id + 1} 0 obj\n<</Filter /FlateDecode /Length ${body.length}>>\nstream\n`), body, latin("\nendstream\nendobj\n"));
+    });
+    return new Uint8Array(Buffer.concat(parts));
+  }
+
+  function table(rows: Row[], top: number): Line[] {
+    return rows.flatMap((r) => {
+      const y = top;
+      const column = (x: number, lines: string[] = []) => lines.map((s, i): Line => [x, y - i * 11.62, s]);
+      top -= Math.max(2, r.details?.length ?? 0) * 11.62 + 4.54;
+      return [
+        [59.53, y - 5.81, " "] as Line, ...column(60.66, r.date), ...column(108.57, r.type), ...column(186.52, r.name), ...column(325.42, r.details),
+        ...column(488.24, [r.amount]), ...column(538.24, [r.fee ?? "0,00"]),
+      ];
+    });
+  }
+
+  const head = (opening: string, closing: string): Line[] => [
+    [371.34, 691.08, "Jan Novák"], [59.53, 576.07, "Výpis z běžného účtu"],
+    [59.53, 537.02, "Číslo účtu: "], [109.84, 537.02, "1234567890 / 3030 "], [257.95, 537.02, "Název účtu: "], [313.32, 537.02, "Běžný účet 1"],
+    [257.95, 500.73, "Měna: "], [288.77, 500.73, "CZK"],
+    [59.53, 449.14, "Počáteční zůstatek: "], [205.67, 449, opening], [59.53, 431, "Konečný zůstatek: "], [182.21, 430.86, closing],
+    [482.5, 383.98, "Částka CZK"], [533.66, 383.98, "Poplatky"],
+  ];
+  const FOOT: Line[] = [[59.53, 81.63, "Pokračování na straně 2"], [552.2, 39.32, "1/2"], [255.12, 23.73, "Air Bank a.s."], [310.77, 23.73, "Evropská 2690/17"]];
+
+  const FIRST: Row[] = [
+    { date: ["05.10.2026", "03.10.2026"], type: ["Platba kartou", "1001"], name: ["Jan Novák", "123456******0001"], details: ["KAVARNA (U MOSTU) Dlouha 1,", "Praha, 11000, 110", "2 036,00 UAH kurz: 0,501 CZK/UAH"], amount: "-1 020,04" },
+    { date: ["06.10.2026", "06.10.2026"], type: ["Příchozí úhrada", "1002"], name: ["Novák Jan", "1111111111 / 0800"], amount: "5 000,00" },
+    { date: ["07.10.2026", "07.10.2026"], type: ["Trvalý příkaz", "1003"], name: ["000000-0022222222 / 5500"], details: ["Internet", "VS123 / KS0308", "Platba za internet"], amount: "-300,00" },
+  ];
+  const SECOND: Row[] = [
+    { date: ["08.10.2026", "08.10.2026"], type: ["Odchozí úhrada", "1004"], name: ["3333333333 / 0800"], details: ["VS456"], amount: "-20,00" },
+    { date: ["09.10.2026", "07.10.2026"], type: ["Vrácení peněz", "1005"], name: ["Jan Novák", "123456******0001"], details: ["Obchod, Brno"], amount: "10,50" },
+    { date: ["31.10.2026", "31.10.2026"], type: ["Měsíční poplatek", "1006"], name: ["Air Bank"], details: ["Výběry hotovosti"], amount: "0,00", fee: "-100,00" },
+  ];
+  const file = (closing = "3 670,46") => pdf([
+    [...head("100,00", closing), ...table(FIRST, 370), ...FOOT],
+    [...table(SECOND, 782.1), [59.53, 690, "Vklad na tomto účtu podléhá ochraně"], ...FOOT.slice(1)],
+  ]);
+
+  test("reads every page, names the other side and adds fees", async () => {
+    const [statement, ...rest] = await readStatements("air-bank", file());
+    expect(rest).toEqual([]);
+    expect(show(statement)).toEqual({ part: "Běžný účet 1", currency: 203, rows: [
+      ["2026-10-05 00:00", -102004, "KAVARNA (U MOSTU) Dlouha 1, Praha, 11000, 110"],
+      ["2026-10-06 00:00", 500000, "Novák Jan"],
+      ["2026-10-07 00:00", -30000, "Internet"],
+      ["2026-10-08 00:00", -2000, "3333333333 / 0800"],
+      ["2026-10-09 00:00", 1050, "Obchod, Brno"],
+      ["2026-10-31 00:00", -10000, "Měsíční poplatek"],
+    ] });
+    expect(statement.rows[0]).toMatchObject({ originalAmount: -203600n, originalCurrency: 980, commission: null });
+    expect(statement.rows[0].raw).toMatchObject({ "Provedení": "03.10.2026", "Kód transakce": "1001" });
+    expect(statement.rows[5].commission).toBe(10000n);
+    expect(statement.rows.map((r) => r.ownTransfer)).toEqual([false, true, false, false, false, false]);
+  });
+
+  test("refuses other files and transactions that don't match the balance", async () => {
+    for (const bytes of [csv("a,b"), csv("%PDF-1.3", "broken"), pdf([[[10, 10, "Invoice"]]])]) {
+      await expect(readStatements("air-bank", bytes)).rejects.toThrow("Not an Air Bank statement. Export it as PDF in Czech.");
+    }
+    await expect(readStatements("air-bank", file("3 670,47"))).rejects.toThrow("don’t add up to its closing balance");
   });
 });
 

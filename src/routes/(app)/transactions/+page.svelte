@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
+  import { MediaQuery, SvelteSet } from "svelte/reactivity";
   import ArrowLeftRightIcon from "@lucide/svelte/icons/arrow-left-right";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchXIcon from "@lucide/svelte/icons/search-x";
@@ -20,7 +20,7 @@
   import SearchField from "#lib/components/app/search-field.svelte";
   import TransactionsGrid from "#lib/components/transactions-grid.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { bankHref, NO_CATEGORY, pages } from "#lib/engine/index.ts";
+  import { bankHref, bundleDaily, NO_CATEGORY, pages, type ListRow } from "#lib/engine/index.ts";
   import CashDialog from "./cash-dialog.svelte";
   import FilterBar from "./filter-bar.svelte";
   import PhoneFilters from "./phone-filters.svelte";
@@ -31,6 +31,8 @@
   const all = $derived(pages.transactionRows(db.ledger));
   const data = $derived(pages.transactions(db.ledger, { search: hash }));
   const found = $derived(pages.searchTransactions(db.ledger, all, data));
+  const unfolded = new SvelteSet<string>();
+  const lines = $derived(bundleDaily(found.rows, data.filter.sort, unfolded));
 
   const low = new MediaQuery("(max-height: 26rem) and (orientation: landscape)");
   let width = $state(0);
@@ -81,6 +83,11 @@
       ...(gone.length ? [{ key: "gone", label: "Not in your list", items: gone }] : []),
     ];
   });
+
+  function open(row: ListRow) {
+    if (!row.bundle) opened = row;
+    else if (!unfolded.delete(row.id)) unfolded.add(row.id);
+  }
 
   async function closed(id: string) {
     picking = null;
@@ -146,7 +153,7 @@
 {:else if list}
   <div class="bg-card -m-4 flex flex-1 flex-col md:-m-6">
     {#if found.rows.length}
-      <PhoneList {found} {looks} resetKey={scrollKey} onopen={(r) => (opened = r)} />
+      <PhoneList {found} {lines} {looks} resetKey={scrollKey} onopen={open} />
     {:else}
       {@render nothing()}
     {/if}
@@ -156,14 +163,14 @@
     <div class="absolute inset-0">
       <TransactionsGrid
         bind:this={grid}
-        rows={found.rows}
+        rows={lines}
         totals={found.totals}
         show={found.show}
         find={data.filter.find}
         sort={data.filter.sort}
         {looks}
         {scrollKey}
-        onopen={(r) => (opened = r)}
+        onopen={open}
         oncategory={(row, cell) => (picking = { row, cell })}
         onsort={set.sort}
         onfind={set.find}

@@ -1,23 +1,27 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import ChevronRightIcon from "@lucide/svelte/icons/chevron-right";
   import { snapshot } from "$app/navigation";
   import { count } from "#lib/count.ts";
-  import { showDay } from "#lib/client/dates.svelte.ts";
+  import { showDay, showRange } from "#lib/client/dates.svelte.ts";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
   import Money from "#lib/components/app/money.svelte";
   import { formatMoney } from "#lib/currency.ts";
-  import { type Found, type Row } from "./filters.svelte.ts";
+  import type { ListRow } from "#lib/engine/index.ts";
+  import type { Found } from "./filters.svelte.ts";
 
   let {
     found,
+    lines,
     looks,
     resetKey,
     onopen,
   }: {
     found: Found;
+    lines: ListRow[];
     looks: Record<string, { icon: string | null; color: string | null }>;
     resetKey: string;
-    onopen: (row: Row) => void;
+    onopen: (row: ListRow) => void;
   } = $props();
 
   const PAGE = 80;
@@ -35,7 +39,7 @@
       scrollTo(0, place.y);
     },
   });
-  const rows = $derived(found.rows.slice(0, limit));
+  const rows = $derived(lines.slice(0, limit));
   const t = $derived(found.totals);
 
   function more(end: HTMLElement) {
@@ -47,11 +51,14 @@
 </script>
 
 {#each rows as r (r.id)}
-  <button type="button" class="active:bg-muted/50 focus-visible:ring-ring grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b px-4 py-2 md:px-6 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset" onclick={() => onopen(r)}>
+  <button type="button" aria-expanded={r.bundle?.open} class="{r.inside ? 'bg-muted/30 pl-8 md:pl-10' : ''} active:bg-muted/50 focus-visible:ring-ring grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b px-4 py-2 md:px-6 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset" onclick={() => onopen(r)}>
     <CategoryBadge name={r.category} icon={looks[r.category ?? ""]?.icon} color={looks[r.category ?? ""]?.color} bare />
     <span class="grid min-w-0">
-      <span class="truncate text-[0.9375rem] leading-5 {r.description ? '' : 'text-muted-foreground'}">{r.description ?? "No payee"}</span>
-      <span class="num text-muted-foreground truncate text-xs">{showDay(r.day)} · {r.account}</span>
+      <span class="flex min-w-0 items-center gap-1 text-[0.9375rem] leading-5 {r.description ? '' : 'text-muted-foreground'}">
+        {#if r.bundle}<ChevronRightIcon class="text-muted-foreground size-4 shrink-0 {r.bundle.open ? 'rotate-90' : ''}" />{/if}
+        <span class="truncate">{r.description ?? "No payee"}</span>
+      </span>
+      <span class="num text-muted-foreground truncate text-xs">{r.bundle ? `${showRange(r.bundle.from, r.bundle.to)} · ${count(r.bundle.count, "transaction")}` : showDay(r.day)} · {r.account}</span>
     </span>
     <span class="grid text-right whitespace-nowrap">
       <Money value={r.amount} currency={r.currency} class="leading-5 {r.moved && !r.excluded ? '' : 'text-muted-foreground!'} {r.excluded ? 'line-through' : ''}" />
@@ -62,7 +69,7 @@
     </span>
   </button>
 {/each}
-{#if found.rows.length > limit}<div class="h-px" {@attach more}></div>{/if}
+{#if lines.length > limit}<div class="h-px" {@attach more}></div>{/if}
 <div class="bg-card sticky bottom-0 mt-auto">
   <div class="bg-muted/50 num border-t px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-[0.9375rem] md:px-6">
     <div class="flex items-center gap-4 whitespace-nowrap max-[24rem]:gap-2">

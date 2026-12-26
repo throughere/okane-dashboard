@@ -1,7 +1,7 @@
 <script lang="ts">
   import { count } from "#lib/count.ts";
   import { BANK_LOGOS } from "#lib/bank-logos.ts";
-  import { showDay } from "#lib/client/dates.svelte.ts";
+  import { showDay, showRange } from "#lib/client/dates.svelte.ts";
   import { localTime } from "#lib/time.ts";
   import {
     CellStyleModule,
@@ -31,12 +31,12 @@
   import { formatMoney } from "#lib/currency.ts";
   import { roomFor } from "#lib/fit-columns.ts";
   import { categoryColor } from "#lib/category-look.ts";
-  import type { Column as ColumnId, FoundRow, Sort, TxFilter } from "#lib/engine/index.ts";
+  import type { Column as ColumnId, ListRow, Sort, TxFilter } from "#lib/engine/index.ts";
 
   ModuleRegistry.registerModules([CellStyleModule, ClientSideRowModelModule, ColumnApiModule, ColumnAutoSizeModule, PinnedRowModule, RenderApiModule, RowApiModule, ScrollApiModule]);
 
   type Total = { id: "total"; transactions: number; skipped: number; missing: number; income: number; expense: number; own: { currency: number; income: number; expense: number }[] };
-  type Line = FoundRow | Total;
+  type Line = ListRow | Total;
 
   let {
     rows,
@@ -52,15 +52,15 @@
     onfind,
     onscroll,
   }: {
-    rows: FoundRow[];
+    rows: ListRow[];
     totals: Omit<Total, "id">;
     show: number;
     find: TxFilter["find"];
     sort: Sort;
     looks?: Record<string, { icon: string | null; color: string | null }>;
     scrollKey?: string;
-    onopen: (row: FoundRow) => void;
-    oncategory: (row: FoundRow, cell: HTMLElement) => void;
+    onopen: (row: ListRow) => void;
+    oncategory: (row: ListRow, cell: HTMLElement) => void;
     onsort: (sort: string) => void;
     onfind: (column: ColumnId, text: string) => void;
     onscroll?: () => void;
@@ -73,6 +73,7 @@
   const isTotal = (r: Line | undefined): r is Total => r?.id === "total";
 
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  const CHEVRON = `<svg class="okane-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>`;
   const tint = (v: number) => (v > 0 ? "okane-in" : v < 0 ? "okane-out" : "okane-muted");
   const tag = (text: string, kind = "") => `<span class="okane-tag" data-s="${kind}">${text}</span>`;
 
@@ -90,8 +91,13 @@
       ? { date: 128, description: 136, category: roomFor([income], 170), account: roomFor([expense], 150), amount: roomFor(amounts, 144) }
       : { date: 176, description: 170, category: roomFor([`In ${income}`], 190), account: roomFor([`Out ${expense}`], 190), amount: roomFor(amounts, 168) };
   };
-  const compact = $derived(width > 0 && Object.values(room(false)).reduce((a, b) => a + b) > width);
-  const sizes = $derived(JSON.stringify(room(compact)));
+  const total = (px: Record<ColumnId, number>) => Object.values(px).reduce((a, b) => a + b);
+  const compact = $derived(width > 0 && total(room(false)) > width);
+  const ranges = $derived(rows.flatMap(({ bundle }) => (bundle ? [showRange(bundle.from, bundle.to)] : [])));
+  const sizes = $derived.by(() => {
+    const px = room(compact), spare = Math.max(0, width - total(px));
+    return JSON.stringify({ ...px, date: Math.min(roomFor(ranges, px.date), px.date + spare) });
+  });
 
   const n = (v: number) => v.toLocaleString("en-GB");
   const sum = (v: number, own: (o: Total["own"][number]) => number, label = "") => {
@@ -113,11 +119,11 @@
     amount: () => sum(totals.income + totals.expense, (o) => o.income + o.expense),
   };
 
-  type Cell = ICellRendererParams<Line, string | null> & { data: FoundRow };
+  type Cell = ICellRendererParams<Line, string | null> & { data: ListRow };
   type Column = Omit<ColDef<Line>, "field"> & { colId: ColumnId };
 
   const amountClass = (p: CellClassParams<Line>) => {
-    const r = p.data as FoundRow;
+    const r = p.data as ListRow;
     return `ag-right-aligned-cell okane-last okane-num ${isTotal(p.data) ? "" : r.excluded ? "okane-muted okane-struck" : r.moved ? tint(r.amount) : "okane-muted"}`;
   };
 
@@ -129,6 +135,10 @@
       headerClass: "okane-first",
       cellRenderer: ({ data }: Cell) => {
         const d = new Date(data.date);
+        if (data.bundle) {
+          const range = showRange(data.bundle.from, data.bundle.to);
+          return `<span class="okane-num" title="${range}">${range}</span>`;
+        }
         return `<span class="okane-num">${showDay(d)}</span>${compact ? "" : `<span class="okane-muted okane-num"> ${localTime(d)}</span>`}`;
       },
     },
@@ -140,14 +150,16 @@
       cellRenderer: ({ data }: Cell) => {
         const text = data.description ? esc(data.description) : `<span class="okane-muted">No payee</span>`;
         const note = data.note ? `<span class="okane-muted okane-note">${esc(data.note)}</span>` : "";
+        const arrow = data.bundle ? CHEVRON : "";
         const tags = [
+          data.bundle ? tag(n(data.bundle.count)) : "",
           data.status === "pending" ? tag("Pending", "pending") : "",
           data.status === "information" ? tag("Info only") : "",
           data.excluded ? tag("Left out") : "",
           data.edited ? tag("Edited") : "",
         ].join("");
-        const whole = [data.description, data.note].filter((x) => x != null).map(esc).join("\n");
-        return `<span class="okane-payee" title="${whole}"><span class="okane-name">${text}</span>${note}${tags}</span>`;
+        const whole = [data.description, data.bundle && count(data.bundle.count, "transaction"), data.note].filter((x) => x != null).map(esc).join("\n");
+        return `<span class="okane-payee" title="${whole}"${data.bundle ? ` data-open="${data.bundle.open}"` : ""}${data.inside ? " data-inside" : ""}>${arrow}<span class="okane-name">${text}</span>${note}${tags}</span>`;
       },
     },
     {
@@ -157,11 +169,14 @@
       flex: 1,
       cellClass: "okane-pick",
       cellRenderer: ({ data }: Cell) => {
-        if (!data.category) return `<span class="okane-muted">Uncategorised</span>`;
-        const look = looks[data.category];
-        const hue = categoryColor(look?.color);
-        const icon = look?.icon ? `<span class="okane-pill-icon">${esc(look.icon)}</span>` : "";
-        return `<span class="okane-pill" title="${esc(data.category)}"${hue ? ` style="--c: ${hue}"` : ""}>${icon}${esc(data.category)}</span>`;
+        const pill = (category: string | null) => {
+          if (!category) return `<span class="okane-muted">Uncategorised</span>`;
+          const look = looks[category];
+          const hue = categoryColor(look?.color);
+          const icon = look?.icon ? `<span class="okane-pill-icon">${esc(look.icon)}</span>` : "";
+          return `<span class="okane-pill" title="${esc(category)}"${hue ? ` style="--c: ${hue}"` : ""}>${icon}${esc(category)}</span>`;
+        };
+        return (data.bundle?.categories ?? [data.category]).map(pill).join(" ");
       },
     },
     {
@@ -224,7 +239,7 @@
   function press(data: Line | undefined, column: string, target: EventTarget | null) {
     if (!data || isTotal(data)) return;
     const cell = (target as Element | null)?.closest<HTMLElement>(".ag-cell");
-    if (column === "category" && cell) oncategory(data, cell);
+    if (column === "category" && cell && !data.bundle) oncategory(data, cell);
     else onopen(data);
   }
 
@@ -461,6 +476,16 @@
     gap: 0.5rem;
     min-width: 0;
     container-type: inline-size;
+  }
+  .okane-grid :global(.okane-payee[data-inside]) {
+    padding-left: 1.5rem;
+  }
+  .okane-grid :global(.okane-chevron) {
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+  }
+  .okane-grid :global(.okane-payee[data-open="true"] .okane-chevron) {
+    transform: rotate(90deg);
   }
   .okane-grid :global(.okane-name),
   .okane-grid :global(.okane-note) {

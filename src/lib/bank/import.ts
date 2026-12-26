@@ -6,6 +6,7 @@ import { ensureAccount, sameName, type Account, type Transaction } from "./accou
 import { Draft, iso, type Plan } from "./plan.ts";
 import { OWN_IN, OWN_OUT } from "./mirrors.ts";
 import { countRows, ledgerRows, type PreviewCounts, type PreviewRow, type PreviewStatus } from "./preview.ts";
+import { parseAirBank } from "./air-bank.ts";
 import { parseCeskaSporitelna } from "./ceska-sporitelna.ts";
 import { parseMonobank } from "./monobank.ts";
 import { parseOtp } from "./otp.ts";
@@ -13,13 +14,14 @@ import { parsePrivatbank } from "./privatbank.ts";
 import { parseRevolut } from "./revolut.ts";
 import type { FileInput, Statement, StatementRow } from "./types.ts";
 
-type Bank = { format: "CSV" | "Excel"; parse: (file: FileInput) => Promise<Statement[]> };
+type Bank = { format: "CSV" | "Excel" | "PDF"; parse: (file: FileInput) => Promise<Statement[]> };
 
 const BANKS: Record<string, Bank> = {
   monobank: { format: "CSV", parse: parseMonobank },
   privatbank: { format: "Excel", parse: parsePrivatbank },
   otp: { format: "Excel", parse: parseOtp },
   "ceska-sporitelna": { format: "CSV", parse: parseCeskaSporitelna },
+  "air-bank": { format: "PDF", parse: parseAirBank },
   revolut: { format: "CSV", parse: parseRevolut },
 };
 
