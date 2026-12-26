@@ -12,8 +12,8 @@ import { MANUAL_PROVIDER } from "#lib/engine/transactions.ts";
 import { ensureAccount, type Account, type Transaction } from "./accounts.ts";
 import { countRows, ledgerRows, type PreviewCounts, type PreviewRow, type PreviewSource } from "./preview.ts";
 
-export const OWN_IN = "Переказ з свого рахунку";
-export const OWN_OUT = "Переказ на свій рахунок";
+export const OWN_IN = "Transfer from own account";
+export const OWN_OUT = "Transfer to own account";
 
 const JAR_WITHDRAWAL = /^(?:Часткове зняття банки|Виплата банки|Partial cash out Banka|Cash out Banka) «(.+)»$/s;
 const JAR_TOP_UPS = [
