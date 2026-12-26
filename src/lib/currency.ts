@@ -86,6 +86,14 @@ function exponentFor(currency: number | string): number {
   return code == null ? 2 : currencyExponent(code);
 }
 
+export function plainNumber(raw: string): string {
+  const s = raw.replace(/[\s'’]/g, "");
+  const comma = s.lastIndexOf(","), dot = s.lastIndexOf(".");
+  if (comma < 0) return s;
+  if (dot >= 0) return comma < dot ? s.replace(/,/g, "") : s.replace(/\./g, "").replace(",", ".");
+  return /^[+\-−]?[1-9]\d{0,2}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+}
+
 export function toMinor(value: string | number, currency: number | string): bigint {
   const exp = exponentFor(currency);
   let s = String(value).trim().replace(/−/g, "-");

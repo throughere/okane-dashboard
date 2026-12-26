@@ -1,6 +1,6 @@
 import { isDateFormat } from "#lib/dates.ts";
 import type { Onboarding } from "#lib/engine/model.ts";
-import { onboardingOf } from "#lib/engine/onboarding.ts";
+import { hasImport, onboardingOf } from "#lib/engine/onboarding.ts";
 import { change, fail, ledgerOf, none, now, patch, put, type Change, type Source } from "./util.ts";
 
 function setOnboarding(s: Source, p: Partial<Onboarding>): Change {
@@ -47,8 +47,8 @@ export const markWelcomeSeen = (s: Source): Change => {
 export const dismissChecklist = (s: Source): Change => setOnboarding(s, { checklistDismissedAt: now() });
 
 export const markAccountsReviewed = (s: Source): Change => {
-  const o = onboardingOf(ledgerOf(s));
-  return o.accountsReviewedAt ? none() : setOnboarding(s, { accountsReviewedAt: now() });
+  const l = ledgerOf(s);
+  return onboardingOf(l).accountsReviewedAt || !hasImport(l) ? none() : setOnboarding(s, { accountsReviewedAt: now() });
 };
 
 export const keepStandard = (s: Source): Change => setOnboarding(s, { encryptionDecidedAt: now() });

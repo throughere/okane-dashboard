@@ -158,7 +158,7 @@ describe("storage quota", () => {
   });
 
   test("rejects growth past either limit", () => {
-    expect(overQuota({ docs: 10, bytes: 10 }, { docs: 11, bytes: 20 }, q)).toMatch(/10 documents/);
+    expect(overQuota({ docs: 10, bytes: 10 }, { docs: 11, bytes: 20 }, q)).toMatch(/Delete something/);
     expect(overQuota({ docs: 1, bytes: 990 }, { docs: 2, bytes: 1001 }, q)).toMatch(/Storage is full/);
   });
 
@@ -169,6 +169,6 @@ describe("storage quota", () => {
 
   test("defaults", () => {
     expect(QUOTA).toEqual({ docs: 250_000, bytes: 500 * 1024 * 1024 });
-    expect(overQuota({ docs: 0, bytes: 0 }, { docs: 1, bytes: QUOTA.bytes + 1 })).toMatch(/500 MB/);
+    expect(overQuota({ docs: 0, bytes: 0 }, { docs: 1, bytes: QUOTA.bytes + 1 })).toMatch(/Delete photos/);
   });
 });

@@ -1,10 +1,11 @@
 import { RATE_CURRENCIES, UAH, USD, displayChoices, isDisplayCurrency } from "#lib/currency.ts";
-import { chartWidth, rangeKey } from "#lib/catalog.ts";
-import { parseDrill } from "#lib/drill.ts";
+import { STARTERS, chartWidth, rangeKey, type Starter } from "#lib/catalog.ts";
+import { isPaired, isPeriod, sortFor } from "#lib/choices.ts";
+import { parseDrill, splitDrill } from "#lib/drill.ts";
 import { FIELDS, OPS } from "#lib/rules/match.ts";
-import { local, pgStamp } from "./clock.ts";
+import { local, pgStamp, ymd } from "./clock.ts";
 import { converter } from "./fx.ts";
-import { buildLedger, type Ledger, type LedgerOptions } from "./ledger.ts";
+import { buildLedger, ruleName, type Ledger, type LedgerOptions } from "./ledger.ts";
 import { isMirror } from "./mirrors.ts";
 import type { Store } from "./model.ts";
 import { accountDetails as detailsOf, accountFlows } from "./flows.ts";
@@ -13,24 +14,14 @@ import { findTransactions, readFilter, type TxFilter, type TxRow } from "./searc
 import { listAssets, purchaseOptions } from "./assets.ts";
 import { categoryTree, listCategories } from "./categories.ts";
 import { cashConnection, listTransactions, manualAccounts, MANUAL_PROVIDER } from "./transactions.ts";
+import { PROVIDERS, PROVIDER_LABELS } from "./providers.ts";
 import { dashboardsShowing, getDashboard, getWidget, listDashboards, listLibrary, listPlacements } from "./boards.ts";
 import {
-  DEFAULT_CONFIG, GROUP_LABELS, METRICS, boardRange, parseConfig, parseRange, resolveRange, runReport, staticRange, windowOf,
+  DEFAULT_CONFIG, DEFAULT_RANGE, GROUP_LABELS, METRICS, boardRange, parseConfig, parseRange, resolveRange, runReport, staticRange, windowOf,
   type RangeSpec, type ReportConfig,
 } from "./widgets.ts";
 
-export const PROVIDERS = [
-  { id: "monobank", label: "Monobank" },
-  { id: "privatbank", label: "Privatbank" },
-  { id: "otp", label: "OTP bank" },
-  { id: "ceska-sporitelna", label: "Česká spořitelna" },
-  { id: "revolut", label: "Revolut" },
-] as const;
-
-export const PROVIDER_LABELS: Record<string, string> = {
-  ...Object.fromEntries(PROVIDERS.map((p) => [p.id, p.label])),
-  [MANUAL_PROVIDER]: "Cash",
-};
+export { PROVIDERS, PROVIDER_LABELS };
 
 export type Params = {
   id?: string;
@@ -131,17 +122,23 @@ export function transactions(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const q = searchOf(p);
   const spec = parseDrill(q.get("d"));
-  const hit = spec ? drillIds(l, spec) : null;
+  const hit = spec ? drillIds(l, splitDrill(spec).spec) : null;
   const filter = readFilter(l, q);
-  const used = new Set(l.txs.map((t) => t.account.id));
+  const used = new Map<string, number>();
+  for (const t of l.txs) used.set(t.account.id, (used.get(t.account.id) ?? 0) + 1);
+  const count = (accounts: { id: string }[]) => accounts.reduce((n, a) => n + (used.get(a.id) ?? 0), 0);
   const connections = l.connections
     .map((c) => ({
       id: c.id,
       label: c.body.label,
       provider: c.body.provider,
-      accounts: l.accounts.filter((a) => a.connection.id === c.id && used.has(a.id)).map((a) => ({ id: a.id, label: a.label, currency: a.body.currency })),
+      accounts: l.accounts
+        .filter((a) => a.connection.id === c.id && used.has(a.id))
+        .map((a) => ({ id: a.id, label: a.label, currency: a.body.currency }))
+        .sort((a, b) => count([b]) - count([a]) || a.label.localeCompare(b.label)),
     }))
-    .filter((c) => c.accounts.length);
+    .filter((c) => c.accounts.length)
+    .sort((a, b) => count(b.accounts) - count(a.accounts));
   const fallback = listDashboards(l)[0]?.body.currency ?? UAH;
   return {
     filter,
@@ -150,13 +147,13 @@ export function transactions(s: Source, p: Params = {}) {
     connections,
     manualAccounts: manualAccounts(l),
     categories: listCategories(l),
-    drill: spec && hit ? { label: spec.label, currency: hit.currency, ids: new Set(hit.ids), keepExcluded: spec.counted === false } : null,
+    drill: spec && hit ? { label: spec.label, currency: hit.currency, ids: new Set(hit.ids), balance: spec.counted === false } : null,
   };
 }
 
 export function searchTransactions(s: Source, rows: TxRow[], page: ReturnType<typeof transactions>, filter: TxFilter = page.filter) {
   return findTransactions(ledgerOf(s), rows, filter, {
-    fallback: page.fallback, currency: page.drill?.currency, only: page.drill?.ids, keepExcluded: page.drill?.keepExcluded,
+    fallback: page.fallback, currency: page.drill?.currency, only: page.drill?.ids, balance: page.drill?.balance,
   });
 }
 
@@ -178,6 +175,8 @@ const PERIODS = { "1m": 1, "3m": 3, "1y": 12, "5y": 60, all: 0 } as const;
 type Period = keyof typeof PERIODS;
 type DayRate = { day: string; rate: number };
 
+const isWeekend = (day: string) => [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+
 export function rates(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const q = searchOf(p);
@@ -189,8 +188,9 @@ export function rates(s: Source, p: Params = {}) {
   const months = PERIODS[period];
 
   const all: DayRate[] = l.fx.rows.filter((r) => r.quote === quote).map((r) => ({ day: r.day, rate: r.rate }));
-  const latest = all.at(-1) ?? null;
-  const previous = all.at(-2) ?? null;
+  const recent = all.slice(-90).filter((r) => !isWeekend(r.day));
+  const latest = recent.at(-1) ?? all.at(-1) ?? null;
+  const previous = recent.at(-2) ?? null;
   const unit = rateUnit(latest?.rate);
 
   const since = new Date(l.now);
@@ -209,8 +209,7 @@ export function rates(s: Source, p: Params = {}) {
     stats = { high, low, average: sum / series.length };
   }
 
-  const recent = all.slice(-31);
-  const table = recent.map((r, i) => ({ day: r.day, rate: r.rate, before: i ? recent[i - 1].rate : null })).slice(-30).reverse();
+  const table = recent.map((r, i) => ({ day: r.day, rate: r.rate, before: i ? recent[i - 1].rate : null })).reverse();
 
   return { quote, pinned, period, unit, latest, previous, series, stats, table };
 }
@@ -231,7 +230,8 @@ export function rules(s: Source) {
     providers: f.providers,
     rules: l.rules.map((r) => ({
       id: r.id,
-      name: r.body.name,
+      name: ruleName(r),
+      typedName: r.body.name,
       priority: r.body.priority,
       enabled: r.body.enabled,
       conditions: r.body.conditions ?? [],
@@ -242,8 +242,6 @@ export function rules(s: Source) {
       created_at: new Date(r.body.createdAt).toISOString(),
       matched: byRule.get(r.id) ?? 0,
     })),
-    total: l.txs.length,
-    totalComputed: [...byRule.values()].reduce((a, n) => a + n, 0),
     unmatched: none,
   };
 }
@@ -265,11 +263,13 @@ function sumUp(list: Figures[]) {
   let firstAt: number | null = null;
   let lastAt: number | null = null;
   let importedAt: string | null = null;
+  const used = list.some((a) => a.transactions);
   for (const a of list) {
     transactions += a.transactions;
     if (a.firstAt != null && (firstAt == null || a.firstAt < firstAt)) firstAt = a.firstAt;
     if (a.lastAt != null && (lastAt == null || a.lastAt > lastAt)) lastAt = a.lastAt;
     importedAt = newest(importedAt, a.importedAt);
+    if (used && !a.transactions) continue;
     const m = money.get(a.currency) ?? { currency: a.currency, income: 0, expense: 0, net: 0 };
     money.set(a.currency, { ...m, income: m.income + a.income, expense: m.expense + a.expense, net: m.net + a.net });
   }
@@ -293,7 +293,7 @@ export function connections(s: Source, p: Params = {}) {
   const totals = accountTotals(l);
   const pending = new Map<string, number>();
   for (const t of l.txs) {
-    if (t.status === "pending") pending.set(t.account.connection.id, (pending.get(t.account.connection.id) ?? 0) + 1);
+    if (t.status === "pending") for (const id of [t.account.id, t.account.connection.id]) pending.set(id, (pending.get(id) ?? 0) + 1);
   }
   let missingRates = false;
   const figures = new Map(l.accounts.map((a) => {
@@ -321,7 +321,7 @@ export function connections(s: Source, p: Params = {}) {
         provider: c.body.provider,
         label: c.body.label,
         accounts: accounts
-          .map((a) => ({ id: a.id, label: a.label, currency: a.body.currency, own: figures.get(a.id)!.own, ...sumUp([figures.get(a.id)!]) }))
+          .map((a) => ({ id: a.id, label: a.label, currency: a.body.currency, own: figures.get(a.id)!.own, pending: pending.get(a.id) ?? 0, ...sumUp([figures.get(a.id)!]) }))
           .sort((a, b) => b.transactions - a.transactions || a.label.localeCompare(b.label)),
         currencies: [...new Set(accounts.map((a) => a.body.currency))].sort((a, b) => a - b),
         ...sum,
@@ -343,19 +343,26 @@ export function connections(s: Source, p: Params = {}) {
   };
 }
 
+const EVERY: Partial<Record<string, string>> = { day: "daily", month: "monthly", year: "yearly" };
+
 function describe(c: ReportConfig) {
-  const by = (GROUP_LABELS[c.group] ?? c.group).toLowerCase();
-  if (c.metric === "balance") return "Balance";
-  if (c.metric === "net" && c.chart === "bars") return `Income and spending by ${by}`;
-  const what = METRICS.find((m) => m.id === c.metric)?.label ?? c.metric;
-  const split = c.chart === "stacked" && c.split ? `, split by ${(GROUP_LABELS[c.split] ?? c.split).toLowerCase()}` : "";
-  return `${what} by ${by}${split}`;
+  const by = GROUP_LABELS[c.group].toLowerCase();
+  const what = isPaired(c) ? "Income vs spending" : METRICS.find((m) => m.id === c.metric)!.label;
+  if (c.chart === "stat") return what;
+  if (c.metric === "balance" && isPeriod(c.group)) return `${what} over time`;
+  if (c.chart === "heatmap" && c.group === "day") return `${what} calendar`;
+  if (!c.split) return `${what} by ${by}`;
+  const parts = GROUP_LABELS[c.split].toLowerCase();
+  return EVERY[c.group] ? `${what} by ${parts}, ${EVERY[c.group]}` : `${what} by ${by} and ${parts}`;
 }
 
 export function widgets(s: Source) {
   const l = ledgerOf(s);
   const boards = listDashboards(l);
   return {
+    rangeLabel: resolveRange({ mode: "inherit" }, undefined, l.today, l.dateFormat).label,
+    groupLabels: GROUP_LABELS as Record<string, string>,
+    metricLabels: metricLabels(),
     widgets: listLibrary(l).map((w) => ({
       id: w.id,
       name: w.name,
@@ -383,12 +390,13 @@ export function dashboard(s: Source, p: Params) {
 
   const placements = listPlacements(l, board.id);
   const library = listLibrary(l);
+  const on = new Map(library.map((w) => [w.id, w.on]));
   const widgets = placements.map((pl) => ({
     id: pl.id,
     widgetId: pl.widgetId,
     name: pl.name,
     w: pl.w,
-    shared: pl.shared,
+    on: on.get(pl.widgetId) ?? [],
     config: pl.config,
     pinned: pl.config.range.mode !== "inherit" || !!pl.config.offset,
     data: runReport(l, pl.config, inherited, board.body.currency),
@@ -407,7 +415,7 @@ export function dashboard(s: Source, p: Params) {
     metricLabels: metricLabels(),
     library: library
       .filter((w) => !here.has(w.id))
-      .map((w) => ({ id: w.id, name: w.name, chart: w.config.chart, on: w.on.map((d) => d.name) })),
+      .map((w) => ({ id: w.id, name: w.name, chart: w.config.chart })),
   };
 }
 
@@ -431,7 +439,7 @@ export function configFromUrl(search: Search, base: ReportConfig): ReportConfig 
   else if (val("range") === "inherit") range = { mode: "inherit" };
   else if (val("range")) range = parseRange(val("range"));
 
-  return parseConfig(
+  const config = parseConfig(
     {
       ...base,
       range,
@@ -460,28 +468,68 @@ export function configFromUrl(search: Search, base: ReportConfig): ReportConfig 
     },
     base,
   );
+  return val("sortBy") || isPeriod(config.group) === isPeriod(base.group) ? config : { ...config, sort: sortFor(config.group) };
+}
+
+function boardOf(l: Ledger, q: Search) {
+  const board = getDashboard(l, q.get("on") ?? "") ?? listDashboards(l)[0];
+  return { board, inherited: boardRange(board?.body.range), currency: board?.body.currency ?? UAH };
+}
+
+function blank(l: Ledger, board: { id: string } | undefined): ReportConfig {
+  const siblings = board ? listPlacements(l, board.id) : [];
+  const exclude = siblings.map((w) => w.config.filters.exclude).find((x) => x?.length);
+  return { ...DEFAULT_CONFIG, range: { mode: "inherit" }, filters: exclude ? { exclude } : {} };
+}
+
+const withoutGroups = (s: Starter): Starter => ({
+  ...s,
+  title: s.params.split ? "Spending by month" : s.title,
+  params: Object.fromEntries(Object.entries(s.params).map(([k, v]) => [k, v === "categoryGroup" ? "category" : v])),
+});
+
+export function builder(s: Source, p: Params = {}) {
+  const l = ledgerOf(s);
+  const { board, currency } = boardOf(l, searchOf(p));
+  const base = blank(l, board);
+  const since = windowOf({ range: DEFAULT_RANGE }, undefined, l.today).from!;
+  const recent = l.txs.some((t) => t.day >= since) ? "12m" : "all";
+  const starters = l.groups.length ? STARTERS : STARTERS.map(withoutGroups);
+  return {
+    empty: !l.txs.length,
+    starters: starters.map(({ title, name = title, params, preview }) => {
+      const config = configFromUrl(new URLSearchParams({ range: recent, ...params, limit: "0", ...preview }), base);
+      return { title, params: { ...params, name }, config, data: runReport(l, config, undefined, currency) };
+    }),
+  };
+}
+
+function behindNumber(l: Ledger, c: ReportConfig, window: { from: string | null; to: string | null }, currency: number) {
+  const { to } = window;
+  const end = to && to < l.today ? to : l.today;
+  const months = (a: string, b: string) => Number(b.slice(0, 4)) * 12 + Number(b.slice(5, 7)) - Number(a.slice(0, 4)) * 12 - Number(a.slice(5, 7));
+  const short = !!window.from && months(window.from, end) < 2;
+  const from = short ? ymd(Number(end.slice(0, 4)), Number(end.slice(5, 7)) - 11, 1) : window.from;
+  const config: ReportConfig = {
+    ...c, chart: "table", group: "month", split: null, range: from && to ? { mode: "static", from, to } : { mode: "all" },
+    compare: "none", sort: { by: "date", dir: "desc" }, limit: null, cumulative: false, offset: undefined, monthShift: undefined,
+  };
+  const data = runReport(l, config, undefined, currency);
+  const rows = data.rows.slice(0, data.rows.findLastIndex((r) => r.count || r.value) + 1);
+  return { config, window: { from, to }, data: { ...data, rows, totals: short ? null : data.totals } };
 }
 
 export function report(s: Source, p: Params) {
   const l = ledgerOf(s);
   const q = searchOf(p);
   const id = p.id ?? "new";
-  const boards = listDashboards(l);
-  const board = getDashboard(l, q.get("on") ?? "") ?? boards[0];
-  const inherited = boardRange(board?.body.range);
+  const { board, inherited, currency: boardCurrency } = boardOf(l, q);
 
   const existing = id === "new" ? null : getWidget(l, id);
   if (id !== "new" && !existing) throw new Redirect(303, `/d/${board?.id ?? ""}`);
 
-  let base = existing?.config;
-  if (!base) {
-    const siblings = board ? listPlacements(l, board.id) : [];
-    const exclude = siblings.map((w) => w.config.filters.exclude).find((x) => x?.length);
-    base = { ...DEFAULT_CONFIG, range: { mode: "inherit" }, filters: exclude ? { exclude } : {} };
-  }
-  const config = configFromUrl(q, base);
+  const config = configFromUrl(q, existing?.config ?? blank(l, board));
   const window = windowOf(config, inherited, l.today, l.dateFormat);
-  const boardCurrency = board?.body.currency ?? UAH;
   const data = runReport(l, config, inherited, boardCurrency);
   const first = l.txs.reduce<number | null>((m, t) => {
     const at = Date.parse(t.doc.body.date);
@@ -492,19 +540,22 @@ export function report(s: Source, p: Params) {
   const configKeys = [...q.keys()].filter((k) => k !== "on");
   return {
     start: id === "new" && configKeys.length === 0,
-    suggestedName: q.get("name") ?? "",
+    suggestedName: existing && existing.name !== describe(existing.config) ? existing.name : q.get("name") || describe(config),
     isNew: id === "new",
     alsoOn: showing.filter((d) => d.id !== board?.id).map((d) => d.name),
     onThisBoard: showing.some((d) => d.id === board?.id),
     widgetId: existing?.id ?? null,
     name: existing?.name ?? "",
+    saved: existing?.config ?? null,
     dashboardId: board?.id ?? null,
     dashboardName: board?.body.name ?? null,
     dashboardRangeLabel: resolveRange(inherited, undefined, l.today, l.dateFormat).label,
+    dashboardDates: inherited.mode === "static",
     dashboardCurrency: boardCurrency,
     currencies: currencyChoices(l, boardCurrency, ...(config.display.currency == null ? [] : [config.display.currency])),
+    today: l.today,
     firstYear: first == null ? Number(l.today.slice(0, 4)) : Number(local(first).year),
-    width: placed?.w ?? chartWidth(config.chart),
+    width: placed?.w ?? (config.group === "weekday" ? 6 : chartWidth(config.chart)),
     config,
     rangeLabel: window.label,
     window: { from: window.from, to: window.to },
@@ -514,6 +565,11 @@ export function report(s: Source, p: Params) {
     providerLabels: PROVIDER_LABELS,
     categories: listCategories(l),
     data,
+    numbers: config.chart === "stat" ? behindNumber(l, config, window, boardCurrency) : {
+      config,
+      window: { from: window.from, to: window.to },
+      data: config.chart === "table" && config.limit ? runReport(l, { ...config, limit: null }, inherited, boardCurrency) : data,
+    },
   };
 }
 

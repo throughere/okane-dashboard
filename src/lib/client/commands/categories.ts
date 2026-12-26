@@ -1,11 +1,23 @@
-import { CATEGORY_COLORS } from "#lib/category-look.ts";
+import { sameName } from "#lib/bank/accounts.ts";
+import { categoryColor, oneEmoji } from "#lib/category-look.ts";
 import { renameInFilters, type FilterField } from "#lib/filters.ts";
 import type { Condition } from "#lib/rules/match.ts";
 import { categoryTree } from "#lib/engine/categories.ts";
 import type { Ledger } from "#lib/engine/ledger.ts";
-import { change, clean, fail, ledgerOf, none, optionalUuid, patch, put, same, text, uuid, type Change, type Put, type Source } from "./util.ts";
+import { change, clean, fail, ledgerOf, merge, newId, none, optionalUuid, patch, put, same, text, uuid, type Change, type Put, type Source } from "./util.ts";
 
 const groupKind = (k: string) => (k === "income" || k === "transfer" ? k : "expense");
+
+
+export const categoryNamed = (l: Ledger, name: string) =>
+  l.categoryByName.get(name) ?? l.categories.find((c) => sameName(c.body.name, name));
+
+function freeGroupName(l: Ledger, name: string, id?: string) {
+  if (!name) fail("Enter a name", "name");
+  const taken = l.groups.find((g) => g.id !== id && sameName(g.body.name, name));
+  if (taken) fail(`“${taken.body.name}” already exists`, "name");
+  return name;
+}
 
 function ownGroup(l: Ledger, groupId: string | null) {
   if (!groupId) return null;
@@ -46,12 +58,10 @@ function renameInRules(l: Ledger, from: string, to: string): Put[] {
   });
 }
 
-export function createGroup(s: Source, input: { name: unknown; kind?: unknown }): Change {
+export function createGroup(s: Source, input: { id?: string; name: unknown; kind?: unknown }): Change {
   const l = ledgerOf(s);
-  const name = clean(text(input.name));
-  if (!name) fail("Give the group a name");
-  if (l.groups.some((g) => g.body.name === name)) fail(`A group named “${name}” already exists`);
-  const g = put("group", { name, kind: groupKind(text(input.kind)), sort: l.groups.length });
+  const name = freeGroupName(l, clean(text(input.name)), input.id);
+  const g = put("group", { name, kind: groupKind(text(input.kind)), sort: l.groups.length }, { id: input.id });
   return change([g], [], "Group added", g.id);
 }
 
@@ -59,37 +69,52 @@ export function updateGroup(s: Source, input: { id: unknown; name?: unknown; kin
   const l = ledgerOf(s);
   const id = uuid(input.id);
   const set: { name?: string; kind?: string } = {};
-  if (input.name !== undefined) {
-    set.name = clean(text(input.name));
-    if (!set.name) fail("Give the group a name");
-  }
+  if (input.name !== undefined) set.name = freeGroupName(l, clean(text(input.name)), id);
   if (text(input.kind)) set.kind = groupKind(text(input.kind));
-  if (!Object.keys(set).length) return none("Group updated");
+  if (!Object.keys(set).length) return none("Group saved");
   const g = l.groupById.get(id) ?? fail("Group not found");
-  if (set.name && l.groups.some((x) => x.id !== id && x.body.name === set.name)) fail(`A group named “${set.name}” already exists`);
   const puts: Put[] = [patch("group", g, set)];
   if (set.name && set.name !== g.body.name) puts.push(...renameInWidgets(l, "categoryGroup", g.body.name, set.name));
-  return change(puts, [], "Group updated");
+  return change(puts, [], "Group saved");
 }
 
 export function deleteGroup(s: Source, input: { id: unknown }): Change {
   const l = ledgerOf(s);
   const g = l.groupById.get(uuid(input.id));
-  const message = "Group deleted; its categories are now ungrouped";
-  if (!g) return none(message);
+  if (!g) return none("Group deleted");
   const freed = l.categories.filter((c) => c.body.groupId === g.id).map((c) => patch("category", c, { groupId: null }));
-  return change(freed, [g.id], message);
+  return change(freed, [g.id], "Group deleted");
 }
 
-export function createCategory(s: Source, input: { name: unknown; groupId?: unknown }): Change {
+const readLook = (input: { color?: unknown; icon?: unknown }) => {
+  const color = text(input.color);
+  return {
+    color: categoryColor(color) ? color : null,
+    icon: oneEmoji(text(input.icon)),
+  };
+};
+
+export function createCategory(s: Source, input: { id?: string; name: unknown; groupId?: unknown; color?: unknown; icon?: unknown }): Change {
   const l = ledgerOf(s);
   const name = clean(text(input.name));
   const groupId = optionalUuid(input.groupId);
-  if (!name) fail("Give the category a name");
+  if (!name) fail("Enter a name", "name");
   const group = ownGroup(l, groupId);
-  if (l.categoryByName.has(name)) fail(`“${name}” already exists`);
-  const c = put("category", { name, groupId: group, color: null, icon: null, sort: l.categories.length });
+  const taken = categoryNamed(l, name);
+  if (taken && taken.id !== input.id) fail(`“${taken.body.name}” already exists`, "name");
+  const c = put("category", { name, groupId: group, ...readLook(input), sort: l.categories.length }, { id: input.id });
   return change([c], [], "Category added", c.id);
+}
+
+const unsaved = new Map<string, string>();
+
+export function withCategory(s: Source, made: string, rest: Change): Change {
+  const l = ledgerOf(s), name = clean(made);
+  if (!name || categoryNamed(l, name)) return rest;
+  const kept = unsaved.get(name);
+  const id = kept && !l.categories.some((c) => c.id === kept) ? kept : newId();
+  unsaved.set(name, id);
+  return merge(createCategory(s, { id, name }), rest);
 }
 
 export function moveCategory(s: Source, input: { id: unknown; groupId?: unknown }): Change {
@@ -101,12 +126,21 @@ export function moveCategory(s: Source, input: { id: unknown; groupId?: unknown 
   return change([patch("category", c, { groupId: group })], [], "Moved");
 }
 
+export function mergeTarget(l: Ledger, from: string, to: string): string | null {
+  const name = clean(to);
+  if (!name || name === from) return null;
+  const others = l.categories.map((c) => c.body.name).filter((n) => n !== from);
+  return others.find((n) => n === name) ?? others.find((n) => sameName(n, name)) ?? null;
+}
+
 export function renameCategory(s: Source, input: { from: unknown; to: unknown }): Change & { merged: boolean } {
   const l = ledgerOf(s);
   const from = text(input.from);
-  const to = clean(text(input.to));
-  if (!to) fail("Give the category a name");
-  if (to === from) return { ...none("Renamed everywhere"), merged: false };
+  const typed = clean(text(input.to));
+  if (!typed) fail("Enter a name", "name");
+  const target = mergeTarget(l, from, typed);
+  const to = target ?? typed;
+  if (to === from) return { ...none("Renamed"), merged: false };
 
   const puts: Put[] = [];
   for (const t of l.txs) {
@@ -118,22 +152,22 @@ export function renameCategory(s: Source, input: { from: unknown; to: unknown })
   puts.push(...renameInRules(l, from, to), ...renameInWidgets(l, "category", from, to));
 
   const named = l.categories.filter((c) => c.body.name === from);
-  const merged = l.categoryByName.has(to);
+  const merged = target != null;
   const deletes: string[] = [];
   if (merged) deletes.push(...named.map((c) => c.id));
   else puts.push(...named.map((c) => patch("category", c, { name: to })));
-  return { ...change(puts, deletes, merged ? `Merged into “${to}”` : "Renamed everywhere"), merged };
+  return { ...change(puts, deletes, merged ? `Merged into “${to}”` : "Renamed"), merged };
 }
 
-export function setCategoryLook(s: Source, input: { id: unknown; color?: unknown; icon?: unknown }): Change {
+export function updateCategory(s: Source, input: { id: unknown; name: unknown; groupId?: unknown; color?: unknown; icon?: unknown }): Change {
   const l = ledgerOf(s);
   const id = uuid(input.id);
-  const c = l.categories.find((x) => x.id === id);
-  if (!c) return none("Saved");
-  const want = text(input.color);
-  const color = Object.hasOwn(CATEGORY_COLORS, want) ? want : null;
-  const icon = [...new Intl.Segmenter().segment(text(input.icon))][0]?.segment ?? null;
-  return change([patch("category", c, { color, icon })], [], "Saved");
+  const c = l.categories.find((x) => x.id === id) ?? fail("Category not found");
+  const renamed = renameCategory(l, { from: c.body.name, to: input.name });
+  if (renamed.merged) return renamed;
+  const name = clean(text(input.name));
+  const groupId = ownGroup(l, optionalUuid(input.groupId));
+  return merge(renamed, change([patch("category", c, { name, groupId, ...readLook(input) })], [], "Category saved"));
 }
 
 export function deleteCategory(s: Source, input: { id: unknown }): Change {
@@ -143,7 +177,8 @@ export function deleteCategory(s: Source, input: { id: unknown }): Change {
   if (!c) return none("Category deleted");
   const tree = categoryTree(l);
   const usage = [...tree.groups.flatMap((g) => g.categories), ...tree.ungrouped].find((x) => x.id === id);
-  if (usage && (usage.transactions || usage.rules))
-    fail(`“${c.body.name}” is used by ${usage.transactions} transactions and ${usage.rules} rules. Rename it into another category to merge instead`);
+  const twin = l.categories.some((x) => x.id !== id && x.body.name === c.body.name);
+  if (!twin && usage && (usage.transactions || usage.rules))
+    fail(`“${c.body.name}” is in use`);
   return change([], [id], "Category deleted");
 }

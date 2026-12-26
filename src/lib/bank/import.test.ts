@@ -64,13 +64,13 @@ describe("monobank statement", () => {
     expect(rows[0].raw.Balance).toBe("900.42");
   });
 
-  test("refuses other files and any row it can't read", async () => {
-    expect(parseMonobank(csv("Type,Product,Amount", "a,b,1"))).rejects.toThrow("isn't a Monobank statement");
+  test("refuses other files and any row it can’t read", async () => {
+    expect(parseMonobank(csv("Type,Product,Amount", "a,b,1"))).rejects.toThrow("Not a Monobank statement. Export it as CSV in English or Ukrainian.");
     expect(await readStatements("monobank", csv(EN))).toEqual([]);
-    expect(parseMonobank(csv(EN, ROWS[0], `"01.13.2025 10:00:00",X,1,1.0,1.0,UAH,—,—,—,1.0`))).rejects.toThrow("Line 3: can't read Date and time");
-    expect(parseMonobank(csv(EN, `"01.12.2025 10:00:00",X,1,"1,000",1.0,UAH,—,—,—,1.0`))).rejects.toThrow("Line 2: can't read Card currency amount");
-    expect(readStatements("revolut", csv(EN))).rejects.toThrow("isn't a Revolut statement");
-    expect(readStatements("manual", csv(EN))).rejects.toThrow("no statements to import");
+    expect(parseMonobank(csv(EN, ROWS[0], `"01.13.2025 10:00:00",X,1,1.0,1.0,UAH,—,—,—,1.0`))).rejects.toThrow("Can’t read line 3: “01.13.2025 10:00:00”");
+    expect(parseMonobank(csv(EN, `"01.12.2025 10:00:00",X,1,"1,000",1.0,UAH,—,—,—,1.0`))).rejects.toThrow("Can’t read line 2: “1,000”");
+    expect(readStatements("revolut", csv(EN))).rejects.toThrow("Not a Revolut statement. Export it as CSV in English.");
+    expect(readStatements("manual", csv(EN))).rejects.toThrow("Choose a bank");
   });
 });
 
@@ -208,7 +208,7 @@ describe("import", () => {
       ["black", "Black card"], ["new-1", "White"],
     ]);
     accounts[0].title = " ";
-    expect(planImport(store(), "m", files, { accounts })).rejects.toThrow("Name the new account");
+    expect(planImport(store(), "m", files, { accounts })).rejects.toThrow("Enter a name");
   });
 
   test("a repeated hour when the clocks go back is still recognised", async () => {
@@ -231,8 +231,9 @@ describe("import", () => {
   test("refuses a wrong account", async () => {
     const statement = await parseMonobank(csv(EN, ...ROWS));
     const plan = (target: Parameters<typeof planImport>[2][number]["target"]) => planImport(store(), "m", [{ statement, target }]);
-    expect(plan({ newAccount: " " })).rejects.toThrow("Name the new account");
-    expect(plan({ accountId: "usd" })).rejects.toThrow("in UAH, but this account is in USD");
-    expect(plan({ accountId: "other" })).rejects.toThrow("Choose an account of this connection");
+    expect(plan({ newAccount: " " })).rejects.toThrow("Enter a name");
+    expect(plan({ newAccount: "Black" })).rejects.toThrow("“Black” already exists");
+    expect(plan({ accountId: "usd" })).rejects.toThrow("This statement is in UAH. Choose another account.");
+    expect(plan({ accountId: "other" })).rejects.toThrow("Choose an account");
   });
 });

@@ -1,4 +1,5 @@
 import { currencyCode } from "#lib/currency.ts";
+import { notStatement } from "./banks.ts";
 import { parseCsv } from "./csv.ts";
 import { dayFirst, mccOf, money, originalOf, readTable, toStatements } from "./table.ts";
 import { bytesOf, type FileInput, type Statement } from "./types.ts";
@@ -15,11 +16,11 @@ const COLUMNS = {
 
 export async function parseMonobank(input: FileInput): Promise<Statement[]> {
   const table = readTable(parseCsv(new TextDecoder().decode(await bytesOf(input))), COLUMNS);
-  if (!table) throw new Error("This isn't a Monobank statement. Export it as CSV from the Monobank app, in English or Ukrainian");
+  if (!table) throw notStatement("monobank", "CSV in English or Ukrainian");
 
-  const header = table.header("amount");
-  const currency = currencyCode(/\(([a-z]{3})\)$/i.exec(header)![1]);
-  if (currency == null) throw new Error(`Unknown card currency in “${header}”`);
+  const [, code] = /\(([a-z]{3})\)$/i.exec(table.header("amount"))!;
+  const currency = currencyCode(code);
+  if (currency == null) throw new Error(`Unknown currency “${code}”`);
 
   return toStatements(table.rows.map((r) => {
     const amount = r.read("amount", money(currency));

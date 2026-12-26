@@ -17,7 +17,7 @@ import {
 } from "#lib/server/vault.ts";
 import type { RequestHandler } from "./$types";
 
-const WRONG = "Email or recovery key is incorrect.";
+const WRONG = "Wrong email or recovery key";
 
 export const POST: RequestHandler = api(async (event) => {
   const body = await input(event);
@@ -44,9 +44,10 @@ export const POST: RequestHandler = api(async (event) => {
     if (
       locked.recovery_proof_hash !== v.recovery_proof_hash ||
       locked.vault_proof_hash !== v.vault_proof_hash ||
+      locked.epoch !== v.epoch ||
       !locked.wrapped_password
     )
-      throw new ApiError(409, { error: "The vault changed. Try again." });
+      throw new ApiError(409, { error: "Encryption was changed on another device. Try again." });
     await setPassword(tx, u.id, next);
     await tx
       .update(vault)
@@ -54,8 +55,6 @@ export const POST: RequestHandler = api(async (event) => {
         salt: newSalt,
         kdf: params,
         wrapped_password: wrappedPassword,
-        wrapped_recovery: null,
-        recovery_proof_hash: null,
         epoch: sql`${vault.epoch} + 1`,
         updated_at: new Date(),
       })

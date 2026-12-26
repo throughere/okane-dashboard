@@ -4,7 +4,7 @@ import { MANUAL_PROVIDER } from "./transactions.ts";
 
 export type StepId = "bank" | "accounts" | "rule" | "encryption" | "widget";
 
-export type Step = { id: StepId; title: string; body: string; href: string; action: string; done: boolean };
+export type Step = { id: StepId; title: string; body?: string; href: string; done: boolean };
 
 export function onboardingOf(l: Ledger): Onboarding & { startedAt: string } {
   const o: Partial<Onboarding> = l.settings?.body.onboarding ?? {};
@@ -17,50 +17,31 @@ export function onboardingOf(l: Ledger): Onboarding & { startedAt: string } {
   };
 }
 
+export const hasImport = (l: Ledger) => l.txs.some((t) => t.provider !== MANUAL_PROVIDER);
+
 export const needsWelcome = (l: Ledger) => !onboardingOf(l).welcomeSeenAt;
+
+export const bankHref = (l: Ledger) => (l.connections.some((c) => c.body.provider !== MANUAL_PROVIDER) ? "/connections" : "/connections#new");
 
 export function checklist(l: Ledger, encrypted: boolean, board?: string) {
   const o = onboardingOf(l);
   const since = Date.parse(o.startedAt);
+  const imported = hasImport(l);
   const steps: Step[] = [
-    {
-      id: "bank",
-      title: "Add a bank or import a statement",
-      body: "Upload a statement file from your bank's app.",
-      href: "/connections",
-      action: "Open Connections",
-      done: l.txs.some((t) => t.provider !== MANUAL_PROVIDER),
-    },
-    {
-      id: "accounts",
-      title: "Review your accounts",
-      body: "Check the cards, jars and deposits that came in, and rename them if you like.",
-      href: "/accounts",
-      action: "Open Accounts",
-      done: !!o.accountsReviewedAt,
-    },
-    {
-      id: "rule",
-      title: "Create a rule",
-      body: "Rules put transactions into categories for you, now and on every future import.",
-      href: "/rules",
-      action: "Open Rules",
-      done: l.rules.length > 0,
-    },
+    { id: "bank", title: "Import a bank statement", href: bankHref(l), done: imported },
+    { id: "accounts", title: "Check your accounts", href: "/accounts", done: imported && !!o.accountsReviewedAt },
+    { id: "rule", title: "Add a rule", body: "Sorts transactions into categories for you.", href: "/rules", done: l.rules.length > 0 },
     {
       id: "encryption",
-      title: "Decide on encryption",
-      body: "Encrypted mode hides your data from the server. Standard is simpler if you might lose the password.",
+      title: "Choose encryption",
+      body: "Only you can read your data. Lose your password and your recovery key, and it’s gone.",
       href: "/settings#s-encryption",
-      action: "Open Settings",
       done: encrypted || !!o.encryptionDecidedAt,
     },
     {
       id: "widget",
-      title: "Make the dashboard yours",
-      body: "Add a widget or change one of the starters, e.g. spending by category for this month.",
+      title: "Add a widget",
       href: board ? `/r/new#on=${board}` : "/widgets",
-      action: "Add a widget",
       done: l.widgets.some((w) => Date.parse(w.body.updatedAt) > since),
     },
   ];

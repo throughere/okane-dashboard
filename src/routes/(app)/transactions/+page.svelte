@@ -1,54 +1,67 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import ArrowLeftRightIcon from "@lucide/svelte/icons/arrow-left-right";
   import PlusIcon from "@lucide/svelte/icons/plus";
-  import SearchIcon from "@lucide/svelte/icons/search";
   import SearchXIcon from "@lucide/svelte/icons/search-x";
   import SlidersIcon from "@lucide/svelte/icons/sliders-horizontal";
-  import XIcon from "@lucide/svelte/icons/x";
   import { Action } from "#lib/client/action.svelte.ts";
-  import { setCategory } from "#lib/client/commands/index.ts";
+  import { setCategory, withCategory } from "#lib/client/commands/index.ts";
   import { Draft } from "#lib/client/draft.svelte.ts";
   import { hash } from "#lib/client/hash-params.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import AppCombobox from "#lib/components/app/app-combobox.svelte";
   import type { Option } from "#lib/components/app/app-select.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
+  import FilterButton from "#lib/components/app/filter-button.svelte";
   import type { ChoiceGroup } from "#lib/components/app/filter-menu.svelte";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
+  import Panel from "#lib/components/app/panel.svelte";
+  import SearchField from "#lib/components/app/search-field.svelte";
   import TransactionsGrid from "#lib/components/transactions-grid.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import { NO_CATEGORY, pages } from "#lib/engine/index.ts";
-  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
+  import { bankHref, NO_CATEGORY, pages } from "#lib/engine/index.ts";
   import CashDialog from "./cash-dialog.svelte";
   import FilterBar from "./filter-bar.svelte";
   import PhoneFilters from "./phone-filters.svelte";
   import PhoneList from "./phone-list.svelte";
   import TransactionDialog from "./transaction-dialog.svelte";
-  import { activeCount, set, type Row } from "./filters.svelte.ts";
+  import { activeCount, drillLabel, set, type Row } from "./filters.svelte.ts";
 
   const all = $derived(pages.transactionRows(db.ledger));
   const data = $derived(pages.transactions(db.ledger, { search: hash }));
   const found = $derived(pages.searchTransactions(db.ledger, all, data));
 
-  const act = new Action();
-  const mobile = new IsMobile(1152);
+  const low = new MediaQuery("(max-height: 26rem) and (orientation: landscape)");
+  let width = $state(0);
+  const list = $derived(width > 0 && (width < 800 || low.current));
   const search = new Draft(() => data.filter.find.description, (v) => set.find("description", v));
-  let openId = $state<string | null>(null);
-  const opened = $derived(found.rows.find((r) => r.id === openId) ?? null);
+  let opened = $state.raw<Row | null>(null);
+  const fresh = $derived(opened && (all.find((r) => r.id === opened?.id) ?? opened));
   let picking = $state<{ row: Row; cell: HTMLElement } | null>(null);
+  $effect(() => {
+    if (list) picking = null;
+  });
+  let made = $state("");
+  let grid = $state<TransactionsGrid>();
   let adding = $state(false);
   let filtersOpen = $state(false);
+  let searching = $state(false);
 
   const active = $derived(activeCount(data));
   const filtered = $derived(!!(active || data.filter.find.description || data.drill));
+  const named = $derived(!!data.drill && !searching && !search.text);
+  const inFilters = $derived(active + (!data.drill ? 0 : !named ? 1 : data.filter.period.key === "all" ? 0 : -1));
   const scrollKey = $derived(hash.toString());
 
   const looks = $derived(Object.fromEntries(data.categories.map((c) => [c.name, { icon: c.icon, color: c.color }])));
   const pickOptions = $derived<Option[]>([
     { value: "", label: "Uncategorised" },
-    ...data.categories.map((c) => ({ value: c.name, label: c.icon ? `${c.icon} ${c.name}` : c.name, group: c.group ?? "Other" })),
+    ...data.categories.map((c) => ({ value: c.name, label: c.icon ? `${c.icon} ${c.name}` : c.name, group: c.group ?? "No group" })),
   ]);
+
+  const optionsFor = ({ category }: Pick<Row, "category">) =>
+    !category || pickOptions.some((o) => o.value === category) ? pickOptions : [...pickOptions, { value: category, label: category, group: "Not in your list" }];
 
   const accountGroups = $derived<ChoiceGroup[]>(
     data.connections.map((c) => ({ key: c.id, label: c.label, bank: c.provider, items: c.accounts.map((a) => ({ value: a.id, label: a.label })) })),
@@ -56,12 +69,12 @@
   const categoryGroups = $derived.by<ChoiceGroup[]>(() => {
     const by = new Map<string, ChoiceGroup>();
     for (const c of data.categories) {
-      const label = c.group ?? "Other";
+      const label = c.group ?? "No group";
       if (!by.has(label)) by.set(label, { key: label, label, items: [] });
       by.get(label)!.items.push({ value: c.name, label: c.name, icon: c.icon, color: c.color });
     }
     const known = new Set(data.categories.map((c) => c.name));
-    const gone = [...new Set(all.map((r) => r.category))].filter((c): c is string => !!c && !known.has(c)).map((c) => ({ value: c, label: c }));
+    const gone = [...new Set([...all.map((r) => r.category), ...data.filter.categories])].filter((c): c is string => !!c && c !== NO_CATEGORY && !known.has(c)).map((c) => ({ value: c, label: c }));
     return [
       { key: NO_CATEGORY, label: null, items: [{ value: NO_CATEGORY, label: "Uncategorised", icon: "?" }] },
       ...by.values(),
@@ -69,9 +82,16 @@
     ];
   });
 
+  async function closed(id: string) {
+    picking = null;
+    opened = null;
+    await tick();
+    grid?.focusRow(id);
+  }
+
   async function recategorise(category: string) {
-    const row = picking?.row;
-    if (row) await act.run((l) => setCategory(l, { id: row.id, category }));
+    const row = picking?.row, added = made;
+    if (row) await new Action(true).run((l) => withCategory(l, added, setCategory(l, { id: row.id, category })));
   }
 </script>
 
@@ -79,92 +99,63 @@
 
 <PageChrome
   title="Transactions"
-  controls={!all.length ? undefined : mobile.current ? phoneBar : bar}
-  wideControls
-  help={{
-    title: "Transactions",
-    body: [
-      "All money in and out, newest first. Press a row to edit it, or its category to change just that.",
-      "Search under each column: dates take a day, month or year (2026.12), amounts a figure or a currency (1250 or eur).",
-      "With several currencies the total is converted; point at it to see exact amounts.",
-      "Your edits stay when you import again. Open the transaction to undo them.",
-    ],
-  }}
+  controls={!all.length ? undefined : list ? phoneBar : bar}
+  fillControls
+  help={list ? undefined : { title: "Transactions", body: ["Press a row to edit it, or only its category. Search amounts by number or currency, like 1250 or eur."] }}
 >
   {#snippet actions()}
-    {#if data.manualAccounts.length}
+    {#if all.length && data.manualAccounts.length}
       <Button size="sm" class="gap-1.5" onclick={() => (adding = true)}><PlusIcon class="size-4" /> Cash entry</Button>
     {/if}
   {/snippet}
 </PageChrome>
 
 {#snippet phoneBar()}
-  <div class="relative min-w-24 flex-1">
-    <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-    <Input value={search.text} oninput={(e) => search.type(e.currentTarget.value)} placeholder="Search payee or note" aria-label="Search transactions" class="h-8 pr-7 pl-8" />
-    {#if search.text}
-      <button type="button" class="text-muted-foreground hover:text-foreground absolute top-0 right-0 grid h-8 w-7 place-items-center" aria-label="Clear search" onclick={() => search.type("", 0)}><XIcon class="size-3.5" /></button>
-    {/if}
-  </div>
-  <Button variant="outline" size="sm" class="h-8 shrink-0 gap-1.5" onclick={() => (filtersOpen = true)}>
-    <SlidersIcon class="size-3.5" /> Filters{#if active}<span class="bg-primary text-primary-foreground num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs">{active}</span>{/if}
+  {#if data.drill && named}
+    <FilterButton label={drillLabel(data)} name={drillLabel(data)} hint={data.drill.label} active class="max-w-none flex-1" onclear={() => set.drill()} />
+  {/if}
+  <SearchField bind:value={() => search.text, (v) => search.type(v, v ? 200 : 0)} label="Search transactions" placeholder={named ? "" : "Search"} class={named ? "w-9 min-w-0 flex-none sm:w-9" : "sm:w-44"} onfocus={() => (searching = true)} onblur={() => (searching = false)} />
+  <Button variant="outline" size="sm" class="shrink-0 gap-1.5" onclick={() => (filtersOpen = true)}>
+    <SlidersIcon class="size-3.5" /> <span class={named ? "max-sm:sr-only" : ""}>Filters</span>{#if inFilters}<span class="bg-primary text-primary-foreground num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs">{inFilters}</span>{/if}
   </Button>
-  {#if filtered}
+  {#if active && !data.drill}
     <Button variant="ghost" size="sm" class="text-muted-foreground shrink-0 px-2" onclick={set.all}>Clear</Button>
   {/if}
 {/snippet}
-
-{#if act.error}
-  <p class="text-destructive mb-3 text-sm" role="alert">{act.error}</p>
-{/if}
 
 {#snippet bar()}
   <FilterBar {data} {found} accounts={accountGroups} categories={categoryGroups} {filtered} />
 {/snippet}
 
-{#snippet drill()}
-  {#if data.drill}
-    <div class="bg-muted/50 flex min-w-0 shrink-0 items-center gap-2 border-b py-1.5 pr-2 pl-4 text-[0.9375rem]">
-      <span class="text-muted-foreground shrink-0">From your dashboard:</span>
-      <span class="min-w-0 truncate font-medium">{data.drill.label}</span>
-      <Button variant="ghost" size="sm" class="text-muted-foreground ml-auto h-7 shrink-0 gap-1 px-2" onclick={set.drill}><XIcon class="size-3.5" /> Show all</Button>
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet nothing()}
-  <div class="grid flex-1 place-items-center px-4 py-10">
-    <EmptyState icon={SearchXIcon} title="Nothing matches" body="No transaction fits these filters together.">
-      {#snippet action()}<Button variant="outline" onclick={set.all}>Clear filters</Button>{/snippet}
-    </EmptyState>
-  </div>
+  <EmptyState icon={SearchXIcon} title="Nothing found">
+    {#snippet action()}<Button variant="outline" onclick={set.all}>Clear filters</Button>{/snippet}
+  </EmptyState>
 {/snippet}
 
+<div bind:clientWidth={width}></div>
 {#if !all.length}
-  <div class="bg-card grid flex-1 place-items-center rounded-xs border border-dashed">
-    <EmptyState icon={ArrowLeftRightIcon} title="No transactions yet" body="Import a statement, or add cash spending by hand.">
+  <Panel class="flex-1" bodyClass="flex">
+    <EmptyState icon={ArrowLeftRightIcon} title="No transactions yet">
       {#snippet action()}
-        <div class="flex flex-wrap justify-center gap-2">
-          <Button href="/connections">Add a connection</Button>
-          {#if data.manualAccounts.length}<Button variant="outline" onclick={() => (adding = true)}>Add a cash entry</Button>{/if}
-        </div>
+        <Button href={bankHref(db.ledger)}>Import a statement</Button>
+        {#if data.manualAccounts.length}<Button variant="outline" onclick={() => (adding = true)}><PlusIcon class="size-4" /> Cash entry</Button>{/if}
       {/snippet}
     </EmptyState>
-  </div>
-{:else if mobile.current}
+  </Panel>
+{:else if list}
   <div class="bg-card -m-4 flex flex-1 flex-col md:-m-6">
-    {@render drill()}
     {#if found.rows.length}
-      <PhoneList {found} {looks} resetKey={scrollKey} onopen={(r) => (openId = r.id)} />
+      <PhoneList {found} {looks} resetKey={scrollKey} onopen={(r) => (opened = r)} />
     {:else}
       {@render nothing()}
     {/if}
   </div>
-{:else}
-  <div class="bg-card flex h-[calc(100svh-9.5625rem)] min-h-96 flex-col overflow-hidden rounded-xs border 2xl:h-[calc(100svh-6.5625rem)]">
-    {@render drill()}
-    <div class="relative min-h-0 flex-1">
+{:else if width}
+  <div class="bg-card relative min-h-96 flex-1 overflow-hidden rounded-xs border">
+    <div class="absolute inset-0">
       <TransactionsGrid
+        bind:this={grid}
         rows={found.rows}
         totals={found.totals}
         show={found.show}
@@ -172,33 +163,33 @@
         sort={data.filter.sort}
         {looks}
         {scrollKey}
-        onopen={(r) => (openId = r.id)}
+        onopen={(r) => (opened = r)}
         oncategory={(row, cell) => (picking = { row, cell })}
         onsort={set.sort}
         onfind={set.find}
         onscroll={() => (picking = null)}
       />
-      {#if !found.rows.length}
-        <div class="pointer-events-none absolute inset-x-0 top-20 bottom-11 grid *:pointer-events-auto">{@render nothing()}</div>
-      {/if}
     </div>
+    {#if !found.rows.length}
+      <div class="pointer-events-none absolute inset-x-0 top-20 bottom-11 flex *:pointer-events-auto">{@render nothing()}</div>
+    {/if}
   </div>
 {/if}
 
 {#if picking}
   {#key picking}
-    <AppCombobox options={pickOptions} value={picking.row.category ?? ""} anchor={picking.cell} contentClass="w-72" searchPlaceholder="Find a category" onchange={recategorise} onclose={() => (picking = null)} />
+    <AppCombobox options={optionsFor(picking.row)} value={picking.row.category ?? ""} anchor={picking.cell} contentClass="w-72" add="Category" bind:made onchange={recategorise} onclose={() => picking && closed(picking.row.id)} />
   {/key}
 {/if}
 
-{#if opened}
-  {#key opened.id}
-    <TransactionDialog row={opened} categories={pickOptions} onclose={() => (openId = null)} />
+{#if fresh}
+  {#key fresh.id}
+    <TransactionDialog row={fresh} categories={optionsFor(fresh)} onclosed={() => opened && closed(opened.id)} />
   {/key}
 {/if}
 
 {#if adding}
-  <CashDialog accounts={data.manualAccounts} categories={pickOptions} onclose={() => (adding = false)} />
+  <CashDialog accounts={data.manualAccounts} categories={pickOptions} onclosed={() => (adding = false)} />
 {/if}
 
 <PhoneFilters bind:open={filtersOpen} {data} {found} accounts={accountGroups} categories={categoryGroups} />

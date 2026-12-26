@@ -1,5 +1,5 @@
 import { parseLocal } from "#lib/time.ts";
-import { isKnownCurrency, toMinor, UAH } from "#lib/currency.ts";
+import { fromMinor, isKnownCurrency, plainNumber, toMinor, UAH } from "#lib/currency.ts";
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
 import type { Bodies, Doc, Docs, Kind, Store } from "#lib/engine/model.ts";
 import { isDay, isUuid } from "#lib/engine/clock.ts";
@@ -17,7 +17,12 @@ export class CommandError extends Error {}
 
 export { isDay, isUuid };
 
-export function fail(message: string): never {
+const fields = new Map<string, string>();
+
+export const fieldOf = (message: string) => fields.get(message);
+
+export function fail(message: string, field?: string): never {
+  if (field) fields.set(message, field);
   throw new CommandError(message);
 }
 
@@ -102,19 +107,20 @@ export const clean = (s: string | null | undefined) => (s ?? "").trim().replace(
 
 export const text = (v: unknown) => (typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim());
 
-export function parseAmount(raw: string, code: number): number {
-  let s = raw.replace(/[\s  ']/g, "");
-  if (s.includes(",") && s.includes(".")) s = s.replace(/,/g, "");
+export function parseAmount(raw: string, code: number, field = "amount"): number {
+  let minor: number;
   try {
-    return Number(toMinor(s, code));
+    minor = Number(toMinor(plainNumber(raw), code));
   } catch {
-    return fail("Not a valid amount");
+    return fail("Enter an amount", field);
   }
+  if (Math.abs(fromMinor(minor, code)) >= 1e12) fail("This amount is too big", field);
+  return minor;
 }
 
-export function amount(v: unknown, code: number): number | null {
+export function amount(v: unknown, code: number, field?: string): number | null {
   const s = text(v);
-  return s ? parseAmount(s, code) : null;
+  return s ? parseAmount(s, code, field) : null;
 }
 
 export function currency(v: unknown, fallback: number = UAH): number {
@@ -129,20 +135,23 @@ export function int(v: unknown, key: string, opts: { fallback: number; min?: num
   const s = text(v);
   if (s === "") return opts.fallback;
   const n = Number(s);
-  if (!Number.isInteger(n) || (opts.min != null && n < opts.min) || (opts.max != null && n > opts.max)) fail(`${key} must be a whole number`);
+  if (!Number.isInteger(n) || (opts.min != null && n < opts.min)) fail(`${key} must be a whole number`, key.toLowerCase());
+  if (opts.max != null && n > opts.max) fail(`${key} can’t be more than ${opts.max.toLocaleString("en-GB")}`, key.toLowerCase());
   return n;
 }
 
 export function day(v: unknown): string | null {
   const s = text(v);
   if (!s) return null;
-  if (!isDay(s)) fail("Not a valid date");
+  if (!isDay(s)) fail("Enter a date");
   return s;
 }
 
 export function instant(v: unknown): Date {
-  const d = v instanceof Date ? v : (parseLocal(text(v)) ?? new Date(text(v)));
-  if (Number.isNaN(d.getTime())) fail("Not a valid date");
+  const typed = text(v);
+  const d = v instanceof Date ? v : (parseLocal(typed) ?? new Date(/^[\d-]{10}([ T][\d:]*)?$/.test(typed) ? NaN : typed));
+  const dated = isDay(typed.slice(0, 10));
+  if (Number.isNaN(d.getTime())) fail(dated ? "Enter a time like 09:30" : "Enter a date", dated ? "time" : "date");
   return d;
 }
 

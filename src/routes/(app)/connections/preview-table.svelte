@@ -8,14 +8,16 @@
 </script>
 
 <script lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
+  import { count } from "#lib/count.ts";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import Segmented from "#lib/components/app/segmented.svelte";
   import Money from "#lib/components/app/money.svelte";
   import { formatMoney } from "#lib/currency.ts";
   import { categoryColor } from "#lib/category-look.ts";
-  import { showTime } from "#lib/client/dates.svelte.ts";
+  import { showDay, showTime } from "#lib/client/dates.svelte.ts";
   import BankLogo from "#lib/components/app/bank-logo.svelte";
+  import { roomFor } from "#lib/fit-columns.ts";
   import type { PreviewCounts, PreviewSource, PreviewStatus } from "#lib/bank/index.ts";
   import type { Tx } from "#lib/engine/ledger.ts";
 
@@ -41,10 +43,9 @@
     onremoving?: (v: boolean) => void;
   } = $props();
 
-  const phone = new MediaQuery("max-width: 40rem");
+  const phone = new IsMobile(640);
   const ORDER: PreviewStatus[] = ["new", "existing", "edited", "missing"];
-  const labelOf = (s: PreviewStatus) =>
-    s === "missing" && removing ? "Delete" : s === "edited" && mirrored ? "Changed" : STATUS[s].label;
+  const labelOf = (s: PreviewStatus) => (s === "missing" && removing ? "Delete" : s === "edited" && mirrored ? "Changed" : STATUS[s].label);
 
   const unlessSame = <T,>(old: T, now: T) => (old === now ? null : old);
 
@@ -73,32 +74,39 @@
   ]);
   const active = $derived(filters.some((f) => f.value === show) ? show : "all");
   const rows = $derived(active === "all" ? all : all.filter((r) => r.status === active));
+  const checked = $derived(all.some((r) => r.status));
+
+  let width = $state(0);
+  const wide = $derived(width >= 960);
+  const amounts = $derived(all.flatMap((r) => [r.tx.amount, before(r).amount ?? 0]));
+  const room = $derived(roomFor([Math.min(...amounts), Math.max(...amounts)].map((v) => formatMoney(v, all[0]?.tx.currency ?? 0)), phone.current ? 100 : 128));
+  const twice = $derived(wide && all.some((r) => before(r).amount != null));
 </script>
 
 {#snippet gone(text: string)}<span class="text-muted-foreground text-xs line-through" title={mirrored ? "Now in Okane" : "From the bank"}>{text}</span>{/snippet}
 
-<section class="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-4 py-3" aria-label={title}>
-  {#if about || counts?.missing || filters.length > 2}
+<section bind:clientWidth={width} class="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-5 py-3" aria-label={title}>
+  {#if about || (onremoving && counts?.missing) || filters.length > 2}
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       {#if about}<p class="text-muted-foreground max-w-[90ch] flex-1 basis-80 text-sm">{about}</p>{/if}
       {#if onremoving && counts?.missing}
-        <label class="flex items-center gap-2 text-sm" title="In Okane for this period, but not in the statement. Kept unless you tick this.">
+        <label class="flex items-center gap-2 text-sm">
           <Checkbox checked={removing} onCheckedChange={(v) => onremoving(v === true)} />
-          {counts.missing === 1 ? "Delete the red transaction" : `Delete the ${counts.missing.toLocaleString("en-GB")} red transactions`}
-          <span class="text-muted-foreground text-xs">not in the file</span>
+          Delete {count(counts.missing, "transaction")} not in the file
         </label>
       {/if}
-      {#if filters.length > 2}<div class="scrollbar-none ml-auto max-w-full overflow-x-auto"><Segmented items={filters} bind:value={() => active, (v) => (show = v)} size="xs" /></div>{/if}
+      {#if filters.length > 2}<div class="scrollbar-none ml-auto max-w-full overflow-x-auto"><Segmented label="Transactions" items={filters} bind:value={() => active, (v) => (show = v)} size="xs" /></div>{/if}
     </div>
   {/if}
 
-  <div class="min-h-0 overflow-auto rounded-xs border max-lg:max-h-[60dvh]">
+  <div class="min-h-0 rounded-xs border xl:overflow-auto">
     <table class="table-lines w-full table-fixed text-[0.9375rem]">
       <colgroup>
         {#if phone.current}
-          <col /><col class="w-34" />
+          <col /><col style="width: {room}px" />
         {:else}
-          <col class="w-40 @min-[60rem]:w-44" /><col /><col class="{mirrored ? 'w-28' : 'w-32'} @min-[52rem]:w-52" /><col class="w-36 @min-[60rem]:w-56" /><col class="w-23 @min-[60rem]:w-28" />
+          <col class="w-40 @min-[60rem]:w-44" /><col /><col class="{mirrored ? 'w-28' : 'w-34 @min-[44rem]:w-44'} @min-[52rem]:w-52" /><col style="width: {twice ? room * 2 : wide ? Math.max(room, 200) : room}px" />
+          {#if checked}<col class="w-23 @min-[60rem]:w-28" />{/if}
         {/if}
       </colgroup>
       <thead class="bg-popover sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--border)]">
@@ -106,8 +114,8 @@
           {#if !phone.current}<th class="py-1.5 pl-3 font-medium">Date</th>{/if}
           <th class="py-1.5 font-medium max-sm:pl-3">Payee</th>
           {#if !phone.current}<th class="py-1.5 font-medium">{mirrored ? "Bank account" : "Category"}</th>{/if}
-          <th class="py-1.5 text-right font-medium max-sm:pr-3">Amount</th>
-          {#if !phone.current}<th class="py-1.5 pr-3 text-right font-medium">Status</th>{/if}
+          <th class="py-1.5 text-right font-medium last:pr-3">Amount</th>
+          {#if !phone.current && checked}<th class="py-1.5 pr-3 text-right font-medium">Status</th>{/if}
         </tr>
       </thead>
       <tbody>
@@ -124,15 +132,15 @@
               <td class="num truncate pl-3" title={old.at != null && !mirrored ? `Bank: ${showTime(old.at)}` : undefined}>{showTime(tx.at)}</td>
             {/if}
             <td class="truncate pr-3 max-sm:py-1.5 max-sm:pl-3 {deleting ? 'line-through' : ''}" title={[tx.description, note].filter(Boolean).join(" · ")}>
-              {tx.description ?? "—"}
+              {#if tx.description}{tx.description}{:else}<span class="text-muted-foreground">No payee</span>{/if}
               {#if old.description}{@render gone(old.description)}{/if}
-              {#if tx.excluded}<span class="text-muted-foreground text-xs">· Hidden</span>{/if}
+              {#if tx.excluded}<span class="text-muted-foreground text-xs">· Left out</span>{/if}
               {#if note}<span class="text-muted-foreground text-xs">· {note}</span>{/if}
               {#if mirrored}
                 {#each [old.at == null ? null : showTime(old.at), old.category, old.note] as text}{#if text}{@render gone(text)}{" "}{/if}{/each}
               {/if}
               {#if phone.current}
-                <span class="text-muted-foreground block truncate text-xs">{[showTime(tx.at), mirrored ? from?.label : tx.category].filter(Boolean).join(" · ")}</span>
+                <span class="text-muted-foreground block truncate text-xs">{[showDay(tx.at), mirrored ? from?.label : tx.category].filter(Boolean).join(" · ")}</span>
               {/if}
             </td>
             {#if !phone.current}
@@ -152,13 +160,13 @@
                 {/if}
               </td>
             {/if}
-            <td class="num truncate text-right max-sm:pr-3">
-              {#if old.amount != null}<span class="block @min-[60rem]:inline">{@render gone(formatMoney(old.amount, tx.currency))}</span>{/if}
+            <td class="num text-right last:pr-3">
+              {#if old.amount != null}<span class={wide ? "" : "block"}>{@render gone(formatMoney(old.amount, tx.currency))}</span>{/if}
               <Money value={tx.amount} currency={tx.currency} />
               {#if phone.current && status}<span class="block text-xs font-medium {STATUS[status].text}">{labelOf(status)}</span>{/if}
             </td>
-            {#if !phone.current}
-              <td class="pr-3 text-right text-xs font-medium {s ? s.text : 'text-muted-foreground'}">{status ? labelOf(status) : "—"}</td>
+            {#if !phone.current && checked}
+              <td class="pr-3 text-right text-xs font-medium {s?.text}">{status && labelOf(status)}</td>
             {/if}
           </tr>
         {/each}

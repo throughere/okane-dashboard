@@ -12,23 +12,29 @@
   import BarRow from "./bar-row.svelte";
   import Money from "./money.svelte";
   import Sparkline from "./sparkline.svelte";
-  import type { WidgetData } from "#lib/engine/widgets.ts";
+  import { formatMoney } from "#lib/currency.ts";
+  import { data as db } from "#lib/client/store.svelte.ts";
+  import { compactMoney, textWidth, widest } from "#lib/components/charts/chart-utils.ts";
+  import { isPeriod } from "#lib/choices.ts";
+  import type { GroupKey } from "#lib/engine/query.ts";
+  import { GROUP_LABELS, METRICS, type WidgetData } from "#lib/engine/widgets.ts";
 
   let {
+    name,
     data,
     chart,
     metric,
     group = "category",
-    groupLabel = "Group",
-    valueLabel = "Value",
+    groupLabel = GROUP_LABELS[group as GroupKey],
+    valueLabel = METRICS.find((m) => m.id === metric)!.label,
     drillHref,
-    height = 260,
-    detailed = false,
+    height,
     showValues = false,
     cumulative = false,
     single = false,
     changeInline = true,
   }: {
+    name?: string;
     data: WidgetData;
     chart: string;
     metric: string;
@@ -37,122 +43,119 @@
     valueLabel?: string;
     drillHref?: (key: string | null) => string | undefined;
     height?: number;
-    detailed?: boolean;
     showValues?: boolean;
     single?: boolean;
     cumulative?: boolean;
     changeInline?: boolean;
   } = $props();
 
-  const thisMonth = new Date().toISOString().slice(0, 7);
-  const partialLast = $derived(data.rows.at(-1)?.key === thisMonth);
-  const magnitude = $derived(data.rows.map((r) => ({ ...r, value: metric === "out" ? Math.abs(r.value) : r.value })));
-  const trend = $derived(magnitude.map((r) => r.value));
-  const showIn = $derived(detailed && metric !== "in" && data.rows.some((r) => r.income !== 0));
-  const showOut = $derived(detailed && metric !== "out" && data.rows.some((r) => r.expense !== 0));
+  let W = $state(0);
+
+  const minus = $derived(metric === "out");
+  const thisMonth = db.ledger.today.slice(0, 7);
+  const partialLast = $derived(!!data.rows.length && (group === "month" || group === "year") && thisMonth.startsWith(data.rows.at(-1)!.key));
+  const lone = $derived(data.rows.length === 1 && chart !== "treemap");
+  const sizes = $derived(data.rows.map((r) => ({ ...r, value: minus ? Math.abs(r.value) : r.value })));
+  const trend = $derived(data.trend?.map((v) => (minus ? Math.abs(v) : v)) ?? sizes.map((r) => r.value));
   const max = $derived(Math.max(1, ...data.rows.map((r) => Math.max(Math.abs(r.value), Math.abs(r.prev ?? 0)))));
   const sum = $derived(data.rows.reduce((a, r) => a + Math.abs(r.value), 0) || 1);
   const isCount = $derived(metric === "count");
   const hero = $derived(data.totals ? pickMetric(data.totals, metric) : 0);
   const delta = $derived(change(data, metric));
-  const hue = $derived(metric === "in" ? "var(--viz-income)" : metric === "out" ? "var(--viz-expense)" : "var(--series-1)");
+  const hue = $derived(metric === "in" ? "var(--viz-income)" : minus ? "var(--viz-expense)" : "var(--series-1)");
   const tone = $derived(metric === "balance" ? "plain" : "auto");
   const totalHref = $derived(drillHref?.(null));
+  const empty = $derived(!data.rows.some((r) => r.value || r.income || r.expense || r.count));
+  const nearly = $derived(metric === "balance" && Math.min(...trend) > 0.5 * Math.max(...trend));
+
+  const show = (v: number) => (isCount ? v.toLocaleString("en-GB") : formatMoney(v, data.currency));
+
+  const heroText = $derived(show(hero));
+  const sparks = $derived(W >= 190 && trend.length > 2 && trend.some((v) => v) && isPeriod(group));
+  const heroRoom = $derived(W - (changeInline && delta !== null ? 80 : 0));
+  const heroSize = $derived(Math.max(12, Math.floor(Math.min(32, Math.max(20, W * 0.115), heroRoom / (textWidth(heroText, 1, 600) - 0.03 * heroText.length)))));
+
+  const amountW = $derived(widest(data.rows.map((r) => show(r.value)), 15));
+  const nameW = $derived(Math.ceil(Math.min(widest(data.rows.map((r) => r.label), 15) + 2, Math.max(96, Math.min(W * 0.32, 320)))));
+  const under = $derived(W - nameW - amountW - 96 < 56);
+  const sideW = $derived(data.rows.some((r) => r.prev !== undefined) ? 48 : 40);
+  const side = $derived(!under || W - amountW - sideW - 24 >= 88);
+  const small = $derived(under && W - amountW - 12 < 64);
+
+  const totalOf = (f: (r: WidgetData["rows"][number]) => number) => data.rows.reduce((a, r) => a + f(r), 0);
+  const valueTotal = $derived(cumulative ? (data.rows.at(-1)?.value ?? 0) : totalOf((r) => r.value));
+  const counts = $derived(!isCount && W - 96 - columnW((r) => r.value, valueLabel) - 116 >= 0);
+  const smallTable = $derived(W - columnW((r) => r.value, valueLabel) < 72);
+
+  function columnW(f: (r: WidgetData["rows"][number]) => number, head: string) {
+    return Math.max(widest([...data.rows.map((r) => show(f(r))), show(totalOf(f))], 15, 500), textWidth(head, 14, 500)) + 24;
+  }
 </script>
 
-{#if !data.rows.length && chart !== "stat"}
-  <div class="text-muted-foreground grid h-full min-h-32 place-items-center text-sm">
-    Nothing in {data.rangeLabel.toLowerCase()}
-  </div>
+{#if empty && chart !== "stat"}
+  <div class="text-muted-foreground grid min-h-32 flex-1 place-items-center text-center text-sm">Nothing in this period</div>
 {:else if chart === "stat"}
-  <div class="flex min-h-0 flex-1 items-end justify-between gap-3">
-    <div class="flex min-w-0 items-center gap-2">
-      <svelte:element this={totalHref ? "a" : "span"} href={totalHref} class="min-w-0 truncate text-[clamp(1.125rem,10.5cqi,2rem)] leading-none font-semibold tracking-[-0.03em] {totalHref ? 'decoration-2 underline-offset-4 hover:underline' : ''}">
-        {#if isCount}{hero.toLocaleString("en-GB")}{:else}<Money value={hero} currency={data.currency} {tone} class="![font-variant-numeric:normal] !text-[length:inherit]" />{/if}
+  <div class="flex flex-1 flex-col gap-3" bind:clientWidth={W}>
+    <div class="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <svelte:element
+        this={totalHref ? "a" : "span"}
+        href={totalHref}
+        class="leading-none font-semibold tracking-[-0.03em] whitespace-nowrap {totalHref ? '-mx-1 rounded-xs px-1 decoration-2 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring hover:underline' : ''}"
+        style="font-size: {heroSize}px"
+      >
+        {#if isCount}<span class={hero ? "" : "text-muted-foreground"}>{heroText}</span>{:else}<Money value={hero} currency={data.currency} {tone} class="![font-variant-numeric:normal] !text-[length:inherit]" />{/if}
       </svelte:element>
       {#if changeInline && delta !== null}<ChangeChip {delta} {metric} />{/if}
     </div>
-    {#if trend.length > 2 && ["day", "month", "year"].includes(group)}
-      <span class="hidden shrink-0 @[24rem]:block">
-        <Sparkline points={trend} w={88} h={24} tone={metric === "in" ? "income" : metric === "out" ? "expense" : "neutral"} />
-      </span>
+    {#if sparks}
+      <div class="pointer-events-none relative max-h-64 min-h-8 flex-1"><Sparkline points={trend} fill tone={metric === "in" ? "income" : metric === "out" ? "expense" : "neutral"} /></div>
     {/if}
   </div>
-{:else if chart === "bars"}
-  <BarChart
-    rows={magnitude}
-    currency={data.currency}
-    mode={metric === "net" && !single && !cumulative ? "paired" : "net"}
-    {isCount}
-    hue={metric === "net" ? undefined : hue}
-    {partialLast}
-    {height}
-    {showValues}
-    hrefFor={drillHref}
-  />
-{:else if chart === "stacked"}
-  {#if data.series}
-    <StackedChart rows={data.rows} names={data.series.names} values={data.series.values} currency={data.currency} {isCount} {height} {partialLast} {showValues} hrefFor={drillHref} />
-  {:else}
-    <div class="text-muted-foreground grid min-h-32 place-items-center text-center text-sm">Choose what to split by to stack the columns.</div>
-  {/if}
 {:else if chart === "donut"}
-  <DonutChart rows={data.rows} currency={data.currency} {isCount} {tone} hrefFor={drillHref} />
-{:else if chart === "line"}
-  <LineChart rows={magnitude} currency={data.currency} {height} {isCount} hrefFor={drillHref} />
-{:else if chart === "area"}
-  <AreaChart rows={magnitude} names={data.series?.names} values={data.series?.values} currency={data.currency} {isCount} {height} {hue} hrefFor={drillHref} />
+  <DonutChart {name} rows={data.rows} currency={data.currency} {isCount} {tone} hrefFor={drillHref} />
 {:else if chart === "split"}
-  <SplitBar rows={data.rows} currency={data.currency} {isCount} {tone} hrefFor={drillHref} />
-{:else if chart === "treemap"}
-  <TreemapChart rows={data.rows} currency={data.currency} {isCount} {height} {hue} hrefFor={drillHref} />
+  <SplitBar {name} rows={data.rows} currency={data.currency} {isCount} {tone} hrefFor={drillHref} />
 {:else if chart === "heatmap"}
-  <HeatmapChart rows={data.rows} {group} currency={data.currency} {isCount} {hue} hrefFor={drillHref} />
+  <HeatmapChart {name} rows={sizes} {group} currency={data.currency} {isCount} {minus} {hue} hrefFor={drillHref} />
 {:else if chart === "table"}
-  <table class="table-lines w-full text-[0.9375rem]">
-    <thead>
-      <tr class="th border-b">
-        <th class="pb-2 font-medium">{groupLabel}</th>
-        <th class="w-20 pb-2 text-right font-medium">Count</th>
-        {#if showIn}<th class="w-36 pb-2 text-right font-medium">In</th>{/if}
-        {#if showOut}<th class="w-36 pb-2 text-right font-medium">Out</th>{/if}
-        <th class="w-36 pb-2 text-right font-medium">{valueLabel}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each data.rows as r (r.key)}
-        {@const href = r.key === "__other" ? undefined : drillHref?.(r.key)}
-        <tr class="hover:bg-muted/50 border-b last:border-0">
-          <td class="max-w-0 truncate py-1.5 pr-3">
-            {#if href}<a {href} class="hover:underline">{r.label}</a>{:else}{r.label}{/if}
-          </td>
-          <td class="num text-muted-foreground py-1.5 text-right">{r.count}</td>
-          {#if showIn}<td class="py-1.5 text-right"><Money value={r.income} currency={data.currency} tone="income" /></td>{/if}
-          {#if showOut}<td class="py-1.5 text-right"><Money value={r.expense} currency={data.currency} /></td>{/if}
-          <td class="py-1.5 text-right font-medium">
-            {#if isCount}<span class="num">{r.value}</span>{:else}<Money value={r.value} currency={data.currency} {tone} />{/if}
-          </td>
+  <div bind:clientWidth={W}>
+    <table class="table-lines w-full text-[0.9375rem]">
+      <thead>
+        <tr class="th border-b">
+          <th class="w-full pb-2 font-medium">{groupLabel}</th>
+          {#if counts}<th class="pb-2 text-right font-medium">Transactions</th>{/if}
+          <th class="pb-2 text-right font-medium">{valueLabel}</th>
         </tr>
-      {/each}
-    </tbody>
-    {#if data.rows.length > 1 && metric !== "balance"}
-      {@const sumOf = (f: (r: (typeof data.rows)[number]) => number) => data.rows.reduce((a, r) => a + f(r), 0)}
-      {@const valueTotal = cumulative ? (data.rows.at(-1)?.value ?? 0) : sumOf((r) => r.value)}
-      <tfoot>
-        <tr class="border-t-2 font-medium">
-          <td class="py-2 pr-3">{#if totalHref}<a href={totalHref} class="hover:underline">Total</a>{:else}Total{/if}</td>
-          <td class="num text-muted-foreground py-2 text-right">{sumOf((r) => r.count).toLocaleString("en-GB")}</td>
-          {#if showIn}<td class="py-2 text-right"><Money value={sumOf((r) => r.income)} currency={data.currency} tone="income" /></td>{/if}
-          {#if showOut}<td class="py-2 text-right"><Money value={sumOf((r) => r.expense)} currency={data.currency} /></td>{/if}
-          <td class="py-2 text-right">
-            {#if isCount}<span class="num">{valueTotal.toLocaleString("en-GB")}</span>{:else}<Money value={valueTotal} currency={data.currency} />{/if}
-          </td>
-        </tr>
-      </tfoot>
-    {/if}
-  </table>
-{:else}
-  <div class="grid grid-cols-[minmax(0,8rem)_minmax(2.5rem,1fr)_minmax(6.5rem,auto)] gap-x-3 @md:grid-cols-[11rem_minmax(3rem,1fr)_3rem_minmax(6.5rem,auto)]">
+      </thead>
+      <tbody>
+        {#each data.rows as r (r.key)}
+          {@const href = r.key === "__other" ? undefined : drillHref?.(r.key)}
+          <tr class="hover:bg-muted/50 border-b last:border-0">
+            <td class="max-w-0 py-1.5" title={r.label}>
+              <svelte:element this={href ? "a" : "div"} {href} class="truncate rounded-xs {href ? '-mx-1 block px-1 outline-none pointer-coarse:-my-1.5 pointer-coarse:py-1.5 focus-visible:ring-2 focus-visible:ring-ring hover:underline' : ''}">{r.label}</svelte:element>
+            </td>
+            {#if counts}<td class="num text-muted-foreground py-1.5 text-right">{r.count.toLocaleString("en-GB")}</td>{/if}
+            <td class="py-1.5 text-right font-medium">{@render amount(r.value)}</td>
+          </tr>
+        {/each}
+      </tbody>
+      {#if data.rows.length > 1 && metric !== "balance"}
+        <tfoot>
+          <tr class="border-t-2 font-medium">
+            <td class="py-2">{#if totalHref}<a href={totalHref} class="-mx-1 block rounded-xs px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring hover:underline">Total</a>{:else}Total{/if}</td>
+            {#if counts}<td class="num text-muted-foreground py-2 text-right">{totalOf((r) => r.count).toLocaleString("en-GB")}</td>{/if}
+            <td class="py-2 text-right">{@render amount(valueTotal)}</td>
+          </tr>
+        </tfoot>
+      {/if}
+    </table>
+  </div>
+{:else if chart === "ranked"}
+  <div
+    class="grid gap-x-3"
+    style="grid-template-columns: {under ? 'minmax(0, 1fr)' : `${nameW}px minmax(0, 1fr)`} {side ? 'auto' : ''} auto"
+    bind:clientWidth={W}
+  >
     {#each data.rows as r (r.key)}
       <BarRow
         label={r.label}
@@ -166,11 +169,41 @@
         {tone}
         prev={r.prev}
         upIsGood={metric !== "out"}
+        {under}
+        {side}
+        {small}
       />
     {/each}
   </div>
+{:else}
+  <div class="flex flex-1 flex-col">
+    {#if (chart === "stacked" || lone) && data.series}
+      <StackedChart {name} rows={data.rows} names={data.series.names} values={data.series.values} currency={data.currency} {isCount} {minus} {height} {partialLast} {showValues} hrefFor={drillHref} />
+    {:else if chart === "line" && !lone}
+      <LineChart {name} rows={sizes} currency={data.currency} {height} {isCount} {minus} {hue} zero={!nearly} hrefFor={drillHref} />
+    {:else if chart === "area" && !lone}
+      <AreaChart {name} rows={sizes} names={data.series?.names} values={data.series?.values} currency={data.currency} {isCount} {minus} {height} {hue} hrefFor={drillHref} />
+    {:else if chart === "treemap"}
+      <TreemapChart {name} rows={sizes} currency={data.currency} {isCount} {minus} {height} {hue} hrefFor={drillHref} />
+    {:else}
+      <BarChart
+        {name}
+        rows={sizes}
+        currency={data.currency}
+        mode={chart === "bars" && metric === "net" && !single && !cumulative ? "paired" : "net"}
+        {isCount}
+        {minus}
+        hue={metric === "net" ? undefined : hue}
+        {partialLast}
+        {height}
+        {showValues}
+        hrefFor={drillHref}
+      />
+    {/if}
+  </div>
 {/if}
 
-{#if data.missingRates}
-  <p class="text-muted-foreground mt-2 text-xs" role="status">Some amounts are left out: no exchange rate yet. <a href="/rates" class="underline underline-offset-2">Update rates</a></p>
-{/if}
+{#snippet amount(value: number)}
+  {#if isCount}<span class="num">{value.toLocaleString("en-GB")}</span>
+  {:else}<Money {value} currency={data.currency} {tone} text={smallTable ? compactMoney(value, data.currency) : undefined} />{/if}
+{/snippet}

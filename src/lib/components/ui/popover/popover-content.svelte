@@ -14,6 +14,12 @@
 	}: PopoverPrimitive.ContentProps & {
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof PopoverPortal>>;
 	} = $props();
+
+	$effect(() => {
+		if (!ref || restProps["aria-label"]) return;
+		const trigger = document.querySelector(`[aria-controls="${CSS.escape(ref.id)}"]`);
+		if (trigger?.id) ref.setAttribute("aria-labelledby", trigger.id);
+	});
 </script>
 
 <PopoverPortal {...portalProps}>

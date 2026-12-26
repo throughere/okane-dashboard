@@ -62,7 +62,7 @@ describe("mirror planning", () => {
     const store = base();
     const { plan, results } = planMirrors(store, ["jars", "deposits", "bonds", "revolut"]);
     expect(results.map((r) => [r.title, r.rows, r.held])).toEqual([
-      ["Банки", 3, 0n], ["Депозит", 1, 300n], ["Облігації", 1, 400n], ["Облігації $", 0, 0n], ["Revolut інвестиції", 1, 1075n],
+      ["Jars", 3, 0n], ["Deposits", 1, 300n], ["Bonds", 1, 400n], ["Dollar bonds", 0, 0n], ["Investments", 1, 1075n],
     ]);
     const kinds = plan.puts.map((p) => `${p.kind}:${p.ext ?? ""}`);
     expect(kinds.slice(0, 3)).toEqual(["connection:", expect.stringMatching(/^account:cash-/), "account:jars"]);
@@ -73,6 +73,19 @@ describe("mirror planning", () => {
     ]);
     const next = { ...store, docs: applied(store, plan.puts) };
     expect(planMirrors(next, ["jars", "deposits", "bonds", "revolut"]).plan).toEqual({ puts: [], deletes: [] });
+  });
+
+  test("accounts with the old names keep them and are not made twice", () => {
+    const store = base();
+    const OLD: Record<string, string> = { jars: "Банки", deposits: "Депозит", bonds: "Облігації", "revolut-invest": "Revolut інвестиції" };
+    const docs = applied(store, planMirrors(store).plan.puts.filter((p) => p.kind !== "transaction"));
+    for (const a of docs.account!) a.body.title = OLD[a.body.externalId] ?? (a.body.externalId.startsWith("cash-") ? "Готівка" : a.body.title);
+    const preview = previewMirrors({ ...store, docs });
+    expect(preview.accounts.map((a) => [a.mirror, a.title, a.isNew])).toEqual(Object.entries(OLD).map(([id, title]) => [id, title, false]));
+    expect(preview.plan.puts.map((p) => p.kind)).toEqual(Array(6).fill("transaction"));
+    const next = applied({ ...store, docs }, preview.plan.puts);
+    expect(next.account!.map((a) => a.body.title).sort()).toEqual(docs.account!.map((a) => a.body.title).sort());
+    expect(previewMirrors({ ...store, docs: next }).plan).toEqual({ puts: [], deletes: [] });
   });
 
   test("deletes only stale rows with the mirror prefix and keeps manual rows", () => {
@@ -117,7 +130,7 @@ describe("mirror planning", () => {
       ["10", 900, "Top up Приват24"],
       ["11", -40000, "Opening a deposit"],
       ["12", 41500, "Deposit payout"],
-    ]))).toEqual([["Банки", 7, 50n], ["Депозит", 2, 0n]]);
+    ]))).toEqual([["Jars", 7, 50n], ["Deposits", 2, 0n]]);
   });
 
   test("adds no account when nothing was ever put in", () => {
@@ -201,7 +214,7 @@ describe("mirror planning", () => {
     expect(pendingMirrorChanges({ ...store, docs })).toBe(0);
     docs.transaction = docs.transaction!.filter((t) => t.id !== "s6");
     expect(pendingMirrorChanges({ ...store, docs })).toBe(1);
-    expect(pendingMirrorChanges({ ...store, rates: [] })).toBe(0);
+    expect(pendingMirrorChanges({ ...store, rates: [] })).toBe(null);
   });
 
   test("revolut holdings use NUMERIC division of the day's rates", () => {
@@ -210,7 +223,8 @@ describe("mirror planning", () => {
     const rate = usdRate(base().rates);
     expect(rate(840, NOW)).toBe(1);
     expect(rate(978, "2024-01-02T22:30:00.000Z")).toBe(numericDivide({ n: 412500000000n, scale: 10 }, { n: 380000000000n, scale: 10 }));
-    expect(() => rate(978, "2023-12-31T10:00:00.000Z")).toThrow("No exchange rate for EUR on 2023-12-31");
+    expect(() => rate(978, "2023-12-31T10:00:00.000Z")).toThrow("No exchange rate for EUR on 2023.12.31");
+    expect(() => usdRate(base().rates, "DD.MM.YYYY")(978, "2023-12-31T10:00:00.000Z")).toThrow("No exchange rate for EUR on 31.12.2023");
   });
 });
 

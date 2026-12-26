@@ -1,25 +1,24 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import type { Component } from "svelte";
+  import type { Component, Snippet } from "svelte";
 
   let {
     icon,
     title,
     body,
     action,
-  }: { icon?: Component; title: string; body?: string; action?: Snippet } = $props();
+    page = false,
+    class: klass = "",
+  }: { icon?: Component; title: string; page?: boolean; body?: string; action?: Snippet; class?: string } = $props();
 </script>
 
-<div class="grid justify-items-center gap-3 py-12 text-center">
+<div class="grid min-h-64 flex-1 content-center justify-items-center gap-4 px-4 py-10 text-center {klass}">
   {#if icon}
     {@const Icon = icon}
-    <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-lg">
-      <Icon class="size-5" />
-    </span>
+    <Icon class="text-muted-foreground/70 size-8" strokeWidth={1.5} />
   {/if}
   <div class="grid gap-1">
-    <p class="text-[1.0625rem] font-medium">{title}</p>
+    <svelte:element this={page ? "h1" : "p"} class="text-base font-medium">{title}</svelte:element>
     {#if body}<p class="text-muted-foreground mx-auto max-w-[42ch] text-sm">{body}</p>{/if}
   </div>
-  {#if action}<div class="mt-1">{@render action()}</div>{/if}
+  {#if action}<div class="flex flex-wrap justify-center gap-2">{@render action()}</div>{/if}
 </div>

@@ -10,3 +10,6 @@ export function change(data: { totals: Totals | null; compare: Totals | null }, 
   if (!before) return null;
   return Math.round(((now - before) / Math.abs(before)) * 1000) / 10;
 }
+
+export const versus = (metric: string, compare = "prev") =>
+  metric === "balance" ? "Start of period" : compare === "yoy" ? "Last year" : "Previous period";

@@ -19,7 +19,15 @@ function exactOf(rate: number): bigint {
   return halfAway(n, TEN(scale - SCALE));
 }
 
+const built = new WeakMap<Rate[], Fx>();
+
 export function buildFx(rates: Rate[]): Fx {
+  let fx = built.get(rates);
+  if (!fx) built.set(rates, (fx = build(rates)));
+  return fx;
+}
+
+function build(rates: Rate[]): Fx {
   const rows = rates.slice().sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.quote - b.quote));
   const series = new Map<number, Series>();
   for (const r of rows) {

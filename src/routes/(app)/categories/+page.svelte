@@ -1,383 +1,165 @@
 <script lang="ts">
+  import { count } from "#lib/count.ts";
+  import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
+  import PencilIcon from "@lucide/svelte/icons/pencil";
+  import PlusIcon from "@lucide/svelte/icons/plus";
+  import SearchXIcon from "@lucide/svelte/icons/search-x";
+  import TagsIcon from "@lucide/svelte/icons/tags";
+  import { sameName } from "#lib/bank/accounts.ts";
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { data as db } from "#lib/client/store.svelte.ts";
+  import CategoryBadge from "#lib/components/app/category-badge.svelte";
+  import EmptyState from "#lib/components/app/empty-state.svelte";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
   import Panel from "#lib/components/app/panel.svelte";
-  import AppSelect from "#lib/components/app/app-select.svelte";
-  import EmptyState from "#lib/components/app/empty-state.svelte";
+  import SearchField from "#lib/components/app/search-field.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import PlusIcon from "@lucide/svelte/icons/plus";
-  import MoreIcon from "@lucide/svelte/icons/ellipsis";
-  import SearchIcon from "@lucide/svelte/icons/search";
-  import PencilIcon from "@lucide/svelte/icons/pencil";
-  import TrashIcon from "@lucide/svelte/icons/trash-2";
-  import FolderIcon from "@lucide/svelte/icons/folder-input";
-  import ListIcon from "@lucide/svelte/icons/list";
-  import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
-  import TagsIcon from "@lucide/svelte/icons/tags";
-  import PaletteIcon from "@lucide/svelte/icons/palette";
-  import CategoryBadge from "#lib/components/app/category-badge.svelte";
-  import { CATEGORY_COLORS } from "#lib/category-look.ts";
-  import { data as db } from "#lib/client/store.svelte.ts";
-  import { pages, type Ledger } from "#lib/engine/index.ts";
-  import { Action } from "#lib/client/action.svelte.ts";
-  import {
-    createGroup, updateGroup, deleteGroup, createCategory, moveCategory, renameCategory, setCategoryLook, deleteCategory,
-    type Change,
-  } from "#lib/client/commands/index.ts";
+  import { NO_CATEGORY, pages } from "#lib/engine/index.ts";
+  import { hasWords } from "#lib/fold.ts";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
+  import CategoryPopup, { type Category, type Job } from "./category-popup.svelte";
+  import GroupPopup, { KINDS, kindOf } from "./group-popup.svelte";
+  import { columns } from "./columns.ts";
 
-  const data = $derived(pages.categories(db.ledger));
-  const tree = $derived(data.tree);
-  const act = new Action();
+  const tree = $derived(pages.categories(db.ledger).tree);
+  type Group = (typeof tree)["groups"][number];
+  type Line = { name: string; transactions: number; id?: string };
+  type Block = { group?: Group; name: string; kind: string; categories: Line[] };
 
   let search = $state("");
-  const match = (name: string) => !search.trim() || name.toLowerCase().includes(search.trim().toLowerCase());
+  let category = $state<Job | null>(null);
+  let group = $state<Group | "new" | null>(null);
 
-  type Cat = (typeof data.tree.groups)[number]["categories"][number];
+  const phone = new IsMobile();
+  let width = $state(0);
+  const cols = $derived(phone.current || width < 672 ? 1 : width < 928 ? 2 : 3);
 
-  type Job =
-    | { kind: "newGroup" }
-    | { kind: "renameGroup"; id: string; name: string }
-    | { kind: "newCategory"; groupId: string | null; groupName: string }
-    | { kind: "renameCategory"; from: string }
-    | { kind: "fileStray"; name: string }
-    | { kind: "look"; id: string; name: string };
-  let job = $state<Job | null>(null);
-  let groupKind = $state("expense");
-  let strayGroup = $state("");
-  const pending = $derived(act.pending);
-  let lookColor = $state("");
-  let lookIcon = $state("");
-  const openLook = (c: Cat) => {
-    lookColor = c.color ?? "";
-    lookIcon = c.icon ?? "";
-    job = { kind: "look", id: c.id, name: c.name };
-  };
-  const EMOJI = "🛒🍽️☕🚌🚕🚆✈️🏠💡🔥🚰🌐📱🩺💊🎮🎬🎵📚🎓🛍️👕🎁🧾💳💵🏦📈💼🛠️🤝🔄📥📤🐾🧰📦❤️".match(/\p{Extended_Pictographic}\uFE0F?/gu) ?? [];
+  const ORDER = ["income", "expense", "transfer"];
+  const groups = $derived.by(() => {
+    const all: Block[] = tree.groups
+      .toSorted((a, b) => ORDER.indexOf(kindOf(a.kind)) - ORDER.indexOf(kindOf(b.kind)))
+      .map((g) => {
+        const kind = KINDS.find((k) => k.value === kindOf(g.kind))!;
+        return { group: g, name: g.name, kind: kind.value === "expense" || sameName(kind.label, g.name) ? "" : kind.label, categories: g.categories };
+      });
+    if (tree.ungrouped.length) all.push({ name: "No group", kind: "", categories: tree.ungrouped });
+    if (tree.stray.length) all.push({ name: "Not in your list", kind: "", categories: tree.stray });
+    if (!search.trim()) return all;
+    return all.map((g) => ({ ...g, categories: g.categories.filter((c) => hasWords(`${g.group?.name ?? ""} ${c.name}`, search)) })).filter((g) => g.categories.length || hasWords(g.group?.name ?? "", search));
+  });
+  const spread = $derived(columns(groups, cols, (g) => 44 + 40 * Math.max(1, g.categories.length)));
+  const listed = $derived(groups.flatMap((g) => g.categories));
+  const transactions = $derived(listed.reduce((sum, c) => sum + c.transactions, 0));
+  const any = $derived(!!(tree.groups.length || tree.ungrouped.length || tree.stray.length));
 
-  const KINDS = [
-    { value: "income", label: "Income" },
-    { value: "expense", label: "Spending" },
-    { value: "transfer", label: "Transfers" },
-  ];
-  const sections = $derived([
-    { kind: "income", title: "Income", note: "Money you earned" },
-    { kind: "expense", title: "Spending", note: "Money you spent" },
-    { kind: "transfer", title: "Transfers and investments", note: "Moved between accounts and people; not earned or spent" },
-  ].map((s) => ({ ...s, groups: tree.groups.filter((g) => (g.kind === s.kind) || (s.kind === "expense" && !["income", "transfer"].includes(g.kind))) })));
-
-  const submit = (cmd: (l: Ledger, input: never) => Change) => async (e: SubmitEvent & { currentTarget: HTMLFormElement }) => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.currentTarget));
-    if (await act.run((l) => cmd(l, f as never))) job = null;
-  };
-
-  const groupOptions = $derived([
-    ...tree.groups.map((g) => ({ value: g.id, label: g.name })),
-    { value: "", label: "No group" },
-  ]);
-  const allNames = $derived([...tree.groups.flatMap((g) => g.categories), ...tree.ungrouped].map((c) => c.name));
-  let renameTo = $state("");
-  const mergeTarget = $derived(job?.kind === "renameCategory" && allNames.includes(renameTo.trim()) && renameTo.trim() !== job.from);
-
-  const total = $derived(tree.groups.reduce((a, g) => a + g.categories.length, 0) + tree.ungrouped.length);
-  const txLabel = (n: number) => `${n.toLocaleString("en-GB")} ${n === 1 ? "transaction" : "transactions"}`;
+  const n = (v: number) => v.toLocaleString("en-GB");
+  const total = $derived(count(listed.length, "category"));
+  const EDIT = "text-muted-foreground relative size-8 shrink-0 pointer-coarse:size-9";
+  const HOVER = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100";
+  const COVER = "focus-visible:ring-ring absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-inset";
 </script>
 
 <svelte:head><title>Categories · Okane</title></svelte:head>
 
 <PageChrome
   title="Categories"
-  help={{
-    title: "Categories",
-    body: [
-      "What money was for, like Groceries or Rent. Its group says if it counts as spending, income or a transfer.",
-      "Rules set categories for you. You can also set one by hand on any transaction.",
-    ],
-  }}
-  figures={[
-    { label: "Categories", value: String(total) },
-    { label: "Groups", value: String(tree.groups.length) },
-  ]}
+  help={{ title: "Categories", body: ["A category’s group decides if it counts as spending, income or a transfer."] }}
+  controls={any ? controls : undefined}
+  fillControls
 >
-  {#snippet controls()}
-    <div class="relative w-40 shrink-0 md:w-56">
-      <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-      <Input bind:value={search} placeholder="Find a category" class="h-8 pl-8" />
-    </div>
-    {#if tree.uncategorised}
-      <a href="/transactions#category=__none" class="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[0.9375rem]">
-        {tree.uncategorised} uncategorised <ArrowRightIcon class="size-3.5" />
-      </a>
-    {/if}
-  {/snippet}
   {#snippet actions()}
-    <Button size="sm" class="gap-1.5" onclick={() => { groupKind = "expense"; job = { kind: "newGroup" }; }}>
-      <PlusIcon class="size-4" /> Group
-    </Button>
+    {#if any}<Button size="sm" class="gap-1.5" onclick={() => (group = "new")}><PlusIcon class="size-4" /> Group</Button>{/if}
   {/snippet}
 </PageChrome>
 
-{#if act.error}
-  <p class="text-destructive mb-4 text-sm" role="alert">{act.error}</p>
-{:else if act.success}
-  <p class="text-muted-foreground mb-4 text-sm" role="status">{act.success}</p>
-{/if}
-
-{#snippet categoryRow(c: Cat)}
-  <li class="group/row hover:bg-muted/50 grid h-11 grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_1.75rem] items-center gap-x-2 border-b pr-2.5 pl-4 last:border-0">
-    <a href={hashHref("/transactions", { category: c.name })} class="min-w-0 text-[0.9375rem] hover:underline">
-      <CategoryBadge name={c.name} icon={c.icon} color={c.color} class="max-w-full" />
+{#snippet controls()}
+  <SearchField bind:value={search} label="Search categories" />
+  {#if tree.uncategorised}
+    <a href="/transactions#category={NO_CATEGORY}" class="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[0.9375rem] pointer-coarse:h-9">
+      {n(tree.uncategorised)} uncategorised <ArrowRightIcon class="size-3.5" />
     </a>
-    <span class="num text-right text-xs {c.transactions ? '' : 'text-muted-foreground'}">{c.transactions ? c.transactions.toLocaleString("en-GB") : "—"}</span>
-    <span class="text-muted-foreground num text-right text-xs">{c.rules ? `${c.rules} ${c.rules === 1 ? "rule" : "rules"}` : ""}</span>
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <Button {...props} variant="ghost" size="icon" class="text-muted-foreground size-7 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100" aria-label="Category menu for {c.name}">
-            <MoreIcon class="size-4" />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-52">
-        <DropdownMenu.Item onSelect={() => { renameTo = c.name; job = { kind: "renameCategory", from: c.name }; }}>
-          <PencilIcon />Rename or merge…
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={() => openLook(c)}><PaletteIcon />Colour and emoji…</DropdownMenu.Item>
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger><FolderIcon class="text-muted-foreground size-4" />Move to</DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="max-h-80 w-52 overflow-y-auto">
-            {#each groupOptions as g (g.value)}
-              <form onsubmit={submit(moveCategory)} class="contents">
-                <input type="hidden" name="id" value={c.id} />
-                <input type="hidden" name="groupId" value={g.value} />
-                <DropdownMenu.Item>
-                  {#snippet child({ props })}
-                    <button type="submit" {...props} class="{props.class} w-full">{g.label}</button>
-                  {/snippet}
-                </DropdownMenu.Item>
-              </form>
-            {/each}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-        <DropdownMenu.Item>
-          {#snippet child({ props })}
-            <a href={hashHref("/transactions", { category: c.name })} {...props}><ListIcon />View transactions</a>
-          {/snippet}
-        </DropdownMenu.Item>
-        <DropdownMenu.Separator />
-        <form onsubmit={submit(deleteCategory)} class="contents">
-          <input type="hidden" name="id" value={c.id} />
-          <DropdownMenu.Item variant="destructive" disabled={!!(c.transactions || c.rules)}>
-            {#snippet child({ props })}
-              <button type="submit" {...props} class="{props.class} w-full"><TrashIcon />{c.transactions || c.rules ? "In use — merge instead" : "Delete"}</button>
-            {/snippet}
-          </DropdownMenu.Item>
-        </form>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+  {/if}
+{/snippet}
+
+{#snippet row(c: Line, own: Category | undefined, groupId: string)}
+  <li class="group/row hover:bg-muted/50 relative flex h-10 items-center gap-2 border-b px-4 text-[0.9375rem] transition-colors pointer-coarse:h-11">
+    {#if c.transactions}
+      <a href={hashHref("/transactions", { category: c.name })} title={c.name.length > 28 ? c.name : undefined} aria-label="{c.name}, {n(c.transactions)}" class={COVER}></a>
+    {:else if own}
+      <button type="button" title={c.name.length > 28 ? c.name : undefined} aria-label="{c.name}, 0" class="{COVER} cursor-pointer" onclick={() => (category = { category: own, groupId })}></button>
+    {/if}
+    <CategoryBadge name={c.name} icon={own?.icon} color={own?.color} class="pointer-events-none flex-1" />
+    {#if own}
+      <Button variant="ghost" size="icon" class="{EDIT} {HOVER} group-hover/row:opacity-100" aria-label="Edit {c.name}" onclick={() => (category = { category: own, groupId })}><PencilIcon class="size-4" /></Button>
+    {:else}
+      <Button variant="outline" size="sm" class="relative" onclick={() => (category = { stray: c.name, groupId: tree.groups[0]?.id ?? "" })}>Add</Button>
+    {/if}
+    <span class="num min-w-12 shrink-0 text-right {c.transactions ? '' : 'text-muted-foreground'}">{n(c.transactions)}</span>
   </li>
 {/snippet}
 
-{#each sections as sec (sec.kind)}
-  {#if sec.groups.length}
-  <section class="mb-6">
-    <header class="mb-3 flex items-baseline gap-2">
-      <h2 class="text-sm font-semibold">{sec.title}</h2>
-      <span class="text-muted-foreground text-xs">{sec.note}</span>
+{#snippet block({ group: g, name, kind, categories }: Block)}
+  <section>
+    <header class="group/head bg-muted/50 flex h-11 items-center gap-2 border-b px-4 text-sm font-semibold">
+      <h2 class="min-w-0 truncate tracking-[-0.01em]" title={name}>{name}</h2>
+      {#if kind}<span class="text-muted-foreground shrink-0 font-normal">{kind}</span>{/if}
+      {#if g}
+        <Button variant="ghost" size="icon" class="{EDIT} {HOVER} ml-auto group-hover/head:opacity-100" aria-label="Edit group {name}" onclick={() => (group = g)}><PencilIcon class="size-4" /></Button>
+        <span class="flex w-12 shrink-0 justify-end">
+          <Button variant="ghost" size="icon" class="{EDIT} -mr-2 pointer-coarse:-mr-2.5" aria-label="Add a category to {name}" onclick={() => (category = { groupId: g.id })}><PlusIcon class="size-4" /></Button>
+        </span>
+      {/if}
     </header>
-<div class="columns-1 gap-4 lg:columns-2 2xl:columns-3">
-  {#each sec.groups as g (g.id)}
-    {@const cats = g.categories.filter((c) => match(c.name))}
-    {#if cats.length || match(g.name) || !search.trim()}
-      <div class="mb-4 break-inside-avoid">
-        <Panel title={g.name} flush>
-          {#snippet meta()}
-            <span>{g.categories.length}</span>
-          {/snippet}
-          {#snippet actions()}
-            <Button variant="ghost" size="icon" class="text-muted-foreground size-7" aria-label="Add a category to {g.name}"
-              onclick={() => (job = { kind: "newCategory", groupId: g.id, groupName: g.name })}>
-              <PlusIcon class="size-4" />
-            </Button>
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props })}
-                  <Button {...props} variant="ghost" size="icon" class="text-muted-foreground -mr-1.5 size-7" aria-label="Group menu for {g.name}">
-                    <MoreIcon class="size-4" />
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" class="w-48">
-                <DropdownMenu.Item onSelect={() => (job = { kind: "renameGroup", id: g.id, name: g.name })}><PencilIcon />Rename</DropdownMenu.Item>
-                <DropdownMenu.Sub>
-                  <DropdownMenu.SubTrigger>Holds</DropdownMenu.SubTrigger>
-                  <DropdownMenu.SubContent class="w-40">
-                    {#each KINDS as k (k.value)}
-                      <form onsubmit={submit(updateGroup)} class="contents">
-                        <input type="hidden" name="id" value={g.id} />
-                        <input type="hidden" name="kind" value={k.value} />
-                        <DropdownMenu.Item disabled={g.kind === k.value}>
-                          {#snippet child({ props })}
-                            <button type="submit" {...props} class="{props.class} w-full">{k.label}{g.kind === k.value ? " ✓" : ""}</button>
-                          {/snippet}
-                        </DropdownMenu.Item>
-                      </form>
-                    {/each}
-                  </DropdownMenu.SubContent>
-                </DropdownMenu.Sub>
-                <DropdownMenu.Separator />
-                <form onsubmit={submit(deleteGroup)} class="contents">
-                  <input type="hidden" name="id" value={g.id} />
-                  <DropdownMenu.Item variant="destructive">
-                    {#snippet child({ props })}
-                      <button type="submit" {...props} class="{props.class} w-full"><TrashIcon />Delete group</button>
-                    {/snippet}
-                  </DropdownMenu.Item>
-                </form>
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-          {/snippet}
-          {#if cats.length}
-            <ul>{#each cats as c (c.id)}{@render categoryRow(c)}{/each}</ul>
-          {:else}
-            <p class="text-muted-foreground px-4 py-3 text-xs">{search ? "No match here" : "Empty — add a category with +"}</p>
-          {/if}
-        </Panel>
-      </div>
-    {/if}
-  {/each}
-</div>
+    <ul>
+      {#each categories as c (c.id ?? c.name)}{@render row(c, c.id ? (c as Category) : undefined, g?.id ?? "")}{:else}
+        <li class="flex h-10 items-center border-b px-4 pointer-coarse:h-11">
+          <Button variant="ghost" size="sm" class="text-muted-foreground -ml-2 gap-1.5 px-2 font-normal" onclick={() => (category = { groupId: g!.id })}><PlusIcon class="size-4" /> Category</Button>
+        </li>
+      {/each}
+    </ul>
   </section>
-  {/if}
-{/each}
+{/snippet}
 
-<div class="columns-1 gap-4 lg:columns-2 2xl:columns-3">
-  {#if tree.ungrouped.some((c) => match(c.name))}
-    <div class="mb-4 break-inside-avoid">
-      <Panel title="No group" flush>
-        {#snippet meta()}<span>Move these into a group to keep reports tidy</span>{/snippet}
-        <ul>{#each tree.ungrouped.filter((c) => match(c.name)) as c (c.id)}{@render categoryRow(c)}{/each}</ul>
-      </Panel>
+{#snippet list()}
+  {#if groups.length}
+    <div class="grid flex-1 {['', 'divide-x grid-cols-2', 'divide-x grid-cols-3'][cols - 1]}">
+      {#each { length: cols } as _, i (i)}
+        <div class="min-w-0">{#each spread[i] ?? [] as g (g.group?.id ?? g.name)}{@render block(g)}{/each}</div>
+      {/each}
     </div>
+  {:else}
+    <EmptyState icon={SearchXIcon} title="Nothing found" />
   {/if}
-
-  {#if tree.stray.some((s) => match(s.name))}
-    <div class="mb-4 break-inside-avoid">
-      <Panel title="Used, but not a category yet" flush>
-        {#snippet meta()}<span>Names on transactions that no category describes</span>{/snippet}
-        <ul>
-          {#each tree.stray.filter((s) => match(s.name)) as s (s.name)}
-            <li class="grid h-11 grid-cols-[minmax(0,1fr)_3.5rem_auto] items-center gap-x-2 border-b pr-2.5 pl-4 last:border-0">
-              <a href={hashHref("/transactions", { category: s.name })} class="min-w-0 truncate text-[0.9375rem] hover:underline">{s.name}</a>
-              <span class="num text-right text-xs">{s.transactions.toLocaleString("en-GB")}</span>
-              <Button size="sm" variant="outline" class="h-7" onclick={() => { strayGroup = tree.groups[0]?.id ?? ""; job = { kind: "fileStray", name: s.name }; }}>
-                Add to a group
-              </Button>
-            </li>
-          {/each}
-        </ul>
-      </Panel>
+  <div class="bg-card sticky bottom-0 z-10 pb-[env(safe-area-inset-bottom)] text-[0.9375rem] font-semibold">
+    <div class="bg-muted/50 num grid h-11 items-center border-t *:px-4 {['grid-cols-[1fr_auto]', 'grid-cols-2', 'grid-cols-3'][cols - 1]} {cols > 1 ? 'divide-x *:h-full *:content-center' : ''}">
+      <span>Total {#if cols < 3}<span class="text-muted-foreground ml-2 font-normal">{total}</span>{/if}</span>
+      {#if cols === 3}<span class="text-muted-foreground font-normal">{total}</span>{/if}
+      <span class="flex items-center justify-between">{#if cols > 1}<span class="text-muted-foreground font-normal">Transactions</span>{/if} {n(transactions)}</span>
     </div>
-  {/if}
-</div>
+  </div>
+{/snippet}
 
-{#if !total && !tree.stray.length}
-  <Panel>
-    <EmptyState icon={TagsIcon} title="No categories yet" body="Start with a group like Food, then add categories like Groceries to it.">
-      {#snippet action()}
-        <Button onclick={() => { groupKind = "expense"; job = { kind: "newGroup" }; }}>Create a group</Button>
-      {/snippet}
+{#if !any}
+  <Panel class="flex-1" bodyClass="flex">
+    <EmptyState icon={TagsIcon} title="No categories yet">
+      {#snippet action()}<Button onclick={() => (group = "new")}><PlusIcon class="size-4" /> Group</Button>{/snippet}
     </EmptyState>
   </Panel>
+{:else if phone.current}
+  <div class="bg-card -m-4 flex flex-1 flex-col">{@render list()}</div>
+{:else}
+  <div class="flex flex-1 flex-col" bind:clientWidth={width}>
+    <Panel flush class="flex-1" bodyClass="flex flex-col">{@render list()}</Panel>
+  </div>
 {/if}
 
-<Dialog.Root open={!!job} onOpenChange={(o) => !o && (job = null)}>
-  <Dialog.Content class="sm:max-w-md">
-    {#if job?.kind === "newGroup"}
-      <Dialog.Header><Dialog.Title>New group</Dialog.Title></Dialog.Header>
-      <form onsubmit={submit(createGroup)} class="grid gap-4">
-        <div class="grid gap-2"><Label for="g-name">Name</Label><Input id="g-name" name="name" placeholder="Food" required autofocus /></div>
-        <div class="grid gap-2">
-          <Label for="g-kind">Holds</Label>
-          <AppSelect id="g-kind" name="kind" bind:value={groupKind} options={KINDS} />
-        </div>
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>Create</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "renameGroup"}
-      <Dialog.Header><Dialog.Title>Rename group</Dialog.Title></Dialog.Header>
-      <form onsubmit={submit(updateGroup)} class="grid gap-4">
-        <input type="hidden" name="id" value={job.id} />
-        <Input name="name" value={job.name} required autofocus />
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>Save</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "newCategory"}
-      <Dialog.Header>
-        <Dialog.Title>New category</Dialog.Title>
-        <Dialog.Description>In {job.groupName}</Dialog.Description>
-      </Dialog.Header>
-      <form onsubmit={submit(createCategory)} class="grid gap-4">
-        <input type="hidden" name="groupId" value={job.groupId ?? ""} />
-        <Input name="name" placeholder="Groceries" required autofocus />
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>Add</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "renameCategory"}
-      <Dialog.Header>
-        <Dialog.Title>Rename “{job.from}”</Dialog.Title>
-        <Dialog.Description>Changes it on every transaction, rule and widget.</Dialog.Description>
-      </Dialog.Header>
-      <form onsubmit={submit(renameCategory)} class="grid gap-3">
-        <input type="hidden" name="from" value={job.from} />
-        <Input name="to" bind:value={renameTo} required autofocus list="category-names" />
-        <datalist id="category-names">{#each allNames as n (n)}<option value={n}></option>{/each}</datalist>
-        {#if mergeTarget}
-          <p class="text-xs text-[var(--pending)]">“{renameTo.trim()}” already exists — “{job.from}” will be merged into it.</p>
-        {/if}
-        <Dialog.Footer class="mt-1"><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>{mergeTarget ? "Merge" : "Rename"}</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "look"}
-      <Dialog.Header>
-        <Dialog.Title>Colour and emoji</Dialog.Title>
-        <Dialog.Description><CategoryBadge name={job.name} icon={lookIcon || null} color={lookColor || null} /></Dialog.Description>
-      </Dialog.Header>
-      <form onsubmit={submit(setCategoryLook)} class="grid gap-4">
-        <input type="hidden" name="id" value={job.id} />
-        <input type="hidden" name="color" value={lookColor} />
-        <div class="grid gap-2">
-          <Label>Colour</Label>
-          <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Colour">
-            {#each Object.entries(CATEGORY_COLORS) as [key, css] (key)}
-              <button type="button" role="radio" aria-checked={lookColor === key} aria-label={key} title={key}
-                class="size-7 rounded-full ring-offset-2 ring-offset-[var(--background)] {lookColor === key ? 'ring-foreground ring-2' : ''}"
-                style="background: {css}" onclick={() => (lookColor = key)}></button>
-            {/each}
-            <button type="button" role="radio" aria-checked={!lookColor} class="text-muted-foreground h-7 rounded-full border px-2.5 text-xs {lookColor ? '' : 'ring-foreground ring-2'}" onclick={() => (lookColor = "")}>None</button>
-          </div>
-        </div>
-        <div class="grid gap-2">
-          <Label for="look-icon">Emoji</Label>
-          <Input id="look-icon" name="icon" bind:value={lookIcon} placeholder="Type or pick one" class="w-40" autocomplete="off" />
-          <div class="flex flex-wrap gap-0.5">
-            {#each EMOJI as e (e)}
-              <button type="button" class="hover:bg-muted grid size-8 place-items-center rounded-md text-base {lookIcon === e ? 'bg-muted ring-foreground/40 ring-1' : ''}" onclick={() => (lookIcon = e)}>{e}</button>
-            {/each}
-          </div>
-        </div>
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>Save</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "fileStray"}
-      <Dialog.Header>
-        <Dialog.Title>Add “{job.name}”</Dialog.Title>
-        <Dialog.Description>Makes it a category so it shows up in pickers and groups.</Dialog.Description>
-      </Dialog.Header>
-      <form onsubmit={submit(createCategory)} class="grid gap-4">
-        <input type="hidden" name="name" value={job.name} />
-        <AppSelect name="groupId" bind:value={strayGroup} options={groupOptions} />
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>Add</Button></Dialog.Footer>
-      </form>
-    {/if}
-  </Dialog.Content>
-</Dialog.Root>
+{#if group}
+  {#key group}
+    <GroupPopup group={group === "new" ? null : group} {tree} onclose={() => (group = null)} />
+  {/key}
+{/if}
+{#if category}
+  {#key category}
+    <CategoryPopup job={category} {tree} onclose={() => (category = null)} />
+  {/key}
+{/if}

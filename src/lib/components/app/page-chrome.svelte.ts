@@ -12,15 +12,13 @@ export type Figure = {
 type Chrome = {
   title: string;
   parent?: { label: string; href: string };
-  figures: Figure[];
   controls?: Snippet;
-  inlineControls?: boolean;
-  wideControls?: boolean;
+  fillControls?: boolean;
   actions?: Snippet;
   help?: Help;
 };
 
-const empty: Chrome = { title: "", figures: [] };
+const empty: Chrome = { title: "" };
 
 class ChromeStore {
   current = $state<Chrome>(empty);

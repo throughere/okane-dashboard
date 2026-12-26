@@ -6,10 +6,10 @@ import { compileModule } from "svelte/compiler";
 import { hashPassword } from "better-auth/crypto";
 import { createDb } from "#lib/database/db.ts";
 import {
-  KDF_DEFAULTS, b64u, deriveLogin, deriveMaster, fromB64u, newRecoveryKey, newVaultSecret, parseRecoveryKey,
-  proofHash, randomSalt, recoveryKeys, vaultProof, wrapSecret,
+  KDF_DEFAULTS, b64u, deriveLogin, deriveMaster, fromB64u, newRecoveryKey, newVaultSecret, openVault, parseRecoveryKey,
+  proofHash, randomSalt, recoveryKeys, unwrapSecret, vaultProof, wrapSecret,
 } from "#lib/crypto/index.ts";
-import { createApi, Unauthorized, type Api } from "./api.ts";
+import { createApi, Forbidden, Unauthorized, type Api } from "./api.ts";
 import { Downgrade, type Put } from "./codec.ts";
 import * as c from "./commands/index.ts";
 
@@ -25,6 +25,8 @@ plugin({
 
 const { Keys, newAccount } = await import("./keys.svelte.ts");
 const { DataStore, Stale } = await import("./store.svelte.ts");
+const { Migration } = await import("#lib/components/vault/migration.svelte.ts");
+const { startOpening, startSealing } = await import("#lib/components/vault/switch.ts");
 
 const url = process.env.POSTGRES_DATABASE_URL;
 const db = url ? createDb(url) : null;
@@ -55,7 +57,66 @@ async function waitFor(target: string) {
   throw new Error("dev server did not start");
 }
 
-async function login(): Promise<string> {
+let signedInAs = "";
+
+const withCookie = (cookie: string, answered: (path: string, method: string) => unknown = () => undefined) =>
+  createApi({
+    base,
+    fetch: (async (input: string, init: RequestInit = {}) => {
+      const res = await fetch(input, { ...init, headers: { ...(init.headers as object), cookie, origin: base } });
+      await answered(new URL(input).pathname, init.method ?? "GET");
+      return res;
+    }) as typeof fetch,
+  });
+
+async function openTab(tabApi: Api) {
+  const keys = new Keys(tabApi);
+  await keys.init(userId, email);
+  const data = new DataStore({ api: tabApi, keys });
+  if (!(await data.load())) {
+    await keys.unlock(password);
+    await data.load();
+  }
+  return { api: tabApi, keys, data, migration: new Migration(data) };
+}
+
+type Tab = Awaited<ReturnType<typeof openTab>>;
+
+async function everything(tab: Tab) {
+  const fresh = await openTab(tab.api);
+  expect(fresh.data.broken).toEqual([]);
+  const out: Record<string, unknown> = {};
+  for (const id of [...fresh.data.ids("readable"), ...fresh.data.ids("sealed")].sort()) {
+    const d = fresh.data.get(id)!;
+    const body = d.body ?? (await fresh.data.fetchBody(id));
+    out[id] = { kind: d.kind, parentId: d.parentId, refId: d.refId, ext: d.ext, body: body instanceof Uint8Array ? [...body] : body };
+  }
+  return out;
+}
+
+async function vaultLogin() {
+  const v = await api.vault.get();
+  return deriveLogin(await deriveMaster(password, fromB64u(v.salt), v.kdf));
+}
+
+async function seal(tab: Tab, secret: Uint8Array, recovery: string) {
+  const r = await startSealing(tab.api, await vaultLogin(), secret, recovery);
+  await tab.keys.unlockWithKeys(await openVault(r.secret));
+  tab.keys.observe(r.info.mode);
+  return r;
+}
+
+async function move(tab: Tab, to: "sealed" | "readable") {
+  const v = await tab.migration.run(to);
+  if (!v) throw tab.migration.error;
+  await tab.migration.catchUp(to);
+  return v;
+}
+
+const opensWith = async (recovery: string) =>
+  unwrapSecret((await api.vault.get()).wrappedRecovery!, (await recoveryKeys(parseRecoveryKey(recovery))).recoveryKek);
+
+async function login(password: string): Promise<string> {
   const v = (await db!.execute(sql`select salt, kdf from vault where user_id = ${userId}`)).rows[0] as { salt: string; kdf: typeof KDF_DEFAULTS };
   const { authKey } = await deriveLogin(await deriveMaster(password, fromB64u(v.salt), v.kdf));
   const res = await fetch(`${base}/login`, {
@@ -95,8 +156,8 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
       stderr: "ignore",
     });
     await waitFor(`${base}/login`);
-    const cookie = await login();
-    api = createApi({ base, fetch: ((input: string, init: RequestInit = {}) => fetch(input, { ...init, headers: { ...(init.headers as object), cookie, origin: base } })) as typeof fetch });
+    signedInAs = await login(password);
+    api = withCookie(signedInAs);
   }, 180_000);
 
   afterAll(async () => {
@@ -127,7 +188,7 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     await data.commit(c.createRule(data.ledger, { name: "cafe", conditions: [{ field: "description", op: "contains", value: "coffee" }], setDescription: "Coffee shop" }));
     const t = data.ledger.txs[0];
     expect(t.description).toBe("Coffee shop");
-    await data.commit(c.saveOverride(data.ledger, { id: t.id, date: t.doc.body.date, amount: "", description: "Coffee shop", category: "Cafe", status: "booked", note: "hi", excluded: false }));
+    await data.commit(c.saveOverride(data.ledger, { id: t.id, date: t.doc.body.date, description: "Coffee shop", category: "Cafe", status: "booked", note: "hi", excluded: false }));
     expect(data.ledger.txById.get(t.id)!.doc.body.edit).toEqual({ note: "hi" });
     const raw = c.put("raw", { payload: { id: "x", amount: -4210 }, fetchedAt: "2026-02-03T10:00:00.000Z" }, { parentId: t.id });
     await data.commit(c.change([raw]));
@@ -144,6 +205,32 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     await expect(stale.commit(c.renameAccount(stale.ledger, { id: acct.id, title: "Purse" }))).rejects.toThrow(Stale);
     expect(stale.rev(acct.id)).toBe(data.rev(acct.id));
     expect(stale.ledger.accountById.get(acct.id)!.body.title).toBe("Wallet");
+
+    const cash = data.ledger.connections[0].id;
+    let lost = true;
+    const flaky = new DataStore({ keys, api: { ...api, docs: { ...api.docs, write: async (b) => {
+      const r = await api.docs.write(b);
+      if (!lost) return r;
+      lost = false;
+      throw new TypeError("fetch failed");
+    } } } });
+    await flaky.load();
+    const tin = c.put("account", { ...acct.body, externalId: "manual:tin", title: "Tin" }, { parentId: cash, ext: "manual:tin" });
+    const addTin = (l: typeof flaky.ledger) => (l.accountById.has(tin.id) ? c.none("Added") : c.change([tin], [], "Added"));
+    await expect(flaky.run(addTin)).rejects.toThrow("fetch failed");
+    expect((await flaky.run(addTin)).puts).toEqual([]);
+    expect(flaky.ledger.accounts.filter((a) => a.body.title === "Tin").length).toBe(1);
+    const rule = c.createRule(flaky.ledger, { name: "once", conditions: [{ field: "description", op: "contains", value: "zzz" }], setDescription: "Z" });
+    await flaky.commit(rule);
+    lost = true;
+    const dropRule = (l: typeof flaky.ledger) => c.deleteRule(l, { id: rule.puts[0].id });
+    await expect(flaky.run(dropRule)).rejects.toThrow("fetch failed");
+    expect((await flaky.run(dropRule)).deletes).toEqual([]);
+    expect(flaky.get(rule.puts[0].id)).toBeNull();
+    const twin = c.put("account", { ...tin.body }, { parentId: cash, ext: "manual:tin" });
+    await expect(data.run(() => c.change([twin], [], "Added"))).rejects.toThrow(Stale);
+    expect(data.ledger.accountById.has(tin.id)).toBe(true);
+    await data.commit(c.change([], [tin.id]));
 
     const mono = c.createConnection(data.ledger, { provider: "monobank", label: "" });
     await data.commit(mono);
@@ -166,7 +253,7 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     expect(keys.pinned).toBe(true);
     expect(keys.locked).toBe(true);
     await expect(data.commit(c.renameAccount(data.ledger, { id: acct.id, title: "x" }))).rejects.toThrow("locked");
-    await expect(keys.unlock("wrong password")).rejects.toThrow("Password is incorrect.");
+    await expect(keys.unlock("wrong password")).rejects.toThrow("Wrong password");
     const unlocked = await keys.unlock(password);
     expect(unlocked.authKey).toBe(authKey);
     expect(keys.locked).toBe(false);
@@ -240,4 +327,197 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     expect(final.body).toBe("readable");
     expect((final.data as { title: string }).title).toBe("Plain");
   }, 120_000);
+
+  test("500 records changed in another tab at once are read again", async () => {
+    const one = await openTab(api);
+    const names = Array.from({ length: 500 }, (_, i) => c.put("group", { name: `Group ${i}`, color: null, sort: i, kind: "expense" } as never));
+    await one.data.commit(c.change(names));
+    const two = await openTab(api);
+    const docs = names.map((g) => one.data.get(g.id)!);
+    await one.data.commit(c.change(docs));
+    await expect(two.data.commit(c.change(docs))).rejects.toThrow(Stale);
+    expect(names.every((g) => two.data.rev(g.id) === 2)).toBe(true);
+    await two.data.commit(c.change([], names.map((g) => g.id)));
+  }, 60_000);
+
+  for (const [name, reload] of [["pressing again", false], ["reloading the page", true]] as const)
+    for (const odd of [0, 1])
+      test(`every second answer lost while turning encryption on and off, ${name} (${odd})`, async () => {
+        let n = odd;
+        let lost = 0;
+        const lossy = withCookie(signedInAs, (_, method) => {
+          if (method !== "POST" || n++ % 2) return;
+          lost++;
+          throw new TypeError("fetch failed");
+        });
+        let tab = await openTab(lossy);
+        const before = await everything(tab);
+        expect(Object.keys(before).length).toBeGreaterThan(8);
+
+        const again = async <T>(fn: () => Promise<T>): Promise<T> => {
+          for (let i = 0; ; i++) {
+            try {
+              return await fn();
+            } catch (e) {
+              expect(e).toBeInstanceOf(TypeError);
+              expect(i).toBeLessThan(30);
+              if (reload && tab.keys.mode !== "standard") tab = await openTab(lossy);
+            }
+          }
+        };
+
+        const secret = newVaultSecret();
+        const recovery = newRecoveryKey();
+        const r = await again(() => seal(tab, secret, recovery));
+        expect([...r.secret]).toEqual([...secret]);
+        expect((await again(() => (tab.keys.mode === "encrypted" ? api.vault.get() : move(tab, "sealed")))).mode).toBe("encrypted");
+        expect((await api.docs.page({ state: "readable" })).docs.length).toBe(0);
+        expect([...(await opensWith(recovery))]).toEqual([...secret]);
+        expect(await everything(tab)).toEqual(before);
+        if (!reload) expect(tab.data.count("readable")).toBe(0);
+
+        await again(async () => {
+          const v = await startOpening(tab.api, await vaultLogin(), await api.vault.get());
+          tab.keys.observe(v.mode);
+        });
+        const off = await again(async () => {
+          if (tab.keys.mode === "standard") return api.vault.get();
+          tab.keys.approveDecrypt();
+          return move(tab, "readable");
+        });
+        expect(off.mode).toBe("standard");
+        expect(off.wrappedPassword).toBeNull();
+        expect(await everything(tab)).toEqual(before);
+        expect(tab.keys.downgrade).toBe(false);
+        expect(lost).toBeGreaterThan(6);
+        const acct = tab.data.ledger.accounts[0];
+        await again(() => tab.data.commit(c.renameAccount(tab.data.ledger, { id: acct.id, title: `Plain ${name} ${odd}` })));
+      }, 120_000);
+
+  test("two tabs turning encryption on and off at once", async () => {
+    const one = await openTab(api);
+    const two = await openTab(api);
+    const before = await everything(one);
+    const first = newRecoveryKey();
+    const second = newRecoveryKey();
+    const a = await seal(one, newVaultSecret(), first);
+    const b = await seal(two, newVaultSecret(), second);
+    expect([...b.secret]).toEqual([...a.secret]);
+    expect([...(await opensWith(second))]).toEqual([...a.secret]);
+    await expect(opensWith(first)).rejects.toThrow();
+    const on = await Promise.all([move(one, "sealed"), move(two, "sealed")]);
+    expect(on.map((v) => v.mode)).toEqual(["encrypted", "encrypted"]);
+    expect(await everything(one)).toEqual(before);
+    for (const t of [one, two]) expect(t.data.count("readable")).toBe(0);
+
+    const known = await api.vault.get();
+    for (const t of [one, two]) {
+      const v = await startOpening(t.api, await vaultLogin(), known);
+      expect(v.mode).toBe("decrypting");
+      t.keys.observe(v.mode);
+      t.keys.approveDecrypt();
+    }
+    const off = await Promise.all([move(one, "readable"), move(two, "readable")]);
+    expect(off.map((v) => v.mode)).toEqual(["standard", "standard"]);
+    expect(await everything(one)).toEqual(before);
+    for (const t of [one, two]) {
+      expect(t.keys.vault).toBeNull();
+      const acct = t.data.ledger.accounts[0];
+      await t.data.commit(c.renameAccount(t.data.ledger, { id: acct.id, title: "Both" })).catch(() => t.data.commit(c.renameAccount(t.data.ledger, { id: acct.id, title: "Both" })));
+    }
+  }, 120_000);
+
+  test("a tab that turns encryption on stops when it is being turned off elsewhere", async () => {
+    const one = await openTab(api);
+    const before = await everything(one);
+    await seal(one, newVaultSecret(), newRecoveryKey());
+    await startOpening(api, await vaultLogin(), await api.vault.get());
+    const v = await one.migration.run("sealed");
+    expect(v?.mode).toBe("decrypting");
+    one.keys.approveDecrypt();
+    expect((await move(one, "readable")).mode).toBe("standard");
+    expect(await everything(one)).toEqual(before);
+  }, 60_000);
+
+  test("a change made while encryption is being turned on or off is kept", async () => {
+    let edit: (() => Promise<unknown>) | null = null;
+    const busy = withCookie(signedInAs, async (path, method) => {
+      const now = edit;
+      if (method !== "GET" || path !== "/api/docs" || !now) return;
+      edit = null;
+      await now();
+    });
+    const tab = await openTab(busy);
+    const acct = tab.data.ledger.accounts[0];
+    const rename = (title: string) => tab.data.commit(c.renameAccount(tab.data.ledger, { id: acct.id, title }));
+    const title = async () => (await openTab(api)).data.ledger.accountById.get(acct.id)!.body.title;
+    const page = busy.docs.page;
+    let next = "";
+    busy.docs.page = async (q) => {
+      if (q.kind === "account" && next) {
+        const title = next;
+        next = "";
+        edit = () => rename(title);
+      }
+      return page(q);
+    };
+    await seal(tab, newVaultSecret(), newRecoveryKey());
+    next = "While turning on";
+    expect((await move(tab, "sealed")).mode).toBe("encrypted");
+    expect(next).toBe("");
+    expect(await title()).toBe("While turning on");
+    tab.keys.observe((await startOpening(busy, await vaultLogin(), await api.vault.get())).mode);
+    tab.keys.approveDecrypt();
+    next = "While turning off";
+    expect((await move(tab, "readable")).mode).toBe("standard");
+    expect(next).toBe("");
+    expect(await title()).toBe("While turning off");
+  }, 60_000);
+
+  test("a recovery key works until a new one is confirmed", async () => {
+    const open = createApi({ base });
+    const first = await recoveryKeys(parseRecoveryKey(newRecoveryKey()));
+    const second = await recoveryKeys(parseRecoveryKey(newRecoveryKey()));
+    const secret = newVaultSecret();
+    const proof = (await vaultProof(secret)).proof;
+    const wrong = await deriveLogin(await deriveMaster("wrong password", fromB64u((await api.vault.get()).salt), KDF_DEFAULTS));
+    await expect(api.vault.check(wrong.authKey)).rejects.toThrow(Forbidden);
+    await expect(open.vault.check(wrong.authKey)).rejects.toThrow(Unauthorized);
+    const login0 = await deriveLogin(await deriveMaster(password, fromB64u((await api.vault.get()).salt), KDF_DEFAULTS));
+    expect(await api.vault.check(login0.authKey)).toEqual({ ok: true });
+    await api.vault.encrypt({
+      authKey: login0.authKey,
+      wrappedPassword: await wrapSecret(secret, login0.passwordKek),
+      wrappedRecovery: await wrapSecret(secret, first.recoveryKek),
+      recoveryProofHash: await proofHash(first.recoveryProof),
+      vaultProofHash: (await vaultProof(secret)).hash,
+    });
+
+    const recover = async (key: typeof first, next: string) => {
+      const salt = randomSalt();
+      const fresh = await deriveLogin(await deriveMaster(next, salt, KDF_DEFAULTS));
+      await open.vault.recover({
+        email, recoveryProof: key.recoveryProof, newAuthKey: fresh.authKey, salt: b64u(salt), kdf: KDF_DEFAULTS,
+        wrappedPassword: await wrapSecret(secret, fresh.passwordKek), vaultProof: proof,
+      });
+      return fresh.authKey;
+    };
+    const opens = async (key: typeof first) => unwrapSecret((await open.vault.recovery(email)).wrappedRecovery, key.recoveryKek).then(() => true, () => false);
+
+    await recover(first, "second password");
+    expect(await opens(first)).toBe(true);
+    const authKey = await recover(first, "third password");
+    const mine = withCookie(await login("third password"));
+    expect((await mine.vault.get()).hasRecovery).toBe(true);
+
+    await mine.vault.recoveryKey({
+      authKey, vaultProof: proof,
+      wrappedRecovery: await wrapSecret(secret, second.recoveryKek),
+      recoveryProofHash: await proofHash(second.recoveryProof),
+    });
+    expect(await opens(first)).toBe(false);
+    expect(await opens(second)).toBe(true);
+    await expect(recover(first, "fourth password")).rejects.toThrow(Forbidden);
+    await login("third password");
+  }, 60_000);
 });

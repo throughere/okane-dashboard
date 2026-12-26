@@ -8,7 +8,7 @@ import { TOO_MANY, limiter } from "#lib/server/limiter.ts";
 import { findUser, validEmail } from "#lib/server/vault.ts";
 import type { Actions } from "./$types";
 
-const WRONG = "Invalid email or password.";
+const WRONG = "Wrong email or password";
 const AUTH_KEY = /^[A-Za-z0-9_-]{43}$/;
 
 export const actions: Actions = {
@@ -16,7 +16,7 @@ export const actions: Actions = {
     const form = await event.request.formData();
     const typed = String(form.get("email") ?? "");
     const email = validEmail(typed);
-    if (!email) return fail(400, { email: typed.trim().slice(0, 320), error: "Enter a valid email." });
+    if (!email) return fail(400, { email: typed.trim().slice(0, 320), error: "Enter a valid email" });
     const authKey = String(form.get("authKey") ?? "");
     const lim = limiter("login", email, event.getClientAddress());
 
@@ -24,7 +24,7 @@ export const actions: Actions = {
     if (!AUTH_KEY.test(authKey))
       return fail(400, {
         email,
-        error: "Sign-in needs JavaScript. Reload and try again.",
+        error: "Something went wrong. Reload the page.",
       });
 
     const u = await findUser(db, email);
@@ -47,7 +47,7 @@ export const actions: Actions = {
       const status = error.statusCode ?? 401;
       return fail(status, {
         email,
-        error: status === 401 ? WRONG : (error.body?.message ?? WRONG),
+        error: status < 500 ? WRONG : "Something went wrong. Try again.",
       });
     }
 

@@ -26,17 +26,17 @@ export const actions: Actions = {
     const form = await event.request.formData();
     const typed = String(form.get("email") ?? "");
     const email = validEmail(typed);
-    if (!email) return fail(400, { email: typed.trim().slice(0, 320), error: "Enter a valid email." });
+    if (!email) return fail(400, { email: typed.trim().slice(0, 320), error: "Enter a valid email" });
     const lim = signupLimiter(email, event.getClientAddress());
     if (lim.blocked()) return fail(429, { email, error: TOO_MANY_SIGNUPS });
     lim.attempt();
-    if (!form.get("authKey")) return fail(400, { email, error: "Sign-up needs JavaScript. Reload and try again." });
+    if (!form.get("authKey")) return fail(400, { email, error: "Something went wrong. Reload the page." });
 
     let input: NewAccount;
     try {
       input = parse(form, email);
     } catch (e) {
-      if (e instanceof ApiError) return fail(400, { email, error: e.message });
+      if (e instanceof ApiError) return fail(400, { email, error: /^Enter/.test(e.message) ? e.message : "Something went wrong. Try again." });
       throw e;
     }
 
@@ -52,7 +52,7 @@ export const actions: Actions = {
       return { userId: r.user.id };
     } catch (error) {
       if (!(error instanceof APIError)) throw error;
-      return fail(error.statusCode ?? 500, { email, error: "Your account was created. Sign in to continue." });
+      return fail(error.statusCode ?? 500, { email, error: "Your account is ready. Sign in." });
     }
   },
 };

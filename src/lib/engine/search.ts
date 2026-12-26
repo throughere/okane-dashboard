@@ -1,16 +1,19 @@
-import { rangeKey } from "#lib/catalog.ts";
-import { currencyAlpha, currencyExponent, fromMinor, toMinor } from "#lib/currency.ts";
-import { formatDate } from "#lib/dates.ts";
+import { RANGE_PRESETS, rangeKey } from "#lib/catalog.ts";
+import { currencyAlpha, currencyExponent, formatMoney, fromMinor, isDisplayCurrency, toMinor } from "#lib/currency.ts";
+import { formatDate, formatRange } from "#lib/dates.ts";
+import { parseDrill, splitDrill } from "#lib/drill.ts";
+import { fold } from "#lib/fold.ts";
 import { localTime } from "#lib/time.ts";
 import { isDay } from "./clock.ts";
+import { converter } from "./fx.ts";
 import { valueIn, type Ledger } from "./ledger.ts";
 import type { listTransactions } from "./transactions.ts";
-import { parseRange, resolveRange, staticRange, type Window } from "./widgets.ts";
+import { parseRange, resolveRange, type Window } from "./widgets.ts";
 
 export const MARKS = [
   { value: "note", label: "With a note" },
-  { value: "edited", label: "Edited by hand" },
-  { value: "excluded", label: "Left out of totals" },
+  { value: "edited", label: "Edited" },
+  { value: "excluded", label: "Left out" },
   { value: "pending", label: "Pending" },
   { value: "information", label: "Info only" },
 ] as const;
@@ -45,16 +48,35 @@ const number = (v: string | null) => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-function periodOf(l: Ledger, q: Search): TxFilter["period"] {
-  const from = q.get("from"), to = q.get("to"), month = q.get("month");
-  const fixed = staticRange(from, to);
-  if (!fixed && (isDay(from) || isDay(to))) {
-    const day = (isDay(from) ? from : to)!;
-    return { key: "custom", from: isDay(from) ? from : null, to: isDay(to) ? to : null, label: `${isDay(from) ? "From" : "Until"} ${formatDate(day, l.dateFormat)}` };
+const PRESETS = RANGE_PRESETS.filter((p) => p.value !== "all");
+
+function named(l: Ledger, from: string | null, to: string | null): TxFilter["period"] {
+  const month = `m:${from?.slice(0, 7)}`;
+  for (const key of [month, ...PRESETS.map((p) => p.value)]) {
+    const w = resolveRange(parseRange(key), undefined, l.today, l.dateFormat);
+    if (from && w.from === from && w.to === to) return { key, ...w };
   }
-  const range = fixed ?? parseRange(month ? `m:${month}` : q.get("p") || "all");
-  const window = { key: rangeKey(range), ...resolveRange(range, undefined, l.today, l.dateFormat) };
-  return from && from === to ? { ...window, label: formatDate(from, l.dateFormat) } : window;
+  return between(l, from, to);
+}
+
+function between(l: Ledger, from: string | null, to: string | null): TxFilter["period"] {
+  const say = (day: string) => formatDate(day, l.dateFormat);
+  if (from && to) return { key: "custom", from, to, label: formatRange(from, to, l.dateFormat) };
+  if (from || to) return { key: "custom", from, to, label: from ? `From ${say(from)}` : `Until ${say(to!)}` };
+  return { key: "all", from, to, label: "All time" };
+}
+
+function periodOf(l: Ledger, q: Search): TxFilter["period"] {
+  const from = q.get("from"), to = q.get("to"), month = q.get("month"), preset = q.get("p");
+  if (isDay(from) && isDay(to)) return from <= to ? between(l, from, to) : between(l, to, from);
+  if (isDay(from) || isDay(to)) return between(l, isDay(from) ? from : null, isDay(to) ? to : null);
+  const drill = month || preset ? null : parseDrill(q.get("d"));
+  if (drill) {
+    const { from, to } = splitDrill(drill);
+    return named(l, from, to);
+  }
+  const range = parseRange(month ? `m:${month}` : preset || "all");
+  return { key: rangeKey(range), ...resolveRange(range, undefined, l.today, l.dateFormat) };
 }
 
 export function readFilter(l: Ledger, q: Search): TxFilter {
@@ -76,39 +98,44 @@ export function readFilter(l: Ledger, q: Search): TxFilter {
     max: number(q.get("max")),
     marks: MARKS.map((m) => m.value).filter((m) => q.getAll("only").includes(m)),
     sort: sortBy ? { by: sortBy, dir: way === "asc" ? "asc" : "desc" } : { by: "date", dir: "desc" },
-    currency: currency || null,
+    currency: isDisplayCurrency(currency) ? currency : null,
   };
 }
-
-const flat = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const TEXT: Record<Exclude<Column, "amount">, (r: TxRow, l: Ledger) => string> = {
-  date: (r, l) => `${formatDate(r.day, l.dateFormat)} ${localTime(r.date)} ${r.day} ${MONTHS[Number(r.day.slice(5, 7)) - 1]}`,
+  date: (r, l) => `${formatDate(r.day, l.dateFormat)} ${localTime(r.date)} ${r.day} ${formatDate(r.day, "DD.MM.YYYY")} ${MONTHS[Number(r.day.slice(5, 7)) - 1]}`,
   description: (r) => `${r.description ?? ""} ${r.importedDescription ?? ""} ${r.note ?? ""}`,
   category: (r) => r.category ?? "Uncategorised",
   account: (r) => `${r.account} ${r.connection}`,
 };
 
+const symbol = (code: number) => formatMoney(0, code).replace(/[\d.,\s]/g, "");
+
 function amountTest(text: string): (r: TxRow) => boolean {
-  const code = text.toUpperCase();
-  if (/^[A-Z]+$/.test(code)) return (r) => currencyAlpha(r.currency).startsWith(code);
-  const sign = /^[-−]/.test(text) ? -1 : text.startsWith("+") ? 1 : 0;
-  const figure = text.replace(/[^\d.,]/g, "");
-  const starts = [figure.replace(/,/g, ""), figure.replace(/,(\d{0,2})$/, ".$1").replace(/,/g, "")];
+  const figure = /\d[\d\s.,'’]*/.exec(text)?.[0] ?? "";
+  const rest = fold(text.replace(figure, "")).replace(/\s/g, "");
+  const sign = /^[-−]/.test(rest) ? -1 : rest.startsWith("+") ? 1 : 0;
+  const money = rest.replace(/^[-−+]/, "");
+  const inCurrency = new Map<number, boolean>();
+  const digits = figure.replace(/[\s'’]/g, "");
+  const starts = [digits.replace(/,/g, ""), digits.replace(/,(\d{0,2})$/, ".$1").replace(/,/g, ""), digits.replace(/\.(?=.*,)/g, "").replace(",", ".")];
   return (r) => {
+    if (sign && Math.sign(r.amount) !== sign) return false;
+    if (!inCurrency.has(r.currency)) inCurrency.set(r.currency, [currencyAlpha(r.currency), symbol(r.currency)].some((c) => fold(c).startsWith(money)));
+    if (!inCurrency.get(r.currency)) return false;
     const own = Math.abs(fromMinor(r.amount, r.currency)).toFixed(currencyExponent(r.currency));
-    return (!sign || Math.sign(r.amount) === sign) && starts.some((s) => own.startsWith(s));
+    return starts.some((s) => own.startsWith(s));
   };
 }
 
 function findTest(l: Ledger, find: TxFilter["find"]): (r: TxRow) => boolean {
   const tests = SORTS.filter((c) => find[c]).map((c) => {
     if (c === "amount") return amountTest(find[c]);
-    const words = flat(find[c]).split(" ").filter(Boolean);
+    const words = fold(find[c]).split(" ").filter(Boolean);
     return (r: TxRow) => {
-      const text = flat(TEXT[c](r, l));
+      const text = fold(TEXT[c](r, l));
       return words.every((w) => text.includes(w));
     };
   });
@@ -134,7 +161,7 @@ export function findTransactions(
   l: Ledger,
   rows: TxRow[],
   f: TxFilter,
-  scope: { fallback: number; currency?: number | null; only?: ReadonlySet<string> | null; keepExcluded?: boolean },
+  scope: { fallback: number; currency?: number | null; only?: ReadonlySet<string> | null; balance?: boolean },
 ) {
   const { from, to } = f.period;
   const accounts = new Set(f.accounts), categories = new Set(f.categories), matches = findTest(l, f.find);
@@ -154,16 +181,19 @@ export function findTransactions(
     if (!misses.length) used.add(row.currency);
   }
 
-  const show = f.currency ?? scope.currency ?? (used.size === 1 ? [...used][0] : scope.fallback);
+  const show = f.currency ?? scope.currency ?? (used.size === 1 && f.min == null && f.max == null ? [...used][0] : scope.fallback);
+  const convert = converter(l.fx), lastDay = to && to < l.today ? to : l.today;
+  const atEnd = (amount: number, currency: number) => convert(amount, currency, show, lastDay);
   const edge = (v: number | null) => (v == null ? null : Number(toMinor(v.toFixed(currencyExponent(show)), show)));
-  const min = edge(f.min), max = edge(f.max);
+  const [low, high] = f.min != null && f.max != null && f.min > f.max ? [f.max, f.min] : [f.min, f.max];
+  const min = edge(low), max = edge(high);
 
   const found: FoundRow[] = [];
   const counts = { accounts: new Map<string, number>(), categories: new Map<string, number>(), marks: new Map<Mark, number>() };
   const count = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
   const totals = { transactions: 0, skipped: 0, missing: 0, income: 0, expense: 0, own: new Map<number, Sum>() };
   for (const { row, miss } of near) {
-    const value = valueIn(l, l.txById.get(row.id)!, show);
+    const value = scope.balance ? atEnd(row.amount, row.currency) : valueIn(l, l.txById.get(row.id)!, show);
     const size = Math.abs(value ?? row.amount);
     if ((min != null && size < min) || (max != null && size > max)) continue;
     if (!miss || miss === "account") count(counts.accounts, row.accountId);
@@ -173,7 +203,7 @@ export function findTransactions(
 
     found.push({ ...row, value });
     totals.transactions++;
-    if (!row.moved || (row.excluded && !scope.keepExcluded)) {
+    if (!row.moved || (row.excluded && !scope.balance)) {
       totals.skipped++;
       continue;
     }
@@ -185,6 +215,14 @@ export function findTransactions(
       continue;
     }
     add(totals, value);
+  }
+  if (scope.balance) {
+    totals.income = totals.expense = 0;
+    for (const [currency, own] of totals.own) {
+      const income = atEnd(own.income, currency) ?? 0;
+      totals.income += income;
+      totals.expense += (atEnd(own.income + own.expense, currency) ?? 0) - income;
+    }
   }
 
   const key = (r: FoundRow): string | number =>

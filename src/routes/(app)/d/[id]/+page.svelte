@@ -1,39 +1,48 @@
 <script lang="ts">
+  import { count } from "#lib/count.ts";
   import { FILTER_FIELDS, orGroups, type FilterCond } from "#lib/filters.ts";
   import { drillHref, drillSpec } from "#lib/drill.ts";
+  import AddWidget from "./add-widget.svelte";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
-  import WidgetCard, { type CardAction } from "#lib/components/app/widget-card.svelte";
+  import WidgetCard from "#lib/components/app/widget-card.svelte";
+  import type { WidgetAction } from "#lib/components/app/widget-menu.svelte";
   import PeriodPicker, { type Pick } from "#lib/components/app/period-picker.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
-  import LibraryIcon from "@lucide/svelte/icons/library-big";
-  import { chartIcon } from "#lib/components/app/chart-icons.ts";
   import EmptyState from "#lib/components/app/empty-state.svelte";
   import GettingStarted from "#lib/components/app/getting-started.svelte";
+  import NoRates from "#lib/components/app/no-rates.svelte";
+  import Panel from "#lib/components/app/panel.svelte";
+  import Popup from "#lib/components/app/popup.svelte";
+  import Confirm from "#lib/components/app/confirm.svelte";
+  import Field from "#lib/components/app/field.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import MoreIcon from "@lucide/svelte/icons/ellipsis";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
   import LayoutIcon from "@lucide/svelte/icons/layout-dashboard";
-  import CalendarIcon from "@lucide/svelte/icons/calendar";
   import CoinsIcon from "@lucide/svelte/icons/coins";
   import { currencyAlpha, currencyOptions } from "#lib/currency.ts";
-  import { chartLabel, rangeKey } from "#lib/catalog.ts";
+  import { rangeKey } from "#lib/catalog.ts";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { hash, hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { tick } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { gotoHash, hash, hashHref } from "#lib/client/hash-params.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { Action } from "#lib/client/action.svelte.ts";
   import {
-    addExisting as addExistingCmd, copyTo, deleteDashboard, duplicateOnBoard, movePlacement, removePlacement, renameDashboard,
+    deleteDashboard, duplicateOnBoard, movePlacement, placeWidget, removePlacement, renameDashboard,
     reorderPlacements, setDashboardCurrency, setDashboardRange, setPlacementWidth,
   } from "#lib/client/commands/index.ts";
-  import { pages } from "#lib/engine/index.ts";
+  import { pages, prettyKey } from "#lib/engine/index.ts";
 
   type View = ReturnType<typeof pages.dashboard>;
+
+  const phone = new IsMobile(640);
 
   let shown: View | undefined;
   const loaded = $derived.by(() => {
@@ -45,53 +54,105 @@
     }
   });
   const view = $derived((loaded instanceof pages.Redirect ? shown : loaded)!);
-  let leaving = $state(false);
   $effect(() => {
-    if (loaded instanceof pages.Redirect && !leaving) goto(loaded.location, { replace: true });
+    if (!(loaded instanceof pages.Redirect)) return;
+    renaming = deleting = false;
+    goto(loaded.location, { replace: true });
   });
 
-  const act = new Action();
-  const arrange = new Action();
-  const error = $derived(act.error ?? arrange.error);
+  let act = new Action(true);
+  const run: Action["run"] = (fn, said) => (act.pending ? (act = new Action(true)) : act).run(fn, said);
+  const arrange = new Action(true);
+  const naming = new Action();
 
-  let renaming = $state(false);
-
-  function addExisting(id: string) {
-    act.run((l) => addExistingCmd(l, { widgetId: id, dashboardId: view.board.id }));
+  let marked = $state<string | null>(null);
+  let unmark: ReturnType<typeof setTimeout> | undefined;
+  async function show(id: string) {
+    await tick();
+    const card = document.querySelector<HTMLElement>(`[data-widget="${id}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: card.offsetHeight > innerHeight - 120 ? "start" : "center", behavior: prefersReducedMotion.current ? "auto" : "smooth" });
+    marked = id;
+    clearTimeout(unmark);
+    unmark = setTimeout(() => (marked = null), 2000);
   }
-
-  function cardAction(w: (typeof view.widgets)[number], a: CardAction, f: { w?: number; dashboardId?: string } = {}) {
-    const width = f.w ?? w.w;
-    act.run((l) => {
-      switch (a) {
-        case "duplicate": return duplicateOnBoard(l, { widgetId: w.widgetId, dashboardId: view.board.id, id: w.id, w: width });
-        case "setWidth": return setPlacementWidth(l, { id: w.id, w: width });
-        case "moveTo": return movePlacement(l, { id: w.id, dashboardId: f.dashboardId });
-        case "copyTo": return copyTo(l, { widgetId: w.widgetId, dashboardId: f.dashboardId, w: width });
-        case "remove": return removePlacement(l, { id: w.id });
-      }
-    });
-  }
-
-  let order = $state<string[]>([]);
   $effect(() => {
-    if (view) order = view.widgets.map((w) => w.id);
+    const widget = hash.get("w");
+    if (!widget) return;
+    const timer = setTimeout(async () => {
+      const rest = hash.copy();
+      rest.delete("w");
+      const placed = view.widgets.find((w) => w.widgetId === widget);
+      await gotoHash(rest, { replace: true, reset: false });
+      if (placed) show(placed.id);
+    }, 60);
+    return () => clearTimeout(timer);
+  });
+
+  async function add(widgetId: string) {
+    const dashboardId = view.board.id;
+    const ch = await run((l) => placeWidget(l, { widgetId, dashboardId }));
+    if (ch?.id) show(ch.id);
+  }
+
+  async function cardAction(w: (typeof view.widgets)[number], a: WidgetAction, f: { w?: number; dashboardId?: string } = {}) {
+    if (a === "earlier" || a === "later") return move(w.id, a === "earlier" ? -1 : 1);
+    const here = view.board.id;
+    const near = order[order.indexOf(w.id) + 1] ?? order[order.indexOf(w.id) - 1];
+    const there = view.boards.find((b) => b.id === f.dashboardId)?.name;
+    const done = await run((l) => {
+      switch (a) {
+        case "duplicate": return duplicateOnBoard(l, { widgetId: w.widgetId, dashboardId: here, id: w.id, w: w.w });
+        case "width": return setPlacementWidth(l, { id: w.id, w: f.w });
+        case "move": return movePlacement(l, { id: w.id, dashboardId: f.dashboardId });
+        case "add": return placeWidget(l, { widgetId: w.widgetId, dashboardId: f.dashboardId, w: w.w });
+        default: return removePlacement(l, { id: w.id });
+      }
+    }, there && `${a === "move" ? "Moved" : "Added"} to ${there}`);
+    if (!done || (a !== "remove" && a !== "move")) return;
+    await tick();
+    if (document.activeElement !== document.body) return;
+    const button = document.querySelector<HTMLElement>(`[data-widget="${near}"] [aria-label^="Menu for"]`);
+    (button ?? document.getElementById("main"))?.focus();
+  }
+
+  type Order = { dashboardId: string; ids: string[] };
+  let wanted = $state.raw<Order | null>(null);
+  const order = $derived.by(() => {
+    const ids = view.widgets.map((w) => w.id);
+    if (wanted?.dashboardId !== view.board.id) return ids;
+    const moved = wanted.ids;
+    return [...moved, ...ids.filter((id) => !moved.includes(id))];
   });
   const byId = $derived(new Map(view.widgets.map((w) => [w.id, w])));
   const ordered = $derived(order.map((id) => byId.get(id)).filter((w) => !!w));
+  const rows = $derived.by(() => {
+    const numbers: boolean[] = [];
+    let left = 0;
+    for (const w of ordered) {
+      const number = w.config.chart === "stat";
+      if (w.w > left) {
+        numbers.push(number);
+        left = 12;
+      } else if (!number) numbers[numbers.length - 1] = false;
+      left -= w.w;
+    }
+    return numbers.map((n) => (n ? "max-content" : "auto")).join(" ");
+  });
+
+  let room = $state(0);
 
   let dragging = $state<string | null>(null);
   let dropAt = $state<{ id: string; after: boolean; wide: boolean } | null>(null);
-  let queued: string[] | null = null;
-  async function save(next: string[]) {
-    order = next;
-    queued = next;
+  async function save(ids: string[]) {
+    wanted = { dashboardId: view.board.id, ids };
     if (arrange.pending) return;
-    while (queued) {
-      const ids = queued;
-      queued = null;
-      await arrange.run((l) => reorderPlacements(l, { dashboardId: view.board.id, ids }));
+    let sent: Order | null = null;
+    while (wanted && wanted !== sent) {
+      const next = (sent = wanted);
+      await arrange.run((l) => reorderPlacements(l, next));
     }
+    wanted = null;
   }
   function startDrag(id: string, e: DragEvent) {
     dragging = id;
@@ -190,12 +251,13 @@
       next.splice(next.indexOf(at.id) + (at.after ? 1 : 0), 0, moving);
       save(next);
     }
-    const menu = (e: Event) => { if (timer || armed()) e.preventDefault(); };
+    const quiet = (e: Event) => { if (timer || armed()) e.preventDefault(); };
     grid.addEventListener("touchstart", start, { passive: true });
     grid.addEventListener("touchmove", move, { passive: false });
     grid.addEventListener("touchend", end);
     grid.addEventListener("touchcancel", end);
-    grid.addEventListener("contextmenu", menu);
+    grid.addEventListener("contextmenu", quiet);
+    grid.addEventListener("dragstart", quiet);
     return {
       destroy() {
         cancel();
@@ -204,7 +266,8 @@
         grid.removeEventListener("touchmove", move);
         grid.removeEventListener("touchend", end);
         grid.removeEventListener("touchcancel", end);
-        grid.removeEventListener("contextmenu", menu);
+        grid.removeEventListener("contextmenu", quiet);
+        grid.removeEventListener("dragstart", quiet);
       },
     };
   }
@@ -215,41 +278,45 @@
     [next[i], next[j]] = [next[j], next[i]];
     save(next);
   }
-  let deleting = $state(false);
 
   const currentRange = $derived(rangeKey(view.inherited));
   const rangeFrom = $derived(view.inherited?.mode === "static" ? view.inherited.from : "");
   const rangeTo = $derived(view.inherited?.mode === "static" ? view.inherited.to : "");
 
-  let periodOpen = $state(false);
-
+  let adding = $state(false);
+  let renaming = $state(false);
+  let deleting = $state(false);
   let menuOpen = $state(false);
+  let asked = $state.raw({ id: "", name: "", filled: false });
+  const ask = () => (asked = { id: view.board.id, name: view.board.name, filled: view.widgets.length > 0 });
+  function addFromMenu() {
+    if (view.library.length) setTimeout(() => (adding = true), 0);
+    else goto(hashHref("/r/new", { on: view.board.id }));
+  }
   const currencyMenu = $derived(currencyOptions(view.currencies));
   function setCurrency(v: number) {
     menuOpen = false;
-    if (v === view.board.currency) return;
-    act.run((l) => setDashboardCurrency(l, { id: view.board.id, currency: String(v) }));
+    const { id, currency } = view.board;
+    if (v !== currency) run((l) => setDashboardCurrency(l, { id, currency: String(v) }));
   }
   async function setPeriod(p: Pick) {
-    const ch = await act.run((l) => setDashboardRange(l, { id: view.board.id, ...p }));
-    if (ch && (page.url.hash || page.url.search)) await goto(page.url.pathname, { replace: true });
+    const { id } = view.board;
+    const ch = await run((l) => setDashboardRange(l, { id, ...p }));
+    if (ch && page.params.id === id && (page.url.hash || page.url.search)) await goto(page.url.pathname, { replace: true });
   }
 
-  async function rename(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
+  async function rename(e: SubmitEvent) {
     e.preventDefault();
-    const name = new FormData(e.currentTarget).get("name");
-    await act.run((l) => renameDashboard(l, { id: view.board.id, name }));
-    renaming = false;
+    const name = new FormData(e.currentTarget as HTMLFormElement).get("name");
+    if (await naming.run((l) => renameDashboard(l, { id: asked.id, name }))) renaming = false;
+    forget();
   }
 
-  async function removeBoard(e: SubmitEvent) {
-    e.preventDefault();
-    leaving = true;
-    const ch = await act.run((l) => deleteDashboard(l, { id: view.board.id }));
-    if (ch?.id) await goto(`/d/${ch.id}`);
-    deleting = false;
-    leaving = false;
+  async function removeBoard() {
+    await naming.run((l) => deleteDashboard(l, { id: asked.id }));
+    forget();
   }
+  const forget = () => db.ledger.dashboards.some((d) => d.id === asked.id) || naming.reset();
 
   const drill = (w: (typeof view.widgets)[number], key: string | null) => {
     if (key === "__other") return undefined;
@@ -261,8 +328,8 @@
     const f = w.config.filters ?? {};
     const say = (c: FilterCond) =>
       c.field === "account"
-        ? `${c.values.length} account${c.values.length > 1 ? "s" : ""}`
-        : `${FILTER_FIELDS.find((x) => x.id === c.field)?.label.toLowerCase()}: ${c.values.map((v) => v || "none").join(", ")}`;
+        ? count(c.values.length, "account")
+        : `${FILTER_FIELDS.find((x) => x.id === c.field)?.label.toLowerCase()}: ${c.values.map((v) => prettyKey(c.field, v, db.ledger.dateFormat)).join(", ")}`;
     const expr = (conds?: FilterCond[]) => {
       const groups = orGroups(conds);
       return groups.map((g) => (groups.length > 1 && g.length > 1 ? `(${g.map(say).join(" and ")})` : g.map(say).join(" and "))).join(" or ");
@@ -281,77 +348,28 @@
 
 {#if view}
 
+{#snippet controls()}
+  <PeriodPicker value={currentRange} from={rangeFrom} to={rangeTo} label={view.rangeLabel} onpick={setPeriod} phoneButton />
+  {#if !phone.current}<CurrencyPicker value={String(view.board.currency)} pinned={view.currencies} class="w-20 shrink-0" onchange={(v) => setCurrency(Number(v))} />{/if}
+{/snippet}
+
 <PageChrome
   title={view.board.name}
-  inlineControls
-  help={{
-    title: "Dashboards",
-    body: [
-      "A page of widgets. The period and currency at the top apply to all of them, unless a widget has its own period.",
-      "Press a number, bar or slice to see its transactions. Drag widgets to move them.",
-    ],
-  }}
+  {controls}
+  help={{ title: "Dashboards", body: ["Press a number or bar to see its transactions. Drag widgets to move them."] }}
 >
-  {#snippet controls()}
-    <PeriodPicker value={currentRange} from={rangeFrom} to={rangeTo} label={view.rangeLabel} onpick={setPeriod} bind:open={periodOpen} />
-    <CurrencyPicker
-      value={String(view.board.currency)}
-      pinned={view.currencies}
-      class="w-28 gap-2 max-sm:hidden"
-      onchange={(v) => setCurrency(Number(v))}
-    >
-      {#snippet lead()}<CoinsIcon class="text-muted-foreground size-4 shrink-0" />{/snippet}
-    </CurrencyPicker>
-  {/snippet}
   {#snippet actions()}
-    {#if view.library.length}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <Button {...props} size="sm" class="h-8 gap-1.5 max-sm:hidden"><PlusIcon class="size-4" /> Widget</Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="w-64">
-          <DropdownMenu.Item>
-            {#snippet child({ props })}
-              <a href={hashHref("/r/new", { on: view.board.id })} {...props}><PlusIcon />New widget</a>
-            {/snippet}
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Label class="text-muted-foreground text-xs font-normal">From your library</DropdownMenu.Label>
-          <div class="max-h-72 overflow-y-auto">
-            {#each view.library as w (w.id)}
-              {@const Icon = chartIcon(w.chart)}
-              <DropdownMenu.Item onSelect={() => addExisting(w.id)}>
-                <Icon class="text-muted-foreground" />
-                <span class="flex-1 truncate">{w.name}</span>
-                <span class="text-muted-foreground text-xs">{chartLabel(w.chart)}</span>
-              </DropdownMenu.Item>
-            {/each}
-          </div>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item>
-            {#snippet child({ props })}
-              <a href="/widgets" {...props}><LibraryIcon />Open the library</a>
-            {/snippet}
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    {:else}
-      <Button href={hashHref("/r/new", { on: view.board.id })} size="sm" class="h-8 gap-1.5 max-sm:hidden"><PlusIcon class="size-4" /> Widget</Button>
-    {/if}
+    <AddWidget board={view.board.id} widgets={view.library} onadd={add} bind:open={adding} class="max-sm:hidden" />
     <DropdownMenu.Root bind:open={menuOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
-          <Button {...props} variant="ghost" size="icon" class="text-muted-foreground size-8" aria-label="Dashboard menu">
+          <Button {...props} variant="ghost" size="icon" class="text-muted-foreground size-8 max-sm:size-9" aria-label="Dashboard menu">
             <MoreIcon class="size-4" />
           </Button>
         {/snippet}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-52">
-        <DropdownMenu.Item class="sm:hidden" onSelect={() => setTimeout(() => (periodOpen = true), 0)}>
-          <CalendarIcon /><span class="flex-1">Period</span><span class="text-muted-foreground truncate text-xs">{view.rangeLabel}</span>
-        </DropdownMenu.Item>
+      <DropdownMenu.Content align="end" class="w-48">
+        <DropdownMenu.Item class="sm:hidden" onSelect={addFromMenu}><PlusIcon />Widget</DropdownMenu.Item>
         <DropdownMenu.Sub>
           <DropdownMenu.SubTrigger class="sm:hidden">
             <CoinsIcon /><span class="flex-1">Currency</span><span class="text-muted-foreground text-xs">{currencyAlpha(view.board.currency)}</span>
@@ -365,58 +383,39 @@
             </DropdownMenu.RadioGroup>
           </DropdownMenu.SubContent>
         </DropdownMenu.Sub>
-        <DropdownMenu.Item class="sm:hidden">
-          {#snippet child({ props })}
-            <a href={hashHref("/r/new", { on: view.board.id })} {...props}><PlusIcon />New widget</a>
-          {/snippet}
-        </DropdownMenu.Item>
-        {#if view.library.length}
-          <DropdownMenu.Item class="sm:hidden">
-            {#snippet child({ props })}
-              <a href="/widgets" {...props}><LibraryIcon />Add from library</a>
-            {/snippet}
-          </DropdownMenu.Item>
-        {/if}
         <DropdownMenu.Separator class="sm:hidden" />
-        <DropdownMenu.Item onSelect={() => (renaming = true)}><PencilIcon />Rename</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => { ask(); renaming = true; }}><PencilIcon />Rename</DropdownMenu.Item>
         <DropdownMenu.Separator />
-        <DropdownMenu.Item variant="destructive" disabled={view.boards.length <= 1} onSelect={() => (deleting = true)}>
-          <TrashIcon />Delete dashboard
+        <DropdownMenu.Item variant="destructive" disabled={view.boards.length <= 1} onSelect={() => { ask(); deleting = true; }}>
+          <TrashIcon />Delete
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   {/snippet}
 </PageChrome>
 
-<GettingStarted board={view.board.id} />
+{#if view.board.id === view.boards[0].id}<GettingStarted board={view.board.id} />{/if}
 
-{#if error}
-  <p class="text-destructive mb-4 text-sm" role="alert">{error}</p>
-{/if}
+{#if view.widgets.some((w) => w.data.missingRates)}<NoRates class="mb-4 max-sm:text-xs" />{/if}
 
 {#if !view.widgets.length}
-  <div class="bg-card grid flex-1 place-items-center rounded-xs border border-dashed">
-    <EmptyState icon={LayoutIcon} title="This dashboard is empty" body="Widgets are saved reports. Add one to start.">
-      {#snippet action()}
-        <div class="flex flex-wrap justify-center gap-2">
-          <Button href={hashHref("/r/new", { on: view.board.id })} class="gap-1.5"><PlusIcon class="size-4" />New widget</Button>
-          {#if view.library.length}
-            <Button href="/widgets" variant="outline" class="gap-1.5"><LibraryIcon class="size-4" />Browse library</Button>
-          {/if}
-        </div>
-      {/snippet}
+  <Panel class="flex-1" bodyClass="flex">
+    <EmptyState icon={LayoutIcon} title="No widgets yet">
+      {#snippet action()}<AddWidget board={view.board.id} widgets={view.library} onadd={add} />{/snippet}
     </EmptyState>
-  </div>
+  </Panel>
 {:else}
+  <div class="@container flex flex-1 flex-col" bind:clientWidth={room}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="grid grid-cols-2 gap-3 max-sm:[zoom:0.85] lg:grid-cols-12 lg:gap-4" ondragover={over} ondrop={drop} use:touchArrange>
-    {#each ordered as w (w.id)}
+  <div class="board grid flex-1 grid-cols-2 gap-3 max-sm:flex-none max-sm:[zoom:0.85] @4xl:grid-cols-12 @4xl:gap-4" style="--rows: {rows}" ondragover={over} ondrop={drop} use:touchArrange>
+    {#each ordered as w, i (w.id)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="widget relative min-w-0 transition-[opacity,scale,box-shadow] duration-150 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]
           {w.w <= 3 ? 'col-span-1' : 'col-span-2'}
           {dragging === w.id && !lift ? 'opacity-40' : ''}
-          {lift?.id === w.id ? 'pointer-events-none z-40 rounded-xs shadow-2xl' : ''}"
+          {lift?.id === w.id ? 'pointer-events-none z-40 rounded-xs shadow-2xl' : ''}
+          {marked === w.id ? 'marked' : ''}"
         style="--span: {w.w}{lift?.id === w.id ? `; translate: ${lift.dx}px ${lift.dy}px; scale: 1.03` : ''}"
         data-widget={w.id}
         data-span={w.w}
@@ -440,54 +439,72 @@
           cumulative={!!w.config.cumulative}
           groupLabel={view.groupLabels[w.config.group]}
           valueLabel={view.metricLabels[w.config.metric]}
+          compare={w.config.compare}
+          until={w.window.to}
           pinned={w.pinned && w.data.rangeLabel !== view.rangeLabel}
           width={w.w}
-          shared={w.shared}
+          columns={room >= 896}
           boards={view.boards.filter((b) => b.id !== view.board.id)}
+          on={w.on.map((b) => b.id)}
+          first={i === 0}
+          last={i === ordered.length - 1}
           filterNote={filterNote(w)}
           editHref={hashHref(`/r/${w.widgetId}`, { on: view.board.id })}
           drillHref={(k) => drill(w, k)}
           ondragstart={(e) => startDrag(w.id, e)}
           ondragend={endDrag}
-          onmove={(d) => move(w.id, d)}
           onaction={(a, f) => cardAction(w, a, f)}
         />
       </div>
     {/each}
   </div>
+  </div>
 {/if}
 
-<Dialog.Root bind:open={renaming}>
-  <Dialog.Content class="sm:max-w-sm">
-    <Dialog.Header><Dialog.Title>Rename dashboard</Dialog.Title></Dialog.Header>
-    <form class="grid gap-4" onsubmit={rename}>
-      <Input name="name" value={view.board.name} required autofocus />
-      <Dialog.Footer>
-        <Button type="button" variant="ghost" onclick={() => (renaming = false)}>Cancel</Button>
-        <Button type="submit" disabled={act.pending}>Save</Button>
-      </Dialog.Footer>
-    </form>
-  </Dialog.Content>
-</Dialog.Root>
+<Popup bind:open={renaming} title={asked.name} error={naming.error} onsubmit={rename} onclosed={() => naming.reset()}>
+  <Field label="Name" for="board-name">
+    <Input id="board-name" name="name" value={asked.name} maxlength={80} autofocus oninput={() => naming.reset()} />
+  </Field>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={() => (renaming = false)}>Cancel</Button>
+    <Button type="submit" disabled={naming.pending}>Save</Button>
+  {/snippet}
+</Popup>
 
-<Dialog.Root bind:open={deleting}>
-  <Dialog.Content class="sm:max-w-sm">
-    <Dialog.Header>
-      <Dialog.Title>Delete “{view.board.name}”?</Dialog.Title>
-      <Dialog.Description>Its {view.widgets.length} widgets go with it. Transactions are not touched.</Dialog.Description>
-    </Dialog.Header>
-    <form onsubmit={removeBoard}>
-      <Dialog.Footer>
-        <Button type="button" variant="ghost" onclick={() => (deleting = false)}>Cancel</Button>
-        <Button type="submit" variant="destructive" disabled={act.pending}>Delete</Button>
-      </Dialog.Footer>
-    </form>
-  </Dialog.Content>
-</Dialog.Root>
+<Confirm
+  bind:open={deleting}
+  title="Delete “{asked.name}”?"
+  body={asked.filled ? "Its widgets stay in Widgets." : undefined}
+  busy={naming.pending}
+  error={naming.error}
+  onconfirm={removeBoard}
+  onclosed={() => naming.reset()}
+/>
 {/if}
 
 <style>
-  @media (min-width: 1024px) {
+  .widget {
+    scroll-margin: 5rem 0 1rem;
+  }
+  .widget::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: 20;
+    border: 2px solid var(--series-1);
+    border-radius: 0.125rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.6s;
+  }
+  .marked::after {
+    opacity: 1;
+    transition-duration: 0.15s;
+  }
+  @container (min-width: 56rem) {
+    .board {
+      grid-template-rows: var(--rows);
+    }
     .widget {
       grid-column: span var(--span) / span var(--span);
     }

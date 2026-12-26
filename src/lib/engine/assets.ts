@@ -31,14 +31,12 @@ export function listAssets(l: Ledger, show: number) {
     return v ?? 0;
   };
   const items = l.assets
-    .slice()
-    .sort((a, b) => b.body.price - a.body.price || collate(a.body.name, b.body.name))
     .map((doc) => {
       const a = doc.body;
       const price = a.price;
       const purchases = purchasesById(l, a.purchases ?? []).sort((x, y) => x.day.localeCompare(y.day));
       const paid = purchases.reduce((s, p) => s + inCurrency(p.amount, p.currency, a.currency, p.day), 0);
-      const left = purchases.length ? Math.max(0, price - paid) : 0;
+      const left = purchases.length && a.soldPrice == null ? Math.min(price, Math.max(0, price - paid)) : 0;
       return {
         id: doc.id,
         name: a.name,
@@ -53,16 +51,32 @@ export function listAssets(l: Ledger, show: number) {
         soldOn: a.soldOn ?? null,
         soldPrice: a.soldPrice ?? null,
         purchases,
-        paid: purchases.length ? paid : price,
         left,
         priceShown: inCurrency(price, a.currency, show, a.boughtOn),
         leftShown: inCurrency(left, a.currency, show, null),
-        currentShown: a.currentPrice == null ? null : inCurrency(a.currentPrice, a.currency, show, null),
-        usedShown: a.usedPrice == null ? null : inCurrency(a.usedPrice, a.currency, show, null),
+        currentShown: a.currentPrice == null || a.soldPrice != null ? null : inCurrency(a.currentPrice, a.currency, show, null),
+        usedShown: a.usedPrice == null || a.soldPrice != null ? null : inCurrency(a.usedPrice, a.currency, show, null),
         soldShown: a.soldPrice == null ? null : inCurrency(a.soldPrice, a.currency, show, a.soldOn),
       };
-    });
+    })
+    .sort((a, b) => Number(a.soldPrice != null) - Number(b.soldPrice != null) || b.priceShown - a.priceShown || collate(a.name, b.name));
   return { items, missingRates };
+}
+
+export type Thing = ReturnType<typeof listAssets>["items"][number];
+
+export function sumThings(items: Thing[]) {
+  const sum = (of: (i: Thing) => number | null) => {
+    const known = items.filter((i) => of(i) != null);
+    return { count: known.length, amount: known.reduce((n, i) => n + of(i)!, 0), price: known.reduce((n, i) => n + i.priceShown, 0) };
+  };
+  return {
+    price: sum((i) => i.priceShown),
+    current: sum((i) => i.currentShown),
+    used: sum((i) => i.usedShown),
+    left: sum((i) => i.leftShown || null),
+    sold: sum((i) => i.soldShown),
+  };
 }
 
 export function purchaseOptions(l: Ledger) {

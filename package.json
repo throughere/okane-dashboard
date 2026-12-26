@@ -50,6 +50,7 @@
 		"better-auth": "^1.7.29",
 		"devalue": "^6.0.4",
 		"drizzle-orm": "^1.0.0-rc.4",
+		"emojibase-data": "16.0.3",
 		"fflate": "^0.8.3",
 		"hash-wasm": "^4.13.0",
 		"minidenticons": "^4.2.1",

@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { buildLedger } from "#lib/engine/ledger.ts";
+import type { Docs } from "#lib/engine/model.ts";
+import type { Put } from "../codec.ts";
+import * as c from "./index.ts";
+
+const ledger = (...changes: c.Change[]) => {
+  const docs: Docs = {};
+  for (const p of changes.flatMap((ch) => ch.puts)) ((docs[p.kind] ??= []) as Put[]).push(p);
+  return buildLedger({ docs, rates: [] });
+};
+const message = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+
+const cash = c.ensureCashConnection(ledger());
+const wallet = cash.puts.find((p) => p.kind === "account")!.id;
+const entry = (amount: string, date = "2026-03-01T10:00") => c.createManualTransaction(ledger(cash), { accountId: wallet, date, amount });
+
+test("a cash entry needs an amount and a real time", () => {
+  expect(entry("-1,250").puts[0].body).toMatchObject({ amount: -125000 });
+  for (const v of ["", "0", "0.00"]) expect(message(() => entry(v))).toBe("Enter an amount");
+  expect(message(() => entry("5", "2026-03-01T25:99"))).toBe("Enter a time like 09:30");
+  expect(message(() => entry("5", ""))).toBe("Enter a date");
+});
+
+test("adding the same cash entry twice keeps one", () => {
+  const id = crypto.randomUUID();
+  const add = (l: ReturnType<typeof ledger>, amount: string) => c.createManualTransaction(l, { id, accountId: wallet, date: "2026-03-01T10:00", amount }).puts[0];
+  const first = add(ledger(cash), "-5"), second = add(ledger(cash, c.change([first])), "-7");
+  expect([second.id, second.ext]).toEqual([first.id, first.ext]);
+  expect(second.body).toMatchObject({ amount: -700 });
+});
+
+test("editing a cash entry", () => {
+  const typed = c.createManualTransaction(ledger(cash), { accountId: wallet, date: "2026-03-01T10:00", amount: "-5", description: "Market" });
+  const all = ledger(cash, typed);
+  const save = (amount: string, description = "Market") => c.saveOverride(all, { id: typed.id, date: "2026-03-01T10:00", amount, description, status: "booked" });
+  for (const v of ["", "0", "abc"]) expect(message(() => save(v))).toBe("Enter an amount");
+  expect(ledger(cash, save("-5", "")).txs[0].description).toBeNull();
+  expect(save("-5").puts).toEqual([]);
+});
+
+test("only cash entries can be deleted", () => {
+  const typed = entry("-5");
+  expect(c.deleteManualTransaction(ledger(cash, typed), { id: typed.id })).toMatchObject({ puts: [], deletes: [typed.id] });
+
+  const bank = c.createConnection(ledger(), { provider: "monobank" });
+  const card = c.put("account", { title: "Card", type: "CARD", currency: 980, externalId: "card" }, { parentId: bank.id! });
+  const paid = c.put("transaction", { ...(typed.puts[0] as Put<"transaction">).body, externalId: "1" }, { parentId: card.id });
+  const all = ledger(cash, bank, c.change([card, paid]));
+  expect(message(() => c.deleteManualTransaction(all, { id: paid.id }))).toBe("Only cash entries can be deleted");
+});
+
+test("a cash entry that is already gone counts as deleted", () => {
+  expect(c.deleteManualTransaction(ledger(cash), { id: entry("-5").id })).toEqual(c.none("Deleted"));
+});

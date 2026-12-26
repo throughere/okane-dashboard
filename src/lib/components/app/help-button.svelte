@@ -8,16 +8,15 @@
 
 <Popover.Root>
   <Popover.Trigger
-    class="text-muted-foreground hover:text-foreground hover:bg-muted grid size-7 shrink-0 place-items-center rounded-md transition-colors"
+    class="text-muted-foreground hover:text-foreground hover:bg-muted grid size-8 shrink-0 max-sm:size-9 max-[379px]:hidden place-items-center rounded-md transition-colors"
     aria-label="About {help.title}"
     data-help
   >
     <CircleHelpIcon class="size-4" />
   </Popover.Trigger>
-  <Popover.Content align="start" class="w-80 gap-2 p-3.5">
-    <p class="text-sm font-medium">{help.title}</p>
+  <Popover.Content aria-label="About {help.title}" align="start" collisionPadding={16} class="w-80 gap-2 p-3.5">
     {#each help.body as line, i (i)}
-      <p class="text-muted-foreground text-[0.9375rem] leading-relaxed">{line}</p>
+      <p class="text-[0.9375rem] leading-relaxed">{line}</p>
     {/each}
   </Popover.Content>
 </Popover.Root>

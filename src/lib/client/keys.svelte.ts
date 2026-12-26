@@ -13,6 +13,9 @@ import type { Ctx } from "./codec.ts";
 
 export class KeyError extends Error {}
 
+const WENT_WRONG = "Something went wrong. Try again.";
+const NOT_REMEMBERED = "Couldn’t remember this device";
+
 type Pin = { pinned: boolean; decrypting: boolean; full: boolean; ok: boolean };
 type Saved = { dataKey: CryptoKey; extKey: CryptoKey; epoch?: number };
 
@@ -209,28 +212,28 @@ export class Keys {
       const full = own.full || mode === "encrypted";
       if (!own.pinned || own.decrypting || own.ok || own.full !== full) this.#write({ pinned: true, decrypting: false, full, ok: false });
       else this.#read();
-    } else if (mode === "standard" && own.decrypting) {
-      this.#write({ pinned: false, decrypting: false, full: false, ok: true });
-      this.vault = null;
-      this.remembered = false;
-      const id = this.userId;
-      void idb("readwrite", (s) => s.delete(id)).catch(() => undefined);
-    } else this.#read();
+    } else if (mode === "standard" && (own.decrypting || (this.vault && own.ok && !own.pinned))) this.#off();
+    else this.#read();
+  }
+
+  #off() {
+    this.#write({ pinned: false, decrypting: false, full: false, ok: true });
+    void this.forget();
   }
 
   approveDecrypt() {
-    if (this.mode !== "decrypting") throw new KeyError("Encryption is not being turned off.");
+    if (this.mode !== "decrypting") throw new KeyError(WENT_WRONG);
     const own = this.#own();
     this.#write({ ...own, decrypting: true, ok: false });
   }
 
   acceptStandard() {
-    if (this.mode !== "standard") throw new KeyError("Encryption is still on.");
-    this.#write({ pinned: false, decrypting: false, full: false, ok: true });
+    if (this.mode !== "standard") throw new KeyError("Encryption is still on");
+    this.#off();
   }
 
   ctx(): Ctx {
-    if (!this.userId) throw new KeyError("Not signed in.");
+    if (!this.userId) throw new KeyError("Sign in again");
     return {
       userId: this.userId,
       mode: this.mode,
@@ -246,7 +249,7 @@ export class Keys {
     try {
       const v = opts.info ?? (await this.#api.vault.get());
       this.observe(v.mode);
-      if (!v.wrappedPassword) throw new KeyError("Encryption is off for this account.");
+      if (!v.wrappedPassword) throw new KeyError("Encryption is off. Reload the page.");
       assertKdfFloor(v.kdf);
       const master = await deriveMaster(password, fromB64u(v.salt), v.kdf);
       let login: Awaited<ReturnType<typeof deriveLogin>>;
@@ -259,7 +262,7 @@ export class Keys {
       try {
         secret = await unwrapSecret(v.wrappedPassword, login.passwordKek);
       } catch {
-        throw new KeyError("Password is incorrect.");
+        throw new KeyError("Wrong password");
       }
       try {
         await this.unlockWithKeys(await openVault(secret), { ...opts, epoch: v.epoch });
@@ -278,12 +281,12 @@ export class Keys {
   }
 
   async remember(epoch?: number) {
-    if (!this.userId || !this.vault) throw new KeyError("Unlock first.");
+    if (!this.userId || !this.vault) throw new KeyError(NOT_REMEMBERED);
     const { dataKey, extKey } = this.vault;
-    if (dataKey.extractable || extKey.extractable) throw new KeyError("Only non-extractable keys can be remembered.");
+    if (dataKey.extractable || extKey.extractable) throw new KeyError(NOT_REMEMBERED);
     const userId = this.userId;
     const at = typeof epoch === "number" ? epoch : (await this.#api.vault.get()).epoch;
-    if (typeof at !== "number") throw new KeyError("The server did not say which key version is current.");
+    if (typeof at !== "number") throw new KeyError(NOT_REMEMBERED);
     await idb("readwrite", (s) => s.put({ dataKey, extKey, epoch: at } satisfies Saved, userId));
     this.remembered = !!globalThis.indexedDB;
   }
@@ -291,8 +294,8 @@ export class Keys {
   async forget() {
     const userId = this.userId;
     this.lock();
-    if (userId) await idb("readwrite", (s) => s.delete(userId)).catch(() => undefined);
     this.remembered = false;
+    if (userId) await idb("readwrite", (s) => s.delete(userId)).catch(() => undefined);
   }
 
   lock() {

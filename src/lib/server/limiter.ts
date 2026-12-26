@@ -57,7 +57,7 @@ function bucket(key: string, max: number, span: number, now: number) {
   };
 }
 
-export const TOO_MANY = "Too many failed attempts. Try again in 15 minutes.";
+export const TOO_MANY = "Too many tries. Try again in 15 minutes.";
 
 export type Scope = "login" | "recover" | "reauth";
 
@@ -90,7 +90,7 @@ export function limiter(scope: Scope, email: string, client: string) {
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 export const SIGNUP = { tries: 3, accounts: 5, email: 5 };
-export const TOO_MANY_SIGNUPS = "Too many sign-up attempts. Try again later.";
+export const TOO_MANY_SIGNUPS = "Too many tries. Try again later.";
 
 export function signupLimiter(email: string, client: string) {
   const ip = network(client);

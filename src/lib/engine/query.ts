@@ -18,13 +18,15 @@ export type Filters = {
 
 type Key = (t: Tx) => string;
 
+export const UNCATEGORISED = "__none";
+
 export const GROUPS = {
   month: (t) => t.month,
   day: (t) => t.day,
   weekday: (t) => t.weekday,
   year: (t) => t.year,
   category: (t) => t.categoryKey,
-  categoryGroup: (t) => t.groupKey,
+  categoryGroup: (t) => (t.categoryKey ? t.groupKey : UNCATEGORISED),
   provider: (t) => t.provider,
   account: (t) => t.account.label,
   mcc: (t) => (t.doc.body.mcc == null ? "—" : String(t.doc.body.mcc)),
@@ -138,10 +140,10 @@ export function aggregate2(l: Ledger, group: GroupKey, split: GroupKey, filters:
   return sums(l, filters, { key: groupExpr(group, shift), sub: groupExpr(split, shift) }, both(shiftCut(group, shift), shiftCut(split, shift)));
 }
 
-export function totals(l: Ledger, filters: Filters = {}) {
+export function totals(l: Ledger, filters: Filters = {}, scope?: (t: Tx) => boolean) {
   const to = filters.convertTo;
   const key: Key = to ? () => String(Math.trunc(to)) : (t) => String(t.currency);
-  return sums(l, filters, { key }).map((r) => ({
+  return sums(l, filters, { key }, scope).map((r) => ({
     currency: Number(r.key),
     income: r.income,
     expense: r.expense,
@@ -196,6 +198,7 @@ export function accountTotals(l: Ledger) {
 }
 
 export function drillIds(l: Ledger, d: DrillSpec) {
+  if (d.rule) return { ids: l.txs.filter((t) => t.rule?.ruleId === d.rule).map((t) => t.id), currency: null };
   const group = isGroupKey(d.group) ? d.group : null;
   const shift = d.shift && Number.isFinite(d.shift.start) && Number.isFinite(d.shift.end) ? d.shift : undefined;
   const currency = isDisplayCurrency(Number(d.currency)) ? Number(d.currency) : UAH;
@@ -206,8 +209,6 @@ export function drillIds(l: Ledger, d: DrillSpec) {
     include: cleanConds(d.include),
     exclude: cleanConds(d.exclude),
     search: typeof d.search === "string" ? d.search : null,
-    convertTo: currency,
-    keepExcluded: d.counted === false,
   };
   let scope: ((t: Tx) => boolean) | undefined;
   if (group) {
@@ -216,8 +217,7 @@ export function drillIds(l: Ledger, d: DrillSpec) {
   }
   const ok = where(filters);
   const ids = l.txs
-    .filter((t) => ok(t) && (filters.keepExcluded ? t.moved : t.counts) && (!scope || scope(t)))
+    .filter((t) => ok(t) && (d.counted === false ? t.moved : t.counts) && (!scope || scope(t)))
     .map((t) => t.id);
-  const [sum] = sums(l, filters, {}, scope);
-  return { ids, currency, income: sum?.income ?? 0, expense: sum?.expense ?? 0 };
+  return { ids, currency };
 }

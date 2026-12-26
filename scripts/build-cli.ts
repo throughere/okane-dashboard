@@ -4,7 +4,7 @@ const out = await Bun.build({
   format: "esm",
   banner: "#!/usr/bin/env node",
   define: {
-    "process.env.OKANE_CLI_NAME": JSON.stringify("okane"),
+    "process.env.OKANE_CLI_NAME": JSON.stringify("node okane.mjs"),
     "process.env.OKANE_CLI_SITE": JSON.stringify("__OKANE_SITE__"),
   },
 });

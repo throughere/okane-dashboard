@@ -1,18 +1,18 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { currencyAlpha, currencyExponent } from "#lib/currency.ts";
+  import { currencyAlpha, currencyExponent, plainNumber } from "#lib/currency.ts";
 
   let { quote, rate, unit }: { quote: number; rate: number; unit: number } = $props();
 
   const UAH = 980;
   const parse = (s: string) => {
-    const n = Number(s.replace(/[\s\u00a0]/g, "").replace(",", "."));
+    const n = Number(plainNumber(s));
     return s.trim() && Number.isFinite(n) ? n : null;
   };
-  const show = (n: number | null, code: number) =>
-    n == null
-      ? ""
-      : n.toLocaleString("en-GB", { minimumFractionDigits: Math.max(2, currencyExponent(code)), maximumFractionDigits: Math.max(2, currencyExponent(code)), useGrouping: false });
+  const show = (n: number | null, code: number) => {
+    const digits = Math.max(2, currencyExponent(code));
+    return n == null ? "" : n.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  };
 
   let side = $state<"foreign" | "uah">("foreign");
   let text = $state(untrack(() => String(unit)));
@@ -23,7 +23,7 @@
 </script>
 
 {#snippet field(code: number, value: string, set: (v: string) => void)}
-  <label class="border-input focus-within:border-ring focus-within:ring-ring/50 dark:bg-input/30 flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border px-2.5 focus-within:ring-3">
+  <label class="border-input focus-within:border-ring focus-within:ring-ring dark:bg-input/30 flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border px-2.5 focus-within:ring-1">
     <input
       size="1"
       class="num w-full min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none"

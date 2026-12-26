@@ -56,8 +56,9 @@ describe("privatbank", () => {
 
   test("refuses other files and unreadable rows", async () => {
     const bad = PRIVAT_ROWS[0].with(0, "someday");
-    expect(readStatements("privatbank", csv("Date,Amount", "a,b"))).rejects.toThrow("isn't a PrivatBank statement");
-    expect(readStatements("privatbank", xlsx([["title"], PRIVAT_UK, PRIVAT_ROWS[1], bad]))).rejects.toThrow("Line 4: can't read Дата “someday”");
+    expect(readStatements("privatbank", csv("Date,Amount", "a,b"))).rejects.toThrow("Not a Privatbank statement. Export it as Excel in English or Ukrainian.");
+    expect(readStatements("privatbank", new TextEncoder().encode("PK broken file"))).rejects.toThrow("Not a Privatbank statement");
+    expect(readStatements("privatbank", xlsx([["title"], PRIVAT_UK, PRIVAT_ROWS[1], bad]))).rejects.toThrow("Can’t read line 4: “someday”");
     expect(await readStatements("privatbank", xlsx([PRIVAT_UK]))).toEqual([]);
   });
 });
@@ -92,7 +93,7 @@ describe("otp", () => {
   });
 
   test("refuses a status it doesn't know", async () => {
-    expect(readStatements("otp", file([46379.5, -1, "UAH", -1, "UAH", 0, "", null, 1, "X", "Щось нове"]))).rejects.toThrow("Line 6: can't read Статус “Щось нове”");
+    expect(readStatements("otp", file([46379.5, -1, "UAH", -1, "UAH", 0, "", null, 1, "X", "Щось нове"]))).rejects.toThrow("Can’t read line 6: “Щось нове”");
   });
 });
 
@@ -177,7 +178,7 @@ describe("revolut", () => {
     ] });
     expect(statement.rows.map((r) => r.ownTransfer)).toEqual([true, false, false, true]);
     expect(readStatements("revolut", csv(SAVINGS_HEAD, '"Dec 16, 2026, 2:00:20 AM",Something New USD Class R X,1.00,1,1,,')))
-      .rejects.toThrow("Line 2: can't read Description “Something New USD Class R X”");
+      .rejects.toThrow("Can’t read line 2: “Something New USD Class R X”");
   });
 
   test("reinvested interest is counted once and withdrawn interest is money out", async () => {

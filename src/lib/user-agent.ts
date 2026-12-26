@@ -1,7 +1,7 @@
 export function describeDevice(ua: string | null | undefined): string {
   if (!ua) return "Unknown device";
   const cli = /^okane-cli \((.*)\)$/.exec(ua);
-  if (cli) return `Command line on ${cli[1]}`;
+  if (cli) return `Terminal on ${cli[1]}`;
 
   const browser =
     /Edg\//.test(ua) ? "Edge"

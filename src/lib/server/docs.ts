@@ -220,7 +220,7 @@ function parsePut(x: unknown): Put {
   } else if (kind === "photo") {
     if (o.bin == null) throw bad(`A photo needs bin or sealed`);
     const b = bytes(o.bin, "bin");
-    if (b.length > MAX_PHOTO) throw new ApiError(413, { error: "Photo is too large" });
+    if (b.length > MAX_PHOTO) throw new ApiError(413, { error: "This photo is too big" });
     put.bin = b;
   } else {
     if (o.data == null || typeof o.data !== "object") throw bad(`Invalid data for ${id}`);
@@ -279,12 +279,13 @@ export async function usage(conn: Conn, userId: string): Promise<Usage> {
 
 export function overQuota(before: Usage, after: Usage, quota: Usage = QUOTA): string | null {
   if (after.docs > quota.docs && after.docs > before.docs)
-    return `Storage is full: the limit is ${quota.docs.toLocaleString("en")} documents. Delete some to add more.`;
+    return "Storage is full. Delete something to add more.";
   if (after.bytes > quota.bytes && after.bytes > before.bytes)
-    return `Storage is full: the limit is ${Math.round(quota.bytes / 1024 / 1024)} MB. Delete photos or old data to add more.`;
+    return "Storage is full. Delete photos or old data.";
   return null;
 }
 
+const switched = () => new ApiError(409, { error: "Encryption was turned on or off. Reload the page.", reload: true, conflicts: [] });
 const conflict = (ids: Iterable<string>) => new ApiError(409, { conflicts: [...new Set(ids)] });
 
 export async function writeDocs(db: Db, userId: string, batch: ReturnType<typeof parseBatch>) {
@@ -294,8 +295,8 @@ export async function writeDocs(db: Db, userId: string, batch: ReturnType<typeof
       const mode = await modeOf(tx, userId, true);
       const before = puts.length ? await usage(tx, userId) : null;
       for (const p of puts) {
-        if (p.sealed && mode === "standard") throw bad("Encryption is off: send readable bodies");
-        if (!p.sealed && mode === "encrypted") throw bad("Encryption is on: send sealed bodies");
+        if (p.sealed && mode === "standard") throw switched();
+        if (!p.sealed && mode === "encrypted") throw switched();
       }
 
       if (puts.length) {

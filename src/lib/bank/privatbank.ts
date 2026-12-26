@@ -1,4 +1,5 @@
 import { currencyCode } from "#lib/currency.ts";
+import { notStatement } from "./banks.ts";
 import { dayFirst, money, originalOf, readTable, toStatements } from "./table.ts";
 import { bytesOf, type FileInput, type Statement } from "./types.ts";
 import { readXlsx } from "./xlsx.ts";
@@ -16,7 +17,7 @@ const COLUMNS = {
 
 export async function parsePrivatbank(input: FileInput): Promise<Statement[]> {
   const table = readTable(readXlsx(await bytesOf(input)) ?? [], COLUMNS);
-  if (!table) throw new Error("This isn't a PrivatBank statement. Export it as Excel from Privat24, in English or Ukrainian");
+  if (!table) throw notStatement("privatbank", "Excel in English or Ukrainian");
 
   return toStatements(table.rows.map((r) => {
     const currency = r.read("currency", currencyCode);

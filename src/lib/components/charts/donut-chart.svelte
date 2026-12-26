@@ -1,93 +1,72 @@
 <script lang="ts">
-  import { SERIES, pieSlices } from "./chart-utils.ts";
-  import Money from "#lib/components/app/money.svelte";
-  import { formatMoney } from "#lib/currency.ts";
+  import { Hover } from "./hover.svelte.ts";
+  import SliceList from "./slice-list.svelte";
+  import { percent, pieSlices, sliceColour } from "./chart-utils.ts";
 
   let {
+    name = "Donut chart",
     rows,
     currency,
     isCount = false,
     tone = "auto",
-    size = 168,
     hrefFor,
   }: {
+    name?: string;
     rows: { key: string; label: string; value: number }[];
     currency: number;
     isCount?: boolean;
     tone?: "auto" | "plain";
-    size?: number;
     hrefFor?: (key: string) => string | undefined;
   } = $props();
 
-  let hovered = $state<number | null>(null);
+  let W = $state(0);
+  let H = $state(0);
+  const hover = new Hover<string>();
 
   const slices = $derived(pieSlices(rows));
   const total = $derived(slices.reduce((a, s) => a + s.size, 0) || 1);
-  const signed = $derived(slices.reduce((a, s) => a + s.value, 0));
-  const mixed = $derived(slices.some((s) => s.value > 0) && slices.some((s) => s.value < 0));
-  const hrefOf = (s: (typeof slices)[number]) => (s.drill ? hrefFor?.(s.drill) : undefined);
-  const amount = (s: (typeof slices)[number]) => (isCount ? s.size.toLocaleString("en-GB") : formatMoney(s.value, currency));
-  const colour = (i: number, key: string) => (key === "__rest" ? "var(--viz-neutral)" : SERIES[i % SERIES.length]);
+  const over = $derived(slices.find((s) => s.key === hover.at));
 
-  const R = $derived(size / 2);
-  const r0 = $derived(R * 0.62);
-  function arc(a: number, b: number, r1: number, r2: number) {
-    const gap = 0.004;
-    a += gap; b -= gap;
-    if (b <= a) return "";
-    const p = (f: number, r: number) => [R + r * Math.sin(f * 2 * Math.PI), R - r * Math.cos(f * 2 * Math.PI)];
-    const large = b - a > 0.5 ? 1 : 0;
-    const [x1, y1] = p(a, r2), [x2, y2] = p(b, r2), [x3, y3] = p(b, r1), [x4, y4] = p(a, r1);
-    return `M${x1},${y1} A${r2},${r2} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${r1},${r1} 0 ${large} 0 ${x4},${y4} Z`;
-  }
+  const wide = $derived(W >= 420);
+  const low = $derived(wide ? Math.max(136, Math.min(208, Math.round(W * 0.3))) : Math.min(168, W));
+  const D = $derived(wide ? Math.max(low, Math.min(288, H, W - 332)) : low);
+  const R = $derived(D / 2);
+  const r0 = $derived(R - Math.min(44, R * 0.38));
   const starts = $derived(slices.map((_, i) => slices.slice(0, i).reduce((a, s) => a + s.size, 0) / total));
+
+  function arc(from: number, share: number, r2: number) {
+    if (share >= 0.9999) return `M${R},${R - r2} A${r2},${r2} 0 1 1 ${R - 0.01},${R - r2} Z M${R},${R - r0} A${r0},${r0} 0 1 0 ${R + 0.01},${R - r0} Z`;
+    const gap = (r: number) => Math.min(1.25 / (2 * Math.PI * r), share / 4);
+    const p = (f: number, r: number) => [R + r * Math.sin(f * 2 * Math.PI), R - r * Math.cos(f * 2 * Math.PI)];
+    const start = (r: number) => p(from + gap(r), r), end = (r: number) => p(from + share - gap(r), r);
+    const large = share > 0.5 ? 1 : 0;
+    const [x1, y1] = start(r2), [x2, y2] = end(r2), [x3, y3] = end(r0), [x4, y4] = start(r0);
+    return `M${x1},${y1} A${r2},${r2} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${r0},${r0} 0 ${large} 0 ${x4},${y4} Z`;
+  }
 </script>
 
-<div class="flex flex-col items-center gap-5 @md:flex-row @md:items-center">
-  <div class="relative shrink-0" style="width: {size}px; height: {size}px">
-    <svg width={size} height={size} role="img" aria-label="Donut chart">
-      {#each slices as s, i (s.key)}
-        {@const href = hrefOf(s)}
-        {@const d = arc(starts[i], starts[i] + s.size / total, r0, hovered === i ? R : R - 3)}
-        {#if href}
-          <a {href} tabindex="-1" aria-hidden="true">
-            <path {d} fill={colour(i, s.key)} opacity={hovered === null || hovered === i ? 1 : 0.45} role="presentation"
-              onmouseenter={() => (hovered = i)} onmouseleave={() => (hovered = null)} />
-          </a>
-        {:else}
-          <path {d} fill={colour(i, s.key)} opacity={hovered === null || hovered === i ? 1 : 0.45} role="presentation"
-            onmouseenter={() => (hovered = i)} onmouseleave={() => (hovered = null)} />
-        {/if}
-      {/each}
-    </svg>
-    <div class="pointer-events-none absolute inset-0 grid place-content-center text-center">
-      {#if hovered !== null && slices[hovered]}
-        <span class="num text-lg font-semibold">{Math.round((slices[hovered].size / total) * 100)}%</span>
-        <span class="text-muted-foreground max-w-24 truncate text-xs">{slices[hovered].label}</span>
-      {:else if isCount}
-        <span class="text-muted-foreground text-xs">Total</span>
-        <span class="num text-sm font-semibold">{total.toLocaleString("en-GB")}</span>
-      {:else if !mixed}
-        <span class="text-muted-foreground text-xs">Total</span>
-        <Money value={signed} {currency} {tone} class="text-sm font-semibold" />
+<div class="flex w-full flex-1 items-center {wide ? 'gap-8' : 'flex-col justify-center gap-5'}" data-chart bind:clientWidth={W}>
+  {#if W}
+    <div class="relative grid shrink-0 place-items-center {wide ? 'self-stretch' : ''}" style="width: {D}px; min-height: {low}px" bind:clientHeight={H}>
+      <svg width={D} height={D} role="img" aria-roledescription="Donut chart" aria-label={name} class="absolute">
+        {#each slices as s, i (s.key)}
+          {@const href = s.drill ? hrefFor?.(s.drill) : undefined}
+          {@const d = arc(starts[i], s.size / total, over === s ? R : R - 3)}
+          {@const opacity = !over || over === s ? 1 : 0.45}
+          {#if href}
+            <a {href} tabindex="-1" aria-hidden="true" class="outline-none" {...hover.on(s.key)}><path {d} fill={sliceColour(slices, s)} {opacity} /></a>
+          {:else}
+            <path {d} fill={sliceColour(slices, s)} {opacity} role="presentation" {...hover.over(s.key)} />
+          {/if}
+        {/each}
+      </svg>
+      {#if over}
+        <div class="pointer-events-none absolute grid justify-items-center text-center" style="width: {r0 * 1.7}px">
+          <span class="num text-lg leading-6 font-semibold">{percent(over.size / total)}</span>
+          <span class="text-muted-foreground max-w-full truncate text-xs">{over.label}</span>
+        </div>
       {/if}
     </div>
-  </div>
-  <ul class="grid w-full min-w-0 grid-cols-[0.625rem_minmax(0,1fr)_auto_auto] gap-x-2.5 gap-y-0.5">
-    {#each slices as s, i (s.key)}
-      {@const href = hrefOf(s)}
-      <li
-        class="hover:bg-muted/50 col-span-full -mx-2 grid grid-cols-subgrid items-center rounded-md px-2 py-1 text-[0.9375rem] {hovered === i ? 'bg-muted/50' : ''}"
-        onmouseenter={() => (hovered = i)}
-        onmouseleave={() => (hovered = null)}
-      >
-        <i class="size-2.5 rounded-full" style="background: {colour(i, s.key)}"></i>
-        {#if href}<a {href} aria-label="{s.label}: {amount(s)}" class="truncate hover:underline" onfocus={() => (hovered = i)} onblur={() => (hovered = null)}>{s.label}</a>{:else}<span class="truncate">{s.label}</span>{/if}
-        <span class="text-muted-foreground num text-right text-xs">{Math.round((s.size / total) * 100)}%</span>
-        <span class="text-right">
-          {#if isCount}<span class="num">{s.size.toLocaleString("en-GB")}</span>{:else}<Money value={s.value} {currency} {tone} />{/if}
-        </span>
-      </li>
-    {/each}
-  </ul>
+    <SliceList {slices} {total} {currency} {isCount} {tone} {hrefFor} bind:hovered={hover.at} />
+  {/if}
 </div>

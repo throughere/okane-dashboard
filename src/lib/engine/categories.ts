@@ -9,9 +9,11 @@ const nullsLast = (a: number | undefined, b: number | undefined) =>
 const bySortName = (a: Category, b: Category) => a.body.sort - b.body.sort || collate(a.body.name, b.body.name);
 
 export function listCategories(l: Ledger): CategoryOption[] {
+  const names = new Set<string>();
   return l.categories
     .slice()
     .sort((a, b) => nullsLast(a.group?.body.sort, b.group?.body.sort) || bySortName(a, b))
+    .filter((c) => !names.has(c.body.name) && names.add(c.body.name))
     .map((c) => ({
       name: c.body.name,
       group: c.group?.body.name ?? null,

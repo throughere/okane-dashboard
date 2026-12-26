@@ -1,5 +1,6 @@
 import { json, redirect } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit/hooks";
+import { loginPath } from "#lib/next-path.ts";
 import { auth, authHeaders } from "#lib/server/auth.ts";
 
 const PUBLIC_API = new Set([
@@ -9,6 +10,8 @@ const PUBLIC_API = new Set([
   "/api/cli/login",
   "/api/cli/login/poll",
 ]);
+
+const LOST = "/(app)/[...path]";
 
 function secure(response: Response, https: boolean) {
   const h = response.headers;
@@ -25,12 +28,16 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.session = session?.session ?? null;
   const https = event.url.protocol === "https:";
   const route = event.route.id ?? "";
+  const lost = route === LOST;
+  if (lost && event.url.pathname.startsWith("/api/")) return secure(json({ error: "Not found" }, { status: 404 }), https);
   if (!event.locals.user) {
-    if (route.startsWith("/(app)")) redirect(303, "/login");
+    if (lost) redirect(303, "/login");
+    if (route.startsWith("/(app)")) redirect(303, loginPath({ pathname: event.url.pathname, search: event.request.method === "GET" ? event.url.search : "" }));
     if (route.startsWith("/api") && !PUBLIC_API.has(route))
       return secure(json({ error: "Not signed in" }, { status: 401 }), https);
   }
-  const response = await resolve(event);
+  let response = await resolve(event);
+  if (lost && response.status === 200 && !event.isDataRequest) response = new Response(response.body, { status: 404, headers: response.headers });
   try {
     return secure(response, https);
   } catch {

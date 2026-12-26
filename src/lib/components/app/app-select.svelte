@@ -11,7 +11,7 @@
     options,
     value = $bindable(""),
     name,
-    placeholder = "Select…",
+    placeholder = "Choose",
     onchange,
     class: klass = "",
     id,
@@ -54,7 +54,7 @@
       {selected?.label ?? placeholder}
     </span>
   </Select.Trigger>
-  <Select.Content class="max-h-[min(26rem,var(--bits-select-content-available-height))] p-1" align="start">
+  <Select.Content class="max-h-[min(26rem,var(--bits-select-content-available-height))] max-w-[min(26rem,calc(100vw-1rem))] min-w-(--bits-select-anchor-width) p-1 *:data-select-viewport:min-w-0" align="start" collisionPadding={8}>
     {#each groups as g, gi (gi)}
       {#if g.name}
         <Select.Group class="p-0">
@@ -62,16 +62,16 @@
             {g.name}
           </Select.GroupHeading>
           {#each g.items as o (o.value)}
-            <Select.Item value={o.value} label={o.label}>
-              {#if o.bank}<BankLogo provider={o.bank} class="size-6" />{/if}{o.label}
+            <Select.Item value={o.value} label={o.label} class="*:[span]:last:min-w-0 *:[span]:last:shrink">
+              {#if o.bank}<BankLogo provider={o.bank} class="size-6" />{/if}<span class="min-w-0 truncate">{o.label}</span>
               {#if o.hint}<span class="text-muted-foreground ml-auto pl-3 text-xs">{o.hint}</span>{/if}
             </Select.Item>
           {/each}
         </Select.Group>
       {:else}
         {#each g.items as o (o.value)}
-          <Select.Item value={o.value} label={o.label}>
-            {#if o.bank}<BankLogo provider={o.bank} class="size-6" />{/if}{o.label}
+          <Select.Item value={o.value} label={o.label} class="*:[span]:last:min-w-0 *:[span]:last:shrink">
+            {#if o.bank}<BankLogo provider={o.bank} class="size-6" />{/if}<span class="min-w-0 truncate">{o.label}</span>
             {#if o.hint}<span class="text-muted-foreground ml-auto pl-3 text-xs">{o.hint}</span>{/if}
           </Select.Item>
         {/each}

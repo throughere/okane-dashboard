@@ -6,5 +6,5 @@
   let { children }: LayoutProps = $props();
 </script>
 
-<ModeWatcher />
+<ModeWatcher disableHeadScriptInjection />
 {@render children()}

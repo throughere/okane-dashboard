@@ -51,7 +51,7 @@ export const cleanName = (name: unknown) =>
 
 export function startLogin(publicKey: unknown, name: unknown) {
   sweep();
-  if (!validHandoffKey(publicKey)) throw bad("Invalid public key");
+  if (!validHandoffKey(publicKey)) throw bad("Couldn’t sign in. Try again.");
   if (byCode.size >= CAP) throw new ApiError(503, { error: "Too many sign-ins in progress. Try again in a few minutes." });
   const token = randomBytes(32).toString("base64url");
   const p: Pending = { code: newCode(), poll: hash(token), publicKey, name: cleanName(name), expires: Date.now() + LOGIN_TTL };
@@ -87,10 +87,10 @@ export async function approveLogin(
   client: { ip: string },
 ) {
   const p = byCode.get(normalCode(code));
-  if (!p || p.expires <= Date.now() || p.approved || p.denied) throw new ApiError(410, { error: "This sign-in request has expired. Run okane login again." });
+  if (!p || p.expires <= Date.now() || p.approved || p.denied) throw new ApiError(410, { error: "This code has expired. Run the command again." });
   const hasKey = sealed.epk != null || sealed.sealed != null;
   if (hasKey && (!validHandoffKey(sealed.epk) || typeof sealed.sealed !== "string" || sealed.sealed.length > 200))
-    throw bad("Invalid key");
+    throw bad("Couldn’t sign in. Try again.");
   const ctx = await auth.$context;
   const session = await ctx.internalAdapter.createSession(
     user.id,
@@ -102,7 +102,7 @@ export async function approveLogin(
     },
     true,
   );
-  if (!session) throw new Error("Could not create a session");
+  if (!session) throw new Error("Couldn’t sign in. Try again.");
   p.approved = {
     token: session.token,
     email: user.email,

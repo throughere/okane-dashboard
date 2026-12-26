@@ -1,528 +1,328 @@
 <script lang="ts">
-  import { showDay } from "#lib/client/dates.svelte.ts";
-  import PageChrome from "#lib/components/app/page-chrome.svelte";
-  import Panel from "#lib/components/app/panel.svelte";
-  import Money from "#lib/components/app/money.svelte";
-  import FigureStrip from "#lib/components/app/figure-strip.svelte";
-  import EmptyState from "#lib/components/app/empty-state.svelte";
-  import AppCombobox from "#lib/components/app/app-combobox.svelte";
-  import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
-  import DatePicker from "#lib/components/app/date-picker.svelte";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import PlusIcon from "@lucide/svelte/icons/plus";
-  import MoreIcon from "@lucide/svelte/icons/ellipsis";
-  import PencilIcon from "@lucide/svelte/icons/pencil";
-  import TrashIcon from "@lucide/svelte/icons/trash-2";
-  import TagIcon from "@lucide/svelte/icons/tag";
-  import UndoIcon from "@lucide/svelte/icons/undo-2";
-  import XIcon from "@lucide/svelte/icons/x";
+  import { count } from "#lib/count.ts";
+  import GridIcon from "@lucide/svelte/icons/layout-grid";
   import PackageIcon from "@lucide/svelte/icons/package";
-  import { currencyAlpha, currencyExponent, formatMoney, fromMinor } from "#lib/currency.ts";
-  import { localDay } from "#lib/time.ts";
-  import { onDestroy, untrack } from "svelte";
-  import { page } from "$app/state";
+  import PlusIcon from "@lucide/svelte/icons/plus";
+  import RowsIcon from "@lucide/svelte/icons/rows-3";
+  import SearchXIcon from "@lucide/svelte/icons/search-x";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { showDay } from "#lib/client/dates.svelte.ts";
   import { hash, hashHref } from "#lib/client/hash-params.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
-  import { pages } from "#lib/engine/index.ts";
-  import type { Ledger } from "#lib/engine/index.ts";
-  import { Action } from "#lib/client/action.svelte.ts";
-  import { assetFields, createAsset, readPhoto, setSold, setUnsold, updateAsset, deleteAsset, type Change } from "#lib/client/commands/index.ts";
+  import ColumnSearch from "#lib/components/app/column-search.svelte";
+  import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
+  import EmptyState from "#lib/components/app/empty-state.svelte";
+  import Money from "#lib/components/app/money.svelte";
+  import NoRates from "#lib/components/app/no-rates.svelte";
+  import PageChrome from "#lib/components/app/page-chrome.svelte";
+  import Panel from "#lib/components/app/panel.svelte";
+  import SearchField from "#lib/components/app/search-field.svelte";
+  import Segmented from "#lib/components/app/segmented.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { formatMoney } from "#lib/currency.ts";
+  import { pages, sumThings, type Thing } from "#lib/engine/index.ts";
+  import { hasWords } from "#lib/fold.ts";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
+  import { fitColumns, roomFor } from "#lib/fit-columns.ts";
+  import Photo from "./photo.svelte";
+  import { Photos } from "./photos.svelte.ts";
+  import ThingPopup from "./thing-popup.svelte";
+
+  type Sum = "price" | "current" | "used" | "left" | "sold";
+  type Column = "name" | "bought" | Sum;
+
+  const LABEL: Record<Column, string> = { name: "Thing", bought: "Bought", price: "Price", current: "New today", used: "Used today", left: "Left to pay", sold: "Sold for" };
+  const TONE = { price: "plain", current: "plain", used: "plain", left: "expense", sold: "income" } as const;
+  const MANY = 10;
 
   const data = $derived(pages.things(db.ledger, { search: hash }));
-  const act = new Action();
-  type Item = (typeof data.items)[number];
-  type Purchase = (typeof data.purchases)[number];
+  const photos = new Photos(() => data.items);
+  const compact = new IsMobile(1024);
 
-  const dayLabel = (iso: string | null) => (iso ? showDay(iso) : "—");
-  const plain = (minor: number, currency: number) => String(fromMinor(minor, currency));
-  const toMinor = (text: string, currency: number) => Math.round(Number(text.replace(",", ".")) * 10 ** currencyExponent(currency)) || 0;
-  const pctOf = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
-  const pct = (part: number, whole: number) => {
-    if (!whole) return "";
-    const r = pctOf(part, whole);
-    return r === 0 ? "0%" : `${r > 0 ? "+" : "−"}${Math.abs(r)}%`;
-  };
-  const link = (c: number) => {
-    const p = hash.copy();
-    p.set("c", String(c));
-    return hashHref(page.url.pathname, p);
-  };
-  const purchaseLabel = (p: Purchase) => `${dayLabel(p.day)} · ${p.description ?? p.category ?? "—"} · ${formatMoney(p.amount, p.currency)}`;
+  const VIEW = "okane-things";
+  let view = $state<"photos" | "table">(localStorage.getItem(VIEW) === "table" ? "table" : "photos");
 
-  const held = $derived(data.items.filter((i) => i.soldPrice == null));
-  const sold = $derived(data.items.filter((i) => i.soldPrice != null));
-  const cost = $derived(held.reduce((a, i) => a + i.priceShown, 0));
-  const costNow = $derived(held.reduce((a, i) => a + (i.currentShown ?? i.priceShown), 0));
-  const unpriced = $derived(held.filter((i) => i.currentShown == null).length);
-  const sellable = $derived(held.filter((i) => i.usedShown != null));
-  const toSell = $derived(sellable.reduce((a, i) => a + (i.usedShown ?? 0), 0));
-  const sellableCost = $derived(sellable.reduce((a, i) => a + i.priceShown, 0));
-  const left = $derived(held.reduce((a, i) => a + i.leftShown, 0));
-  const owing = $derived(held.filter((i) => i.left > 0).length);
-  const got = $derived(sold.reduce((a, i) => a + (i.soldShown ?? 0), 0));
+  let opened = $state.raw<Thing | "new" | null>(null);
+  let width = $state(0);
+  const find = $state({ name: "", bought: "" });
 
-  type Job =
-    | { kind: "add" }
-    | { kind: "edit"; item: Item }
-    | { kind: "sold"; item: Item }
-    | { kind: "delete"; item: Item };
-  let job = $state<Job | null>(null);
-  const pending = $derived(act.pending);
-  let jobError = $state("");
-  let f = $state({ name: "", boughtOn: "", price: "", currentPrice: "", usedPrice: "", currency: "980", note: "", day: "", value: "" });
-  let linked = $state<Purchase[]>([]);
-  let photoInput = $state<HTMLInputElement | null>(null);
-  let photoPreview = $state<string | null>(null);
-  let previewOwned = false;
-  let photoUrl = $state("");
-  let photoUrlWas = $state("");
-  let photoClear = $state(false);
-  let photoBusy = $state(false);
+  const many = $derived(data.items.length > MANY);
+  const searching = $derived(view === "photos" || compact.current);
+  const visible = $derived(
+    many ? data.items.filter((i) => hasWords(`${i.name} ${i.note ?? ""}`, find.name) && hasWords(i.boughtOn ? showDay(i.boughtOn) : "", searching ? "" : find.bought)) : data.items,
+  );
+  const all = $derived(sumThings(data.items));
+  const total = $derived(sumThings(visible));
+  const sums = $derived((["price", "current", "used", "left", "sold"] as const).filter((k) => (k !== "left" && k !== "sold") || all[k].count));
+  const columns = $derived<Column[]>(["name", "bought", ...sums]);
 
-  function setPreview(src: string | null, owned = false) {
-    if (previewOwned && photoPreview) URL.revokeObjectURL(photoPreview);
-    photoPreview = src;
-    previewOwned = owned;
-  }
+  const percent = (part: number, whole: number) => Math.round((part / whole - 1) * 100);
+  const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("en-GB")}%`;
+  const known = (k: Sum, s: typeof all) => (k !== "sold" && s[k].count < s.price.count ? `${s[k].count} of ${s.price.count} · ` : "");
 
-  const bodies = $derived(new Map(db.ledger.assets.map((a) => [a.id, a.body])));
-  const wantedPhotos = $derived(
-    data.items.flatMap((i) => {
-      const b = bodies.get(i.id);
-      return i.photoId ? [{ key: `${i.photoId}:${b?.photoAt ?? ""}`, id: i.photoId, type: b?.photoType ?? "image/webp" }] : [];
+  const fit = $derived(
+    fitColumns(width, [columns], 1, (k, whole) => {
+      if (k === "name") return 220;
+      const note = k === "bought" || k === "left" || !all[k].price ? "" : known(k, all) + signed(percent(all[k].amount, all[k].price));
+      const least = Math.max(k === "sold" ? 165 : 115, width / 10, roomFor([note], 0) * 0.9);
+      return k === "bought" ? least : roomFor([...data.items.map((i) => sumThings([i])), all].map((s) => formatMoney(s[k].amount, data.show, whole)), least);
     }),
   );
-  let blobs = $state<Record<string, string>>({});
-  const loading = new Set<string>();
-  let gone = false;
-
-  async function loadPhoto(w: { key: string; id: string; type: string }) {
-    loading.add(w.key);
-    try {
-      const bytes = (await db.fetchBody(w.id)) as Uint8Array<ArrayBuffer>;
-      if (gone || !wantedPhotos.some((x) => x.key === w.key)) return;
-      blobs = { ...blobs, [w.key]: URL.createObjectURL(new Blob([bytes], { type: w.type })) };
-    } catch {
-      return;
-    } finally {
-      loading.delete(w.key);
-    }
-  }
-
-  $effect(() => {
-    const list = wantedPhotos;
-    untrack(() => {
-      const keys = new Set(list.map((w) => w.key));
-      const stale = Object.keys(blobs).filter((k) => !keys.has(k));
-      if (stale.length) {
-        for (const k of stale) URL.revokeObjectURL(blobs[k]);
-        blobs = Object.fromEntries(Object.entries(blobs).filter(([k]) => keys.has(k)));
-      }
-      for (const w of list) if (!(w.key in blobs) && !loading.has(w.key)) loadPhoto(w);
-    });
-  });
-
-  const photoOf = (i: Item) => {
-    if (!i.photoId) return i.photo;
-    const b = bodies.get(i.id);
-    return blobs[`${i.photoId}:${b?.photoAt ?? ""}`] ?? null;
-  };
-
-  onDestroy(() => {
-    gone = true;
-    setPreview(null);
-    for (const url of Object.values(blobs)) URL.revokeObjectURL(url);
-  });
-
-  async function choosePhoto(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    photoBusy = true;
-    try {
-      const bmp = await createImageBitmap(file);
-      const scale = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(bmp.width * scale);
-      c.height = Math.round(bmp.height * scale);
-      c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/webp", 0.85));
-      const small = new File([blob], "photo.webp", { type: "image/webp" });
-      const dt = new DataTransfer();
-      dt.items.add(small);
-      input.files = dt.files;
-      setPreview(URL.createObjectURL(small), true);
-      photoUrl = "";
-      photoClear = false;
-    } catch {
-      input.value = "";
-      jobError = "That picture can't be read. Try a JPEG, PNG or WebP.";
-    } finally {
-      photoBusy = false;
-    }
-  }
-  let pick = $state("");
-
-  const open = (j: Job) => {
-    const i = "item" in j ? j.item : null;
-    f = {
-      name: i?.name ?? "",
-      boughtOn: i?.boughtOn ?? "",
-      price: i ? plain(i.price, i.currency) : "",
-      currentPrice: i?.currentPrice != null ? plain(i.currentPrice, i.currency) : "",
-      usedPrice: i?.usedPrice != null ? plain(i.usedPrice, i.currency) : "",
-      currency: String(i?.currency ?? 980),
-      note: i?.note ?? "",
-      day: i?.soldOn ?? localDay(new Date()),
-      value: "",
-    };
-    linked = i?.purchases ? [...i.purchases] : [];
-    setPreview(i ? photoOf(i) : null);
-    photoUrl = i?.photo ?? "";
-    photoUrlWas = photoUrl;
-    photoClear = false;
-    pick = "";
-    jobError = "";
-    job = j;
-  };
-
-  const pickOptions = $derived(
-    data.purchases.filter((p) => !linked.some((l) => l.id === p.id)).map((p) => ({ value: p.id, label: purchaseLabel(p) })),
+  const table = $derived(!compact.current && (fit.fits || !width));
+  const sections = $derived(
+    [
+      { title: "What you have", list: visible.filter((i) => i.soldPrice == null) },
+      { title: "Sold", list: visible.filter((i) => i.soldPrice != null) },
+    ].filter((g) => g.list.length),
   );
-  function addPurchase(id: string) {
-    const p = data.purchases.find((x) => x.id === id);
-    pick = "";
-    if (!p) return;
-    if (!linked.length) {
-      if (!f.name.trim()) f.name = p.description ?? "";
-      if (!f.price.trim()) { f.price = plain(p.amount, p.currency); f.currency = String(p.currency); }
-      if (!f.boughtOn) f.boughtOn = p.day;
-    }
-    linked = [...linked, p];
-  }
-  const linkedTotal = $derived(linked.every((p) => String(p.currency) === f.currency) ? linked.reduce((a, p) => a + p.amount, 0) : null);
+  const figured = $derived(sums.slice(1).filter((k) => total[k].count));
 
-  async function perform(fn: (l: Ledger) => Change | Promise<Change>) {
-    jobError = "";
-    const ch = await act.run(fn);
-    if (ch) job = null;
-    else if (job && act.error) jobError = act.error;
-  }
+  const LINES = "grid grid-cols-[minmax(min-content,1fr)_auto] content-start gap-x-2 text-xs sm:w-72";
 
-  const source = (l: Ledger) => ({ ledger: l, store: db.store });
-
-  async function save(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const file = f.get("photoFile");
-    const fields = () =>
-      assetFields({
-        name: f.get("name"),
-        boughtOn: f.get("boughtOn"),
-        price: f.get("price"),
-        currentPrice: f.get("currentPrice"),
-        usedPrice: f.get("usedPrice"),
-        currency: f.get("currency"),
-        transactionIds: f.getAll("transactionIds"),
-        note: f.get("note"),
-      });
-    const photo = () =>
-      readPhoto({ file: file instanceof File ? file : null, clear: f.get("photoClear"), url: f.get("photoUrl"), urlWas: f.get("photoUrlWas") });
-    const id = f.get("id");
-    await perform(async (l) =>
-      id == null ? createAsset(source(l), fields(), await photo()) : updateAsset(source(l), { ...fields(), id }, await photo()),
-    );
-  }
-
-  async function markSold(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    await perform((l) => setSold(l, { id: f.get("id"), day: f.get("day"), price: f.get("price") }));
-  }
-
-  async function remove(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    await perform((l) => deleteAsset(l, { id: f.get("id") }));
-  }
+  const setCurrency = (code: string) => {
+    const p = hash.copy();
+    p.set("c", code);
+    return goto(hashHref(page.url.pathname, p), { replace: true, reset: false });
+  };
 </script>
 
 <svelte:head><title>Things · Okane</title></svelte:head>
 
-<PageChrome
-  title="Things"
-  help={{
-    title: "Things",
-    body: [
-      "Big purchases you own: what you paid and what they are worth now.",
-      "Link the transactions that paid for them, and mark them as sold when they go.",
-    ],
-  }}
->
-  {#snippet controls()}
-    <CurrencyPicker value={String(data.show)} pinned={data.currencies} class="w-28 shrink-0" onchange={(v) => goto(link(Number(v)))} />
-  {/snippet}
-  {#snippet actions()}
-    <Button size="sm" class="gap-1.5" onclick={() => open({ kind: "add" })}><PlusIcon class="size-4" /> Thing</Button>
-  {/snippet}
-</PageChrome>
+<PageChrome title="Things" controls={data.items.length ? controls : undefined} actions={data.items.length ? actions : undefined} fillControls={many && searching} />
 
-{#if act.error && !job && !jobError}
-  <p class="text-destructive mb-4 text-sm" role="alert">{act.error}</p>
-{:else if act.success && !job}
-  <p class="text-muted-foreground mb-4 text-sm" role="status">{act.success}</p>
-{/if}
+{#snippet controls()}
+  {#if many && searching}<SearchField bind:value={find.name} label="Search things" />{/if}
+  <CurrencyPicker value={String(data.show)} pinned={data.currencies} class="w-20 shrink-0" onchange={setCurrency} />
+  <Segmented label="View" items={[{ value: "photos", label: "Photos", icon: GridIcon }, { value: "table", label: "Table", icon: RowsIcon }]} bind:value={view} onchange={(v) => localStorage.setItem(VIEW, v)} />
+{/snippet}
 
-{#if data.missingRates}
-  <p class="text-muted-foreground mb-4 text-sm" role="status">Some prices are left out of the totals: no exchange rate yet. <a href="/rates" class="underline underline-offset-2">Update rates</a></p>
-{/if}
+{#snippet actions()}
+  <Button size="sm" class="gap-1.5" onclick={() => (opened = "new")}><PlusIcon class="size-4" /> Thing</Button>
+{/snippet}
 
-{#snippet rowMenu(i: Item)}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon" class="text-muted-foreground size-7" aria-label="Menu for {i.name}">
-          <MoreIcon class="size-4" />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-44">
-      <DropdownMenu.Item onSelect={() => open({ kind: "edit", item: i })}><PencilIcon />Edit…</DropdownMenu.Item>
-      {#if i.soldPrice == null}
-        <DropdownMenu.Item onSelect={() => open({ kind: "sold", item: i })}><TagIcon />Mark as sold…</DropdownMenu.Item>
-      {:else}
-        <DropdownMenu.Item onSelect={() => perform((l) => setUnsold(l, { id: i.id }))}><UndoIcon />Not sold</DropdownMenu.Item>
+{#snippet change(value: number, price: number)}
+  {#if price}{@const n = percent(value, price)}<span class={n > 0 ? "text-[var(--viz-income)]" : n < 0 ? "text-[var(--viz-expense)]" : ""}>{signed(n)}</span>{/if}
+{/snippet}
+
+{#snippet detail(k: Sum, s: typeof total, one: Thing | null)}
+  {#if k === "left"}
+    {#if one}{Math.floor(((one.price - one.left) * 100) / one.price)}% paid{/if}
+  {:else if k !== "price"}
+    {#if k === "sold"}
+      {#if one?.soldOn && table && view === "table"}{showDay(one.soldOn)} · {/if}
+    {/if}
+    {known(k, s)}{@render change(s[k].amount, s[k].price)}
+  {/if}
+{/snippet}
+
+{#snippet figures(s: typeof total, one: Thing | null)}
+  {#each sums as k (k)}
+    <td class="{one ? 'py-1' : 'py-0 leading-5'} text-right whitespace-nowrap last:pr-4">
+      {#if s[k].count}
+        <Money value={s[k].amount} currency={data.show} tone={TONE[k]} whole={fit.whole} class="block {one?.soldShown != null && k === 'price' ? 'text-muted-foreground!' : ''}" />
+        <span class="num text-muted-foreground block text-xs font-normal empty:hidden {one ? '' : 'leading-tight'}">{@render detail(k, s, one)}</span>
       {/if}
-      <DropdownMenu.Separator />
-      <DropdownMenu.Item variant="destructive" onSelect={() => open({ kind: "delete", item: i })}><TrashIcon />Delete…</DropdownMenu.Item>
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+    </td>
+  {/each}
 {/snippet}
 
-{#snippet thumb(i: { name: string; photo: string | null })}
-  <div class="relative aspect-square w-full overflow-hidden rounded-lg border {i.photo ? 'bg-white' : 'bg-muted'}">
-    {#if i.photo}
-      <img src={i.photo} alt="" loading="lazy" referrerpolicy="no-referrer" class="absolute inset-0 size-full object-contain p-1.5" />
-    {:else}
-      <PackageIcon class="text-muted-foreground/60 absolute inset-0 m-auto size-6" />
-    {/if}
+{#snippet widths()}
+  <colgroup>{#each columns as k (k)}<col style={fit.share(k)} />{/each}</colgroup>
+{/snippet}
+
+{#snippet nothing()}<EmptyState icon={SearchXIcon} title="Nothing found" />{/snippet}
+
+{#snippet lines(shown: Sum[], s: typeof total, one: Thing | null)}
+  {#each shown as k (k)}
+    <span class="text-muted-foreground flex flex-wrap gap-x-2"><span class="min-w-19 whitespace-nowrap max-[22rem]:min-w-0">{LABEL[k]}</span><span class="num">{@render detail(k, s, one)}</span></span>
+    <Money value={s[k].amount} currency={data.show} tone={TONE[k]} size="xs" class="text-right" />
+  {/each}
+{/snippet}
+
+{#snippet entry(one: Thing)}
+  {@const s = sumThings([one])}
+  {@const gone = one.soldShown != null}
+  <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-3 {gone ? 'text-muted-foreground' : ''}">
+    <button type="button" class="focus-visible:after:ring-ring line-clamp-2 text-left leading-5 font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset" title={one.name}
+      onclick={() => (opened = one)}>{one.name}</button>
+    <Money value={s.price.amount} currency={data.show} tone="plain" class="text-right leading-5 font-medium {gone ? 'text-muted-foreground!' : ''}" />
+    <div class="text-muted-foreground grid min-w-0 content-start text-xs max-sm:col-span-2">
+      <span class="num flex flex-wrap gap-x-3">
+        {#if one.boughtOn}<span>Bought {showDay(one.boughtOn)}</span>{/if}
+        {#if one.soldOn}<span>Sold {showDay(one.soldOn)}</span>{/if}
+      </span>
+      {#if one.note}<span class="line-clamp-2 wrap-anywhere">{one.note}</span>{/if}
+    </div>
+    <div class="{LINES} max-sm:col-span-2">{@render lines(sums.slice(1).filter((k) => s[k].count), s, one)}</div>
   </div>
 {/snippet}
 
-{#snippet picture(i: Item, faded = false)}
-  {@const src = photoOf(i)}
-  <button
-    type="button"
-    class="relative block aspect-[4/3] w-full overflow-hidden border-b {src || i.photoId ? 'bg-white' : 'bg-muted'} focus-visible:outline-none"
-    onclick={() => open({ kind: "edit", item: i })}
-    aria-label="Edit {i.name}"
-  >
-    {#if src}
-      <img
-        {src}
-        alt=""
-        loading="lazy"
-        referrerpolicy="no-referrer"
-        class="absolute inset-0 size-full object-contain p-6 transition-transform duration-300 group-hover:scale-[1.04] {faded ? 'opacity-60 grayscale' : ''}"
-      />
-    {:else if !i.photoId}
-      <PackageIcon class="text-muted-foreground/50 absolute inset-0 m-auto size-10" />
-    {/if}
-  </button>
+{#snippet card(one: Thing)}
+  {@const s = sumThings([one])}
+  {@const gone = one.soldPrice != null}
+  <li class="bg-card hover:border-foreground/25 group relative flex min-w-0 flex-col overflow-hidden rounded-xs border transition-colors">
+    <Photo src={photos.of(one)} large class="aspect-[4/3] w-full rounded-none border-0 border-b {gone ? 'opacity-60 grayscale' : ''}" />
+    <div class="flex flex-1 flex-col gap-1 p-4 pt-3 max-sm:p-3">
+      <button type="button" class="focus-visible:after:ring-ring line-clamp-2 text-left leading-5 font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset" title={one.name}
+        onclick={() => (opened = one)}>{one.name}</button>
+      {#if one.note}<p class="text-muted-foreground line-clamp-2 text-xs wrap-anywhere">{one.note}</p>{/if}
+      {#if one.boughtOn}<p class="text-muted-foreground num text-xs">Bought {showDay(one.boughtOn)}</p>{/if}
+      {#if one.soldOn}<p class="text-muted-foreground num text-xs">Sold {showDay(one.soldOn)}</p>{/if}
+      <div class="mt-auto pt-2">
+        <Money value={s.price.amount} currency={data.show} tone="plain" class="block text-lg font-semibold {gone ? 'text-muted-foreground!' : ''}" />
+        {#each sums.slice(1).filter((k) => s[k].count) as k (k)}
+          <p class="flex flex-wrap items-baseline gap-x-2 text-xs leading-5">
+            <span class="text-muted-foreground mr-auto">{LABEL[k]}</span>
+            <span class="flex items-baseline gap-2">
+              <Money value={s[k].amount} currency={data.show} tone={TONE[k]} size="xs" />
+              {#if k !== "left"}<span class="num text-muted-foreground min-w-10 text-right">{@render detail(k, s, one)}</span>{/if}
+            </span>
+          </p>
+        {/each}
+        {#if s.left.count}
+          {@const paid = Math.floor(((one.price - one.left) * 100) / one.price)}
+          <div class="bg-muted mt-2 h-1.5 overflow-hidden rounded-full" role="progressbar" aria-valuenow={paid} aria-valuemin={0} aria-valuemax={100} aria-label="Paid"><div class="h-full bg-[var(--viz-income)]" style="width: {paid}%"></div></div>
+          <p class="text-muted-foreground num mt-1 text-xs">{paid}% paid</p>
+        {/if}
+      </div>
+    </div>
+  </li>
 {/snippet}
 
-{#if data.items.length}
-  <div class="grid gap-6">
-    <FigureStrip
-      size="page"
-      figures={[
-        { label: "Your things", value: formatMoney(cost, data.show), hint: `${held.length} ${held.length === 1 ? "thing" : "things"}` },
-        { label: "Cost now", value: formatMoney(costNow, data.show), hint: `${pct(costNow - cost, cost)} vs what you paid${unpriced ? ` · ${unpriced} without a current price` : ""}` },
-        ...(sellable.length ? [{ label: "Cost to sell", value: formatMoney(toSell, data.show), hint: `${pct(toSell - sellableCost, sellableCost)} vs what you paid${held.length - sellable.length ? ` · ${held.length - sellable.length} without a used price` : ""}` }] : []),
-        ...(owing ? [{ label: "Left to pay", value: formatMoney(-left, data.show), tone: "expense" as const, hint: `${owing} not paid off yet` }] : []),
-        ...(sold.length ? [{ label: "Got from selling", value: formatMoney(got, data.show), tone: "income" as const, hint: `${sold.length} sold` }] : []),
-      ]}
-    />
-
-    {#if held.length}
-      <section class="grid gap-3">
-        <h2 class="flex items-baseline gap-2 text-sm font-semibold">What you have <span class="text-muted-foreground text-xs font-normal">{held.length}</span></h2>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">
-          {#each held as i (i.id)}
-            {@const share = i.price ? Math.min(1, i.paid / i.price) : 1}
-            {@const facts = [i.boughtOn ? `bought ${dayLabel(i.boughtOn)}` : null, i.purchases.length > 1 ? `${i.purchases.length} purchases` : null].filter(Boolean).join(" · ")}
-            <li class="group bg-card hover:border-foreground/20 flex flex-col overflow-hidden rounded-xl border transition-[border-color,box-shadow] hover:shadow-lg">
-              {@render picture(i)}
-              <div class="flex flex-1 flex-col gap-1 p-4 pt-3">
-                <div class="flex items-start gap-1">
-                  <h3 class="line-clamp-2 min-w-0 flex-1 pt-1 text-sm leading-snug font-medium" title={i.name}>{i.name}</h3>
-                  <div class="-mr-2 shrink-0">{@render rowMenu(i)}</div>
-                </div>
-                {#if i.note}<p class="text-muted-foreground line-clamp-2 text-xs leading-relaxed" title={i.note}>{i.note}</p>{/if}
-                {#if facts}<p class="text-muted-foreground/80 text-xs">{facts}</p>{/if}
-                <div class="mt-auto pt-3">
-                  <Money value={i.priceShown} currency={data.show} tone="plain" class="text-lg font-semibold" />
-                  {#if i.currentShown != null || i.usedShown != null}
-                    <dl class="text-muted-foreground mt-1 grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-0.5 text-xs">
-                      {#each [["new now", i.currentShown], ["used", i.usedShown]] as const as [label, value] (label)}
-                        {#if value != null}
-                          <dt>{label}</dt>
-                          <dd class="text-right"><Money value={value} currency={data.show} tone="plain" size="xs" class="inline" /></dd>
-                          <dd class="num w-10 text-right {pctOf(value - i.priceShown, i.priceShown) > 0 ? 'text-[var(--viz-income)]' : pctOf(value - i.priceShown, i.priceShown) < 0 ? 'text-[var(--viz-expense)]' : ''}">{i.priceShown ? pct(value - i.priceShown, i.priceShown) : ""}</dd>
-                        {/if}
-                      {/each}
-                    </dl>
-                  {/if}
-                </div>
-                {#if i.left > 0}
-                  <div class="mt-2 grid gap-1.5">
-                    <div class="bg-muted h-1.5 overflow-hidden rounded-full" role="progressbar" aria-valuenow={Math.round(share * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Paid off">
-                      <div class="h-full rounded-full bg-[var(--viz-income)]" style="width: {share * 100}%"></div>
-                    </div>
-                    <div class="text-muted-foreground flex justify-between gap-2 text-xs">
-                      <span class="num">{Math.round(share * 100)}% paid</span>
-                      <span class="whitespace-nowrap"><Money value={-i.leftShown} currency={data.show} size="xs" class="inline" /> left</span>
-                    </div>
-                  </div>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </section>
+{#snippet summed()}
+  {#if data.items.length > 1}
+    {#if figured.length}
+      <div class="bg-card flex border-t px-4 py-2.5 md:px-6"><div class="{LINES} max-sm:flex-1 sm:ml-auto">{@render lines(figured, total, null)}</div></div>
     {/if}
+    <div class="bg-card sticky bottom-0 pb-[env(safe-area-inset-bottom)] font-semibold">
+      <div class="bg-muted/50 flex h-11 items-center justify-between gap-3 border-t px-4 md:px-6">
+        <span class="min-w-0 truncate">Total <span class="text-muted-foreground num ml-2 font-normal">{count(visible.length, "thing")}</span></span>
+        <Money value={total.price.amount} currency={data.show} tone="plain" class="whitespace-nowrap" />
+      </div>
+    </div>
+  {/if}
+{/snippet}
 
-    {#if sold.length}
-      <section class="grid gap-3">
-        <h2 class="flex items-baseline gap-2 text-sm font-semibold">Sold <span class="text-muted-foreground text-xs font-normal">{sold.length}</span></h2>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">
-          {#each sold as i (i.id)}
-            {@const result = (i.soldShown ?? 0) - i.priceShown}
-            <li class="group bg-card hover:border-foreground/20 flex flex-col overflow-hidden rounded-xl border transition-[border-color,box-shadow] hover:shadow-lg">
-              {@render picture(i, true)}
-              <div class="flex flex-1 flex-col gap-1 p-4 pt-3">
-                <div class="flex items-start gap-1">
-                  <h3 class="line-clamp-2 min-w-0 flex-1 pt-1 text-sm leading-snug font-medium" title={i.name}>{i.name}</h3>
-                  <div class="-mr-2 shrink-0">{@render rowMenu(i)}</div>
-                </div>
-                <p class="text-muted-foreground text-xs">sold {dayLabel(i.soldOn)} · paid {formatMoney(i.priceShown, data.show)}</p>
-                <div class="mt-auto flex items-baseline justify-between gap-3 pt-3">
-                  <Money value={i.soldShown ?? 0} currency={data.show} class="text-lg font-semibold" />
-                  <span class="text-xs whitespace-nowrap"><Money value={result} currency={data.show} size="xs" class="inline" /> <span class="text-muted-foreground">{pct(result, i.priceShown)}</span></span>
-                </div>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
-  </div>
-{:else}
-  <Panel>
-    <EmptyState icon={PackageIcon} title="Nothing here yet" body="Add something you own, like a laptop, with what you paid for it.">
-      {#snippet action()}<Button class="gap-1.5" onclick={() => open({ kind: "add" })}><PlusIcon class="size-4" />Add a thing</Button>{/snippet}
+<div bind:clientWidth={width}></div>
+{#if data.missingRates && (table || view === "photos" || !data.items.length)}<NoRates class="mb-4" />{/if}
+
+{#if !data.items.length}
+  <Panel class="flex-1" bodyClass="flex">
+    <EmptyState icon={PackageIcon} title="No things yet">
+      {#snippet action()}<Button onclick={() => (opened = "new")}><PlusIcon /> Thing</Button>{/snippet}
     </EmptyState>
   </Panel>
+{:else if view === "photos"}
+  <div class="flex flex-1 flex-col text-[0.9375rem] {compact.current ? '-m-4 md:-m-6' : ''}">
+    <div class="flex flex-1 flex-col gap-6 {compact.current ? 'p-4 md:p-6' : 'pb-4'}">
+      {#each sections as g (g.title)}
+        <section class="grid gap-3">
+          {#if sections.length > 1}<h2 class="font-semibold">{g.title} <span class="text-muted-foreground num ml-1 text-xs font-normal">{g.list.length}</span></h2>{/if}
+          <ul class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] sm:gap-4">
+            {#each g.list as i (i.id)}{@render card(i)}{/each}
+          </ul>
+        </section>
+      {:else}
+        {@render nothing()}
+      {/each}
+    </div>
+    {#if compact.current}
+      {@render summed()}
+    {:else if data.items.length > 1}
+      <dl class="bg-card sticky bottom-0 z-10 grid auto-cols-fr grid-flow-col divide-x rounded-xs border">
+        <div class="bg-muted/50 flex items-center gap-3 px-4 py-2 font-semibold"><dt>Total</dt><dd class="text-muted-foreground num font-normal">{count(visible.length, "thing")}</dd></div>
+        {#each sums.filter((k) => k === "price" || total[k].count) as k (k)}
+          <div class="bg-muted/50 flex min-w-0 items-center justify-between gap-3 px-4 py-2">
+            <dt class="text-muted-foreground text-sm">{LABEL[k]}</dt>
+            <dd class="text-right leading-5">
+              <Money value={total[k].amount} currency={data.show} tone={TONE[k]} class="block font-semibold" />
+              <span class="num text-muted-foreground block text-xs empty:hidden">{@render detail(k, total, null)}</span>
+            </dd>
+          </div>
+        {/each}
+      </dl>
+    {/if}
+  </div>
+{:else if table}
+  <Panel flush class="min-h-96 flex-1" bodyClass="relative">
+    <div class="absolute inset-0 flex flex-col overflow-auto">
+      <table class="table-lines w-full table-fixed text-[0.9375rem]">
+        {@render widths()}
+        <thead class="bg-card sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--border)]">
+          {#if many}
+            <tr class="h-10 shadow-[inset_0_-1px_0_var(--border)]">
+              <ColumnSearch bind:value={find.name} label="thing" class="pr-3 pl-4" />
+              <ColumnSearch bind:value={find.bought} label="bought" class="px-3 text-right" />
+              {#each sums as k (k)}<td></td>{/each}
+            </tr>
+          {/if}
+          <tr class="th h-10">
+            {#each columns as k (k)}<th class="font-medium {k === 'name' ? 'pl-4' : 'text-right last:pr-4'}">{LABEL[k]}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each visible as i (i.id)}
+            <tr class="hover:bg-muted/50 h-16 cursor-pointer border-b transition-colors {i.soldPrice == null ? '' : 'text-muted-foreground'}" onclick={() => (opened = i)}>
+              <td class="py-1.5 pl-4">
+                <button type="button" class="focus-visible:ring-ring flex w-full min-w-0 cursor-pointer items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset">
+                  <Photo src={photos.of(i)} class="size-11 {i.soldPrice == null ? '' : 'opacity-60'}" />
+                  <span class="grid min-w-0">
+                    <span class="truncate font-medium" title={i.name}>{i.name}</span>
+                    {#if i.note}<span class="text-muted-foreground truncate text-xs" title={i.note}>{i.note}</span>{/if}
+                  </span>
+                </button>
+              </td>
+              <td class="num text-muted-foreground text-right">{i.boughtOn ? showDay(i.boughtOn) : ""}</td>
+              {@render figures(sumThings([i]), i)}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      {#if visible.length}
+        <div class="-mt-px flex flex-1" aria-hidden="true">
+          {#each columns as k (k)}<span class="not-first:shadow-[inset_1px_0_0_var(--border)]" style={fit.share(k)}></span>{/each}
+        </div>
+      {:else}
+        {@render nothing()}
+      {/if}
+      {#if data.items.length > 1}
+        <div class="bg-card sticky bottom-0 z-10 border-t">
+          <table class="table-lines w-full table-fixed text-[0.9375rem]" aria-label="Total">
+            {@render widths()}
+            <tfoot>
+              <tr class="bg-muted/50 h-11 font-semibold">
+                <th scope="row" class="pl-4 text-left font-semibold">Total</th>
+                <td class="num text-muted-foreground text-right font-normal">{count(visible.length, "thing")}</td>
+                {@render figures(total, null)}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      {/if}
+    </div>
+  </Panel>
+{:else}
+  <div class="bg-card -m-4 flex flex-1 flex-col text-[0.9375rem] md:-m-6">
+    {#if data.missingRates}<NoRates class="border-b px-4 py-2.5 md:px-6" />{/if}
+    <ul class="-mb-px">
+      {#each visible as i (i.id)}
+        <li class="active:bg-muted/50 relative flex gap-3 border-b px-4 py-2.5 md:px-6">
+          <Photo src={photos.of(i)} class="size-10 {i.soldPrice == null ? '' : 'opacity-60'}" />
+          {@render entry(i)}
+        </li>
+      {/each}
+    </ul>
+    {#if !visible.length}{@render nothing()}{/if}
+    <div class="mt-auto"></div>
+    {@render summed()}
+  </div>
 {/if}
 
-<Dialog.Root open={!!job} onOpenChange={(o) => !o && (job = null)}>
-  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-    {#if job?.kind === "add" || job?.kind === "edit"}
-      <Dialog.Header><Dialog.Title>{job.kind === "add" ? "New thing" : `Edit “${job.item.name}”`}</Dialog.Title></Dialog.Header>
-      <form onsubmit={save} class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-        {#if job.kind === "edit"}<input type="hidden" name="id" value={job.item.id} />{/if}
-        <div class="flex items-center gap-3">
-          <div class="w-16 shrink-0">
-            {@render thumb({ name: f.name, photo: photoClear ? null : (photoUrl.trim() || photoPreview) })}
-          </div>
-          <div class="grid min-w-0 flex-1 gap-1.5">
-            <div class="flex gap-2">
-              <Button type="button" size="sm" variant="outline" class="h-8" disabled={photoBusy} onclick={() => photoInput?.click()}>{photoBusy ? "Shrinking…" : "Upload photo"}</Button>
-              {#if !photoClear && (photoPreview || photoUrl)}
-                <Button type="button" size="sm" variant="ghost" class="text-muted-foreground h-8" onclick={() => { photoClear = true; setPreview(null); photoUrl = ""; if (photoInput) photoInput.value = ""; }}>Remove</Button>
-              {/if}
-            </div>
-            <Input name="photoUrl" bind:value={photoUrl} placeholder="or paste an image link (https://…)" class="h-8 text-xs" oninput={() => { photoClear = false; if (photoInput) photoInput.value = ""; setPreview(null); }} />
-          </div>
-          <input bind:this={photoInput} type="file" name="photoFile" accept="image/*" class="hidden" onchange={choosePhoto} />
-          <input type="hidden" name="photoUrlWas" value={photoUrlWas} />
-          <input type="hidden" name="photoClear" value={photoClear ? "1" : ""} />
-        </div>
-        <div class="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-          <Label for="t-purchase">Purchases <span class="text-muted-foreground font-normal">(down payment, розстрочка payments…)</span></Label>
-          {#if linked.length}
-            <ul class="-mr-1 grid max-h-44 grid-cols-[minmax(0,1fr)] gap-1 overflow-x-hidden overflow-y-auto pr-1">
-              {#each linked as p (p.id)}
-                <input type="hidden" name="transactionIds" value={p.id} />
-                <li class="bg-muted/60 flex h-8 items-center gap-2 rounded-md pr-1 pl-2.5 text-[0.9375rem]">
-                  <span class="min-w-0 flex-1 truncate" title={purchaseLabel(p)}>{purchaseLabel(p)}</span>
-                  <Button type="button" variant="ghost" size="icon" class="text-muted-foreground size-6" aria-label="Unlink {p.description ?? 'purchase'}" onclick={() => (linked = linked.filter((x) => x.id !== p.id))}><XIcon class="size-3.5" /></Button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <AppCombobox id="t-purchase" options={pickOptions} bind:value={pick} onchange={addPurchase} placeholder={linked.length ? "Add another purchase" : "Link a purchase (optional)"} searchPlaceholder="Find a purchase" />
-        </div>
-        <div class="grid gap-1.5"><Label for="t-name">Name</Label><Input id="t-name" name="name" bind:value={f.name} placeholder="iPhone 15" required /></div>
-        <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-          <div class="grid gap-1.5">
-            <Label for="t-price">Price</Label>
-            <Input id="t-price" name="price" bind:value={f.price} inputmode="decimal" placeholder="12500" required />
-          </div>
-          <div class="grid gap-1.5">
-            <Label for="t-cur">Currency</Label>
-            <CurrencyPicker id="t-cur" name="currency" bind:value={f.currency} pinned={data.currencies} />
-          </div>
-        </div>
-        {#if linked.length}
-          {@const priceMinor = toMinor(f.price, Number(f.currency))}
-          <p class="text-muted-foreground -mt-1 text-xs">
-            Paid so far {linkedTotal != null ? formatMoney(linkedTotal, Number(f.currency)) : "(converted on save)"}{linkedTotal != null && priceMinor > linkedTotal ? ` · ${formatMoney(priceMinor - linkedTotal, Number(f.currency))} left` : ""}
-          </p>
-        {/if}
-        <div class="grid grid-cols-2 gap-3">
-          <div class="grid gap-1.5">
-            <Label for="t-now">Current price <span class="text-muted-foreground font-normal">(new)</span></Label>
-            <Input id="t-now" name="currentPrice" bind:value={f.currentPrice} inputmode="decimal" placeholder="optional" />
-          </div>
-          <div class="grid gap-1.5">
-            <Label for="t-used">Used price <span class="text-muted-foreground font-normal">(to sell)</span></Label>
-            <Input id="t-used" name="usedPrice" bind:value={f.usedPrice} inputmode="decimal" placeholder="optional" />
-          </div>
-        </div>
-        <div class="grid gap-1.5"><Label for="t-bought">Bought</Label><DatePicker id="t-bought" name="boughtOn" bind:value={f.boughtOn} /></div>
-        <div class="grid gap-1.5"><Label for="t-note">Note</Label><Input id="t-note" name="note" bind:value={f.note} placeholder="128 GB, black" /></div>
-        {#if jobError}<p class="text-destructive text-sm" role="alert">{jobError}</p>{/if}
-        <Dialog.Footer class="mt-1"><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>{job.kind === "add" ? "Add" : "Save"}</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "sold"}
-      <Dialog.Header>
-        <Dialog.Title>Sold “{job.item.name}”</Dialog.Title>
-        <Dialog.Description>The money you got is a normal transaction; this only records the price.</Dialog.Description>
-      </Dialog.Header>
-      <form onsubmit={markSold} class="grid gap-3">
-        <input type="hidden" name="id" value={job.item.id} />
-        <div class="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
-          <div class="grid gap-1.5"><Label for="s-price">Sold for ({currencyAlpha(job.item.currency)})</Label><Input id="s-price" name="price" bind:value={f.value} inputmode="decimal" required autofocus /></div>
-          <div class="grid gap-1.5"><Label for="s-day">On</Label><DatePicker id="s-day" name="day" bind:value={f.day} /></div>
-        </div>
-        {#if jobError}<p class="text-destructive text-sm" role="alert">{jobError}</p>{/if}
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" disabled={pending}>Mark as sold</Button></Dialog.Footer>
-      </form>
-    {:else if job?.kind === "delete"}
-      <Dialog.Header>
-        <Dialog.Title>Delete “{job.item.name}”?</Dialog.Title>
-        <Dialog.Description>Its transactions stay. If you sold it, use “Mark as sold” instead.</Dialog.Description>
-      </Dialog.Header>
-      <form onsubmit={remove}>
-        <input type="hidden" name="id" value={job.item.id} />
-        <Dialog.Footer><Button type="button" variant="ghost" onclick={() => (job = null)}>Cancel</Button><Button type="submit" variant="destructive" disabled={pending}>Delete</Button></Dialog.Footer>
-      </form>
-    {/if}
-  </Dialog.Content>
-</Dialog.Root>
+{#if opened}
+  {@const was = opened === "new" ? null : opened}
+  {@const thing = was && (data.items.find((i) => i.id === was.id) ?? was)}
+  {#key opened}
+    <ThingPopup {thing} photo={thing && photos.of(thing)} purchases={data.purchases} currencies={data.currencies} onclosed={() => (opened = null)} />
+  {/key}
+{/if}

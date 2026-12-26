@@ -10,4 +10,4 @@ export const GET: RequestHandler = api(async (event) => {
     select quote, day::text as day, rate::float8 as rate from fx_rate
     where base = ${UAH} order by quote, day`);
   return { rates: r.rows as { quote: number; day: string; rate: number }[] };
-});
+}, { cached: true });

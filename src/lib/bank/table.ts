@@ -25,7 +25,7 @@ export function readTable<C extends string>(lines: string[][], columns: Record<C
         text,
         read(column, parse) {
           const value = parse(text(column));
-          if (value == null) throw new Error(`Line ${top + i + 2}: can't read ${header(column)} “${text(column)}”`);
+          if (value == null) throw new Error(`Can’t read line ${top + i + 2}${text(column) ? `: “${text(column)}”` : ""}`);
           return value;
         },
         raw: Object.fromEntries(headers.map((h, j) => [h, cells[j] ?? ""])),

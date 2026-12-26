@@ -15,9 +15,17 @@ const attribute = (attrs: string, name: string) => new RegExp(`\\b${name}="([^"]
 
 const columnOf = (ref: string) => [...ref.replace(/\d+$/, "")].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
+function unpack(bytes: Uint8Array) {
+  try {
+    return unzipSync(bytes, { filter: (f) => f.name === STRINGS || SHEET.test(f.name) });
+  } catch {
+    return {};
+  }
+}
+
 export function readXlsx(bytes: Uint8Array): string[][] | null {
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return null;
-  const files = unzipSync(bytes, { filter: (f) => f.name === STRINGS || SHEET.test(f.name) });
+  const files = unpack(bytes);
   const sheet = Object.keys(files).filter((name) => SHEET.test(name)).sort()[0];
   if (!sheet) return null;
   const xml = (name: string) => new TextDecoder().decode(files[name]);

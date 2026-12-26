@@ -13,9 +13,11 @@ import {
   type KdfParams,
   type Vault,
 } from "#lib/crypto/index.ts";
-import { api, type VaultInfo } from "#lib/client/api.ts";
-import { keys, newAccount, norm, signedIn } from "#lib/client/keys.svelte.ts";
+import { BadRequest, api } from "#lib/client/api.ts";
+import { KeyError, keys, newAccount, norm, signedIn } from "#lib/client/keys.svelte.ts";
+import { readVault } from "./switch.ts";
 
+const WENT_WRONG = "Something went wrong. Try again.";
 
 export async function derive(password: string, salt: string | Uint8Array, kdf: KdfParams) {
   assertKdfFloor(kdf);
@@ -36,13 +38,9 @@ export async function openWith(wrapped: string, kek: CryptoKey): Promise<Vault> 
   }
 }
 
-export async function vaultInfo(): Promise<VaultInfo> {
-  const v = await api.vault.get();
-  assertKdfFloor(v.kdf);
-  return v;
-}
+export const vaultInfo = () => readVault(api);
 
-export class SignInError extends Error {}
+export class SignInError extends KeyError {}
 
 async function act(path: string, body: FormData, fallback: string): Promise<string> {
   const res = await fetch(path, {
@@ -63,20 +61,21 @@ export async function signIn(email: string, authKey: string): Promise<string> {
   const body = new FormData();
   body.set("email", email);
   body.set("authKey", authKey);
-  const userId = await act("/login", body, "Could not sign in. Try again.");
+  const userId = await act("/login", body, WENT_WRONG);
   signedIn(email);
   return userId;
 }
 
-export async function logIn(email: string, password: string, stage: (s: "signing") => void = () => {}) {
+export async function logIn(email: string, password: string) {
   const address = norm(email);
-  const pre = await api.vault.prelogin(address);
+  const pre = await api.vault.prelogin(address).catch((e) => {
+    throw e instanceof BadRequest ? new SignInError("Enter a valid email") : e;
+  });
   const { authKey, passwordKek } = await derive(password, pre.salt, pre.kdf);
-  stage("signing");
   const body = new FormData();
   body.set("email", address);
   body.set("authKey", authKey);
-  const userId = await act("/login", body, "Could not sign in. Try again.");
+  const userId = await act("/login", body, WENT_WRONG);
   signedIn(address);
   return { userId, email: address, passwordKek };
 }
@@ -90,7 +89,7 @@ export async function register(name: string, email: string, password: string) {
   body.set("salt", b64u(salt));
   body.set("kdf", JSON.stringify(KDF_DEFAULTS));
   body.set("authKey", authKey);
-  const userId = await act("/register", body, "Could not create the account. Try again.");
+  const userId = await act("/register", body, WENT_WRONG);
   newAccount(email);
   return { userId, passwordKek };
 }

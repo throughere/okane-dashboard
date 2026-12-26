@@ -72,9 +72,33 @@ test("every column has its own search", () => {
   expect(names("q=nothing")).toEqual([]);
 });
 
+test("dates can be searched day first", () => {
+  expect(names("qd=04.05.2026")).toEqual(["Employer"]);
+  expect(names("qd=2026-05-04")).toEqual(["Employer"]);
+});
+
+test("accents don't matter", () => {
+  const lines = buildLedger({ docs: docsOf({ puts: [...bank.puts, card, tx(card.id, 980, "2026-05-03", -100, "Lítačka", "Київ")] }), rates: [] });
+  const count = (search: string) => {
+    const page = transactions(lines, { search: new URLSearchParams(search) });
+    return searchTransactions(lines, transactionRows(lines), page).rows.length;
+  };
+  expect(["q=litacka", "q=LÍTAČKA", "qc=Київ", "qc=київ", "q=letacka"].map(count)).toEqual([1, 1, 1, 1, 0]);
+});
+
+test("the amount search knows figures and currencies, and nothing else", () => {
+  const by = (text: string) => names(new URLSearchParams({ qm: text }).toString());
+  for (const text of ["€", "eur", "E"]) expect([text, by(text)]).toEqual([text, ["Bistro"]]);
+  for (const text of ["₴5 000", "5000 uah", "+5,000.00", "₴5.000,00", "5000,0"]) expect([text, by(text)]).toEqual([text, ["Employer"]]);
+  for (const text of ["?!", ">20", "abc 1", "1.3.0", "5000 eur"]) expect([text, by(text)]).toEqual([text, []]);
+  expect(by("+")).toEqual(["Employer"]);
+});
+
 test("amounts are compared in the shown currency and marks add up", () => {
   expect(names("c=980&min=100&max=1500")).toEqual(["Bistro", "Lunch"]);
   expect(names("c=980&min=1308.68&max=1308.68")).toEqual(["Lunch"]);
+  expect(names("c=980&min=1500&max=100")).toEqual(["Bistro", "Lunch"]);
+  expect(find("c=999")).toMatchObject({ show: 980 });
   expect(names("only=note")).toEqual(["Bakery"]);
   expect(names("only=excluded&only=information")).toEqual(["Hold", "Shop"]);
   expect(names("sort=amount:desc")).toEqual(["Employer", "Bakery", "Shop", "Hold", "Bistro", "Lunch"]);
@@ -86,6 +110,7 @@ test("totals skip what is not counted and use each day's rate", () => {
   expect(all).toMatchObject({ show: 980, totals: { transactions: 6, skipped: 2, missing: 0, income: 500000, expense: -182868 } });
   expect(all.totals.own).toEqual([{ currency: 978, income: 0, expense: -1000 }, { currency: 980, income: 500000, expense: -132868 }]);
   expect(find(`account=${euro.id}`)).toMatchObject({ show: 978, totals: { expense: -1000 } });
+  expect(find(`account=${euro.id}&min=400`)).toMatchObject({ show: 980, totals: { expense: -50000 } });
   expect(find(`account=${euro.id}&c=980`)).toMatchObject({ show: 980, totals: { expense: -50000 } });
 });
 
@@ -102,4 +127,17 @@ test("changing only the category keeps the other edits", () => {
   expect(saved.body.edit).toEqual({ note: "birthday cake", category: "Gifts" });
   expect((setCategory(l, { id: cake.id, category: "" }).puts[0] as Put<"transaction">).body.edit).toEqual({ note: "birthday cake", category: "" });
   expect(setCategory(l, { id: cake.id, category: "Food" }).puts).toEqual([]);
+});
+
+test("a dashboard link sets the period, and the period can be changed", () => {
+  const spec = { label: "Spending", counted: true, currency: 980, direction: "out", from: "2026-01-01", to: "2026-12-31" };
+  const open = (more: object = {}, also = "") => {
+    const search = `d=${encodeURIComponent(JSON.stringify({ ...spec, ...more }))}${also}`;
+    return [transactions(l, { search: new URLSearchParams(search) }).filter.period.label, ...names(search)];
+  };
+  expect(open()).toEqual(["2026.01.01 – 12.31", "Bistro", "Lunch", "Bakery"]);
+  expect(open({ group: "month", key: "2026-04" })).toEqual(["April 2026", "Bakery"]);
+  expect(open({ group: "month", key: "2026-04" }, "&p=all")).toEqual(["All time", "Bistro", "Lunch", "Bakery"]);
+  expect(open({ from: "2026-01-01", to: "2026-06-15" })[0]).toBe("This year");
+  expect(open({ from: null, to: "2026-05-03" })).toEqual(["Until 2026.05.03", "Lunch", "Bakery"]);
 });

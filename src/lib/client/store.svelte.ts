@@ -13,12 +13,13 @@ export const ORDER: Kind[] = [
 export const CHUNK = 500;
 export const CHUNK_BYTES = 4 * 1024 * 1024;
 const BATCH = 250;
+const IDS = 100;
 
 export type Status = "idle" | "loading" | "locked" | "ready" | "error";
 
 export class Stale extends Error {
-  constructor(public ids: string[]) {
-    super("This was changed somewhere else. The latest version is loaded now; try again.");
+  constructor(public ids: string[], public repeated = false) {
+    super("This was changed on another device. Try again.");
   }
 }
 
@@ -100,6 +101,10 @@ export class DataStore {
     return n;
   }
 
+  ids(state: State): string[] {
+    return [...this.#states].filter(([, s]) => s === state).map(([id]) => id);
+  }
+
   load(): Promise<boolean> {
     return (this.#loading ??= this.#load().finally(() => (this.#loading = null)));
   }
@@ -113,39 +118,11 @@ export class DataStore {
     this.error = null;
     try {
       const [list, rates] = await Promise.all([this.#api.docs.list(), this.#api.rates.list()]);
-      this.#keys.observe(list.mode);
-      if (list.docs.some((d) => d.body === "sealed") && !this.#keys.vault) {
+      if (!(await this.#take(list))) {
         this.status = "locked";
         return false;
       }
-      const ctx = this.#keys.ctx();
-      const docs = new Map<string, Put>();
-      const revs = new Map<string, number>();
-      const states = new Map<string, State>();
-      const broken: string[] = [];
-      const total = list.docs.length;
-      this.progress = { done: 0, total };
-      for (let i = 0; i < total; i += BATCH) {
-        const part = list.docs.slice(i, i + BATCH);
-        const out = await Promise.allSettled(part.map((w) => decode(w, ctx)));
-        out.forEach((r, j) => {
-          const w = part[j];
-          if (r.status === "fulfilled") {
-            docs.set(w.id, r.value);
-            revs.set(w.id, w.rev);
-            states.set(w.id, w.body);
-          } else if (r.reason instanceof ReloadRequired) throw r.reason;
-          else broken.push(w.id);
-        });
-        this.progress = { done: i + part.length, total };
-        await tick();
-      }
-      this.#docs = docs;
-      this.#revs = revs;
-      this.#states = states;
-      this.broken = broken;
       this.rates = rates.rates;
-      this.#publish();
       this.status = "ready";
       return true;
     } catch (e) {
@@ -153,6 +130,39 @@ export class DataStore {
       this.error = e;
       throw e;
     }
+  }
+
+  async #take(list: { mode: Mode; docs: WireDoc[] }): Promise<boolean> {
+    this.#keys.observe(list.mode);
+    if (list.docs.some((d) => d.body === "sealed") && !this.#keys.vault) return false;
+    const ctx = this.#keys.ctx();
+    const docs = new Map<string, Put>();
+    const revs = new Map<string, number>();
+    const states = new Map<string, State>();
+    const broken: string[] = [];
+    const total = list.docs.length;
+    this.progress = { done: 0, total };
+    for (let i = 0; i < total; i += BATCH) {
+      const part = list.docs.slice(i, i + BATCH);
+      const out = await Promise.allSettled(part.map((w) => decode(w, ctx)));
+      out.forEach((r, j) => {
+        const w = part[j];
+        if (r.status === "fulfilled") {
+          docs.set(w.id, r.value);
+          revs.set(w.id, w.rev);
+          states.set(w.id, w.body);
+        } else if (r.reason instanceof ReloadRequired) throw r.reason;
+        else broken.push(w.id);
+      });
+      this.progress = { done: i + part.length, total };
+      await tick();
+    }
+    this.#docs = docs;
+    this.#revs = revs;
+    this.#states = states;
+    this.broken = broken;
+    this.#publish();
+    return true;
   }
 
   #publish() {
@@ -168,16 +178,22 @@ export class DataStore {
     return next;
   }
 
-  commit(c: Change, opts: { as?: State } = {}): Promise<Record<string, number>> {
-    return this.#enqueue(() => this.#commit(c, opts));
+  commit(c: Change | (() => Change), opts: { as?: State } = {}): Promise<Record<string, number>> {
+    return this.#enqueue(() => this.#commit(typeof c === "function" ? c() : c, opts));
   }
 
   run(fn: (l: Ledger) => Change | Promise<Change>, opts: { as?: State } = {}): Promise<Change> {
-    return this.#enqueue(async () => {
+    const once = async () => {
       const c = await fn(this.ledger);
       if (c.puts.length || c.deletes.length) await this.#commit(c, opts);
       return c;
-    });
+    };
+    return this.#enqueue(() =>
+      once().catch((e) => {
+        if (e instanceof Stale && e.repeated) return once();
+        throw e;
+      }),
+    );
   }
 
   async #commit(c: Change, opts: { as?: State }): Promise<Record<string, number>> {
@@ -206,8 +222,10 @@ export class DataStore {
       } catch (e) {
         if (e instanceof Conflict) {
           const ids = e.ids.length ? e.ids : [...b.puts.map(([p]) => p.id), ...b.deletes];
-          await this.#reload(ids);
-          throw new Stale(ids);
+          const added = b.puts.some(([p]) => !this.#revs.has(p.id) && ids.includes(p.id));
+          if (added) await this.#take(await this.#api.docs.list());
+          else await this.#reload(ids);
+          throw new Stale(ids, added || b.deletes.some((id) => !this.#revs.has(id)));
         }
         throw e;
       }
@@ -261,8 +279,8 @@ export class DataStore {
     const ctx = this.#keys.ctx();
     const found = new Map<string, WireDoc>();
     let mode: Mode | null = null;
-    for (const part of chunk([...new Set(ids)], CHUNK)) {
-      const r = await this.#api.docs.page({ ids: part, limit: CHUNK });
+    for (const part of chunk([...new Set(ids)], IDS)) {
+      const r = await this.#api.docs.page({ ids: part, limit: IDS });
       mode = r.mode;
       for (const w of r.docs) found.set(w.id, w);
     }

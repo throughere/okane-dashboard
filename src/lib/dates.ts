@@ -13,3 +13,10 @@ export function formatDate(day: string, format: DateFormat): string {
   const parts: Record<string, string> = { YYYY: y, MMM: MONTHS[+m - 1], MM: m, DD: d, D: String(+d) };
   return format.replace(/YYYY|MMM|MM|DD|D/g, (p) => parts[p]);
 }
+
+export function formatRange(from: string, to: string, format: DateFormat): string {
+  if (from === to) return formatDate(from, format);
+  const bare = (from.slice(0, 4) === to.slice(0, 4) ? format.replace(/^YYYY[.-]|[./ ]YYYY$/, "") : format) as DateFormat;
+  const yearFirst = format.startsWith("YYYY");
+  return `${formatDate(from, yearFirst ? format : bare)} – ${formatDate(to, yearFirst ? bare : format)}`;
+}

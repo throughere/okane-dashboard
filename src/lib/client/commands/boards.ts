@@ -1,4 +1,4 @@
-import { isDisplayCurrency } from "#lib/currency.ts";
+import { UAH, isDisplayCurrency } from "#lib/currency.ts";
 import { WIDTHS, chartWidth } from "#lib/catalog.ts";
 import { listDashboards, listPlacements, seedBoard } from "#lib/engine/boards.ts";
 import type { Ledger, Widget } from "#lib/engine/ledger.ts";
@@ -27,15 +27,19 @@ export function ensureDefaultDashboard(s: Source): Change {
   return change(puts, [], undefined, board.id);
 }
 
-export function createDashboard(s: Source, input: { name?: unknown }): Change {
+export function createDashboard(s: Source, input: { id?: string; name?: unknown }): Change {
   const l = ledgerOf(s);
+  const name = text(input.name);
+  if (!name) fail("Enter a name", "name");
+  const made = l.dashboards.find((d) => d.id === input.id);
+  if (made) return change(made.body.name === name ? [] : [patch("dashboard", made, { name })], [], "Dashboard added", made.id);
   const d = put("dashboard", {
-    name: text(input.name) || "Untitled",
+    name,
     range: null,
-    currency: 980,
+    currency: listDashboards(l)[0]?.body.currency ?? UAH,
     sort: l.dashboards.length,
     isDefault: false,
-  });
+  }, { id: input.id });
   return change([d], [], "Dashboard added", d.id);
 }
 
@@ -43,7 +47,7 @@ export function renameDashboard(s: Source, input: { id: unknown; name: unknown }
   const l = ledgerOf(s);
   const b = boardOf(l, input.id);
   const name = text(input.name);
-  if (!name) fail("Name cannot be empty");
+  if (!name) fail("Enter a name", "name");
   return change([patch("dashboard", b, { name })], [], "Renamed");
 }
 
@@ -62,8 +66,8 @@ export function setDashboardRange(s: Source, input: { id: unknown; range?: unkno
   const from = text(input.from);
   const to = text(input.to);
   const range = from || to ? staticRange(from, to) : parseRange(text(input.range));
-  if (!range) fail("Not a valid date");
-  return change([patch("dashboard", b, { range })], [], "Range updated");
+  if (!range) fail("Enter a date");
+  return change([patch("dashboard", b, { range })], [], "Period changed");
 }
 
 export function setDashboardCurrency(s: Source, input: { id: unknown; currency: unknown }): Change {
@@ -71,7 +75,7 @@ export function setDashboardCurrency(s: Source, input: { id: unknown; currency: 
   const b = boardOf(l, input.id);
   const cur = Number(text(input.currency));
   if (!isDisplayCurrency(cur)) fail("Unknown currency");
-  return change([patch("dashboard", b, { currency: cur })], [], "Currency updated");
+  return change([patch("dashboard", b, { currency: cur })], [], "Currency changed");
 }
 
 function placementOf(l: Ledger, id: string) {
@@ -110,15 +114,14 @@ export function setPlacementWidth(s: Source, input: { id: unknown; w: unknown })
 export function removePlacement(s: Source, input: { id: unknown }): Change {
   const l = ledgerOf(s);
   const id = uuid(input.id);
-  return change([], placementOf(l, id) ? [id] : [], "Removed from this dashboard");
+  return change([], placementOf(l, id) ? [id] : [], "Removed");
 }
 
-function place(l: Ledger, widget: { id: string } | null, dashboardId: string, opts: { w?: number; after?: string } = {}): Change {
-  if (!widget) fail("Widget not found");
+function place(l: Ledger, widget: { id: string }, dashboardId: string, opts: { w: number; after?: string }): Change {
   const board = l.dashboards.find((d) => d.id === dashboardId) ?? fail("Dashboard not found");
   const list = listPlacements(l, board.id);
-  if (l.placements.some((p) => p.parentId === board.id && p.refId === widget!.id)) fail("Already on that board");
-  const p = put("placement", { sort: list.length, w: opts.w ?? 6 }, { parentId: board.id, refId: widget!.id });
+  if (l.placements.some((p) => p.parentId === board.id && p.refId === widget.id)) fail(`Already on ${board.body.name}`);
+  const p = put("placement", { sort: list.length, w: opts.w }, { parentId: board.id, refId: widget.id });
   const puts: Put[] = [p];
   if (opts.after) {
     const ids = list.map((x) => x.id);
@@ -130,26 +133,11 @@ function place(l: Ledger, widget: { id: string } | null, dashboardId: string, op
 
 export function placeWidget(s: Source, input: { widgetId: unknown; dashboardId: unknown; w?: unknown; after?: unknown }): Change {
   const l = ledgerOf(s);
-  const widgetId = uuid(input.widgetId);
-  const dashboardId = uuid(input.dashboardId);
-  const w = input.w === undefined ? undefined : width(input.w);
-  return place(l, l.widgetById.get(widgetId) ?? null, dashboardId, { w, after: text(input.after) || undefined });
+  const widget = l.widgetById.get(uuid(input.widgetId)) ?? fail("Widget not found");
+  const board = boardOf(l, input.dashboardId);
+  const w = text(input.w) ? width(input.w) : chartWidth(parseConfig(widget.body.config).chart);
+  return { ...place(l, widget, board.id, { w, after: text(input.after) || undefined }), message: `Added to ${board.body.name}` };
 }
-
-export const addExisting = (s: Source, input: { widgetId: unknown; dashboardId: unknown }): Change => ({
-  ...placeWidget(s, { widgetId: input.widgetId, dashboardId: input.dashboardId }),
-  message: "Added",
-});
-
-export const copyTo = (s: Source, input: { widgetId: unknown; dashboardId: unknown; w?: unknown }): Change => ({
-  ...placeWidget(s, { ...input, w: input.w ?? "" }),
-  message: "Also shown on the other dashboard",
-});
-
-export const addTo = (s: Source, input: { widgetId: unknown; dashboardId: unknown; w?: unknown }): Change => ({
-  ...placeWidget(s, { ...input, w: input.w ?? "" }),
-  message: "Added to the dashboard",
-});
 
 export function movePlacement(s: Source, input: { id: unknown; dashboardId: unknown }): Change {
   const l = ledgerOf(s);
@@ -158,8 +146,8 @@ export function movePlacement(s: Source, input: { id: unknown; dashboardId: unkn
   const board = l.dashboards.find((d) => d.id === dashboardId) ?? fail("Dashboard not found");
   const moving = placementOf(l, id) ?? fail("Not found");
   const there = listPlacements(l, board.id);
-  if (there.some((p) => p.widgetId === moving.refId)) fail("Already on that board");
-  return change([patch("placement", moving, { sort: there.length }, { parentId: board.id })], [], "Moved to the other dashboard");
+  if (there.some((p) => p.widgetId === moving.refId)) fail(`Already on ${board.body.name}`);
+  return change([patch("placement", moving, { sort: there.length }, { parentId: board.id })], [], `Moved to ${board.body.name}`);
 }
 
 function copyOf(w: Widget) {
@@ -185,34 +173,35 @@ export function duplicateOnBoard(s: Source, input: { widgetId: unknown; dashboar
 export function deleteWidget(s: Source, input: { widgetId: unknown }): Change {
   const l = ledgerOf(s);
   const id = text(input.widgetId);
-  return change([], isUuid(id) && l.widgetById.has(id) ? [id] : [], "Deleted everywhere");
+  return change([], isUuid(id) && l.widgetById.has(id) ? [id] : [], "Deleted");
 }
 
 function readConfig(v: unknown): ReportConfig {
   try {
     return parseConfig(typeof v === "string" ? JSON.parse(v) : v);
   } catch {
-    return fail("The widget settings could not be read");
+    return fail("The widget couldn’t be read");
   }
 }
 
 export function saveReport(
   s: Source,
-  input: { id: string; name: unknown; dashboardId: unknown; config: unknown; w?: unknown; asCopy?: unknown },
+  input: { id: string; as?: string; name: unknown; dashboardId: unknown; config: unknown; w?: unknown },
 ): Change {
   const l = ledgerOf(s);
   const name = text(input.name);
-  if (!name) fail("Give the widget a name");
+  if (!name) fail("Enter a name", "name");
   const dashboardId = uuid(input.dashboardId);
   const config = readConfig(input.config);
   const w = Number(text(input.w));
   const valid = WIDTHS.some((x) => x.w === w);
-  if (input.id === "new" || input.asCopy === true || text(input.asCopy) === "1") {
-    const widget = put("widget", { name, config, updatedAt: now() });
+  const existing = l.widgetById.get(input.id === "new" ? (input.as ?? "") : input.id);
+  if (!existing) {
+    if (input.id !== "new") fail("Widget not found");
+    const widget = put("widget", { name, config, updatedAt: now() }, { id: input.as });
     const placed = place(l, widget, dashboardId, { w: valid ? w : chartWidth(config.chart) });
     return { ...merge(change([widget]), placed), message: "Saved", id: widget.id };
   }
-  const existing = (isUuid(input.id) && l.widgetById.get(input.id)) || fail("Widget not found");
   const puts: Put[] = [patch("widget", existing, { name, config, updatedAt: now() })];
   const p = listPlacements(l, dashboardId).find((x) => x.widgetId === existing.id);
   if (p && valid && w !== p.w) puts.push(patch("placement", placementOf(l, p.id)!, { w }));

@@ -7,6 +7,7 @@
     tone = "auto",
     size = "sm",
     whole = false,
+    text,
     class: klass = "",
   }: {
     value: number;
@@ -14,11 +15,13 @@
     tone?: "auto" | "income" | "expense" | "plain";
     size?: "xs" | "sm" | "lg" | "display";
     whole?: boolean;
+    text?: string;
     class?: string;
   } = $props();
 
   const colour = $derived(
     tone === "plain" ? "text-foreground"
+      : value === 0 ? "text-muted-foreground"
       : tone === "income" || (tone !== "expense" && value > 0) ? "text-[var(--viz-income)]"
       : tone === "expense" || value < 0 ? "text-[var(--viz-expense)]"
       : "text-muted-foreground",
@@ -33,4 +36,4 @@
   );
 </script>
 
-<span class="num {sizing} {colour} {klass}">{formatMoney(value, currency, whole)}</span>
+<span class="num {sizing} {colour} {klass}">{text ?? formatMoney(value, currency, whole)}</span>

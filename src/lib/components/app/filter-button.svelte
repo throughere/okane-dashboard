@@ -2,8 +2,10 @@
   import type { Snippet } from "svelte";
   import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
   import XIcon from "@lucide/svelte/icons/x";
+  import { cn } from "#lib/utils.ts";
 
   let {
+    ref = $bindable(null),
     props,
     label,
     name,
@@ -11,33 +13,47 @@
     hint,
     full = false,
     lead,
+    class: klass = "",
     onclear,
   }: {
-    props: Record<string, unknown>;
+    ref?: HTMLElement | null;
+    props?: Record<string, unknown>;
     label: string;
     name: string;
     active: boolean;
     hint?: string;
     full?: boolean;
     lead?: Snippet;
+    class?: string;
     onclear: () => void;
   } = $props();
 
-  const FOCUS = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+  const inner = $derived(`flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left whitespace-nowrap outline-none pl-2.5 ${active ? "pr-1" : "pr-2"}`);
 </script>
 
+{#snippet content()}
+  {@render lead?.()}
+  <span class="num min-w-0 flex-1 truncate {active ? 'font-medium' : ''}">{label}</span>
+  {#if !active}<ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />{/if}
+{/snippet}
+
 <div
-  class="flex h-8 min-w-0 items-center rounded-lg border text-[0.9375rem] transition-colors {full ? 'w-full' : 'max-w-52 shrink-0'} {active
-    ? 'border-ring bg-accent'
-    : 'border-input dark:bg-input/30 hover:bg-muted dark:hover:bg-input/50'}"
+  bind:this={ref}
+  data-slot="filter-button"
+  class={cn(
+    "flex min-w-0 items-center rounded-md border text-[0.9375rem] transition-colors has-[button:first-child:focus-visible]:border-ring has-[button:first-child:focus-visible]:ring-1 has-[button:first-child:focus-visible]:ring-ring",
+    full ? "h-10 w-full" : "h-8 max-w-72 shrink-0 pointer-coarse:h-9",
+    active ? "border-ring bg-accent" : "border-input dark:bg-input/30 hover:bg-muted dark:hover:bg-input/50",
+    klass,
+  )}
 >
-  <button {...props} type="button" title={hint} class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg text-left whitespace-nowrap {active ? 'pr-1' : 'pr-2'} pl-2.5 {FOCUS}">
-    {@render lead?.()}
-    <span class="num min-w-0 flex-1 truncate {active ? 'font-medium' : ''}">{label}</span>
-    {#if !active}<ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />{/if}
-  </button>
+  {#if props}
+    <button {...props} type="button" title={hint} class={inner}>{@render content()}</button>
+  {:else}
+    <span title={hint} class={inner}>{@render content()}</span>
+  {/if}
   {#if active}
-    <button type="button" class="text-muted-foreground hover:text-foreground grid h-full w-7 shrink-0 place-items-center rounded-lg {FOCUS}" aria-label="Clear {name}" title="Clear {name}" onclick={onclear}>
+    <button type="button" class="text-muted-foreground hover:text-foreground grid h-full shrink-0 place-items-center rounded-md {full ? 'w-10' : 'w-7 pointer-coarse:w-9'}" aria-label="Clear {name}" title="Clear {name}" onclick={onclear}>
       <XIcon class="size-3.5" />
     </button>
   {/if}
