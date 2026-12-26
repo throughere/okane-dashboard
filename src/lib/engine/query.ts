@@ -198,7 +198,7 @@ export function accountTotals(l: Ledger) {
 }
 
 export function drillIds(l: Ledger, d: DrillSpec) {
-  if (d.rule) return { ids: l.txs.filter((t) => t.rule?.ruleId === d.rule).map((t) => t.id), currency: null };
+  if (d.rule) return { ids: l.txs.filter((t) => t.rule?.ruleIds.includes(d.rule!)).map((t) => t.id), currency: null };
   const group = isGroupKey(d.group) ? d.group : null;
   const shift = d.shift && Number.isFinite(d.shift.start) && Number.isFinite(d.shift.end) ? d.shift : undefined;
   const currency = isDisplayCurrency(Number(d.currency)) ? Number(d.currency) : UAH;

@@ -9,6 +9,7 @@
   import { toggleRule } from "#lib/client/commands/index.ts";
   import { hash } from "#lib/client/hash-params.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
+  import AppSelect from "#lib/components/app/app-select.svelte";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
   import ColumnSearch from "#lib/components/app/column-search.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
@@ -28,7 +29,7 @@
   type View = "all" | "unused" | "off";
 
   const data = $derived(pages.rules(db.ledger));
-  const rules = $derived(data.rules.toSorted((a, b) => a.priority - b.priority || a.name.localeCompare(b.name, "en", { numeric: true })));
+  const rules = $derived(data.rules);
   const ordered = $derived(rules.length > 1 && rules[0].priority !== rules[rules.length - 1].priority);
   const looks = $derived(new Map(data.categories.map((c) => [c.name, c])));
   const phone = new IsMobile(1024);
@@ -38,7 +39,7 @@
   let editing = $state<Rule | "new" | null>(null);
   let view = $state<View>("all");
   let search = $state(hash.get("then") ?? "");
-  const find = $state({ name: "", when: "", then: hash.get("then") ?? "" });
+  const find = $state({ on: "", priority: "", name: "", when: "", then: hash.get("then") ?? "" });
   const switching = new SvelteMap<string, { enabled: boolean }>();
   const kept = new SvelteSet<string>();
 
@@ -48,16 +49,23 @@
     unused: (r) => r.enabled && !r.matched,
     off: (r) => !r.enabled,
   };
-  const views = $derived((["all", "unused", "off"] as const).map((v) => ({ value: v, label: { all: "All", unused: "Unused", off: "Off" }[v], count: rules.filter(IN[v]).length })));
+  const views = $derived((narrow ? (["all", "unused", "off"] as const) : (["all", "unused"] as const)).map((v) => ({ value: v, label: { all: "All", unused: "Unused", off: "Off" }[v], count: rules.filter(IN[v]).length })));
 
   const visible = $derived(
     rules.filter((r) => {
-      if (!IN[view](r) && !kept.has(r.id)) return false;
+      const stays = kept.has(r.id);
+      if (!stays && !(narrow || view !== "off" ? IN[view](r) : true)) return false;
       const name = r.name, when = whenText(data, r), then = thenText(r);
-      return narrow ? hasWords(`${name} ${when} ${then}`, search) : hasWords(name, find.name) && hasWords(when, find.when) && hasWords(then, find.then);
+      if (narrow) return hasWords(`${name} ${when} ${then}`, search);
+      if (!stays && find.on && r.enabled !== (find.on === "on")) return false;
+      if (ordered && !String(r.priority).startsWith(find.priority.trim())) return false;
+      return hasWords(name, find.name) && hasWords(when, find.when) && hasWords(then, find.then);
     }),
   );
-  const matched = $derived(visible.reduce((n, r) => n + r.matched, 0));
+  const matched = $derived.by(() => {
+    const ids = new Set(visible.map((r) => r.id));
+    return db.ledger.txs.filter((t) => t.rule?.ruleIds.some((id) => ids.has(id))).length;
+  });
 
   async function toggle(r: Rule, enabled: boolean) {
     kept.add(r.id);
@@ -71,8 +79,9 @@
     if (!(e.target as Element).closest("a, [data-switch]")) editing = r;
   }
 
+  const ON = [{ value: "", label: "All" }, { value: "on", label: "On" }, { value: "off", label: "Off" }];
   const FIRST = 2;
-  const COLUMNS = $derived(ordered ? "grid grid-cols-[3.5rem_4.25rem_minmax(0,0.9fr)_minmax(0,2fr)_minmax(0,1.35fr)_8rem]" : "grid grid-cols-[3.5rem_minmax(0,0.9fr)_minmax(0,2fr)_minmax(0,1.35fr)_8rem]");
+  const COLUMNS = $derived(ordered ? "grid grid-cols-[3.75rem_4.75rem_minmax(0,0.9fr)_minmax(0,2fr)_minmax(0,1.35fr)_8rem]" : "grid grid-cols-[3.75rem_minmax(0,0.9fr)_minmax(0,2fr)_minmax(0,1.35fr)_8rem]");
   const CELL = "flex min-w-0 items-center gap-2 leading-6";
   const WRAP = "flex min-w-0 flex-wrap content-center items-center gap-x-2 gap-y-1 overflow-hidden py-1.5 leading-6";
 </script>
@@ -81,7 +90,7 @@
 
 <PageChrome
   title="Rules"
-  help={{ title: "Rules", body: ["If two rules match, the one with the lower order counts, or the older one. Your own changes always stay."] }}
+  help={{ title: "Rules", body: ["Rules run one after another, lowest priority number first. Each one sees what the earlier ones changed, but can’t change it again. Your own changes always stay."] }}
   controls={rules.length ? controls : undefined}
   fillControls
 >
@@ -146,7 +155,7 @@
         <button type="button" class="focus-visible:ring-ring truncate rounded-sm text-left leading-7 font-medium outline-none focus-visible:ring-2">{r.name}</button>
         {@render amount(r, "num -my-1 min-w-9 py-1 text-right leading-7")}
         <span class="text-muted-foreground col-start-2 line-clamp-2 text-xs break-words">{whenText(data, r)}</span>
-        {#if ordered}<span class="text-muted-foreground num text-right text-xs">Order {r.priority}</span>{/if}
+        {#if ordered}<span class="text-muted-foreground num text-right text-xs">Priority {r.priority}</span>{/if}
         <span class="col-span-2 col-start-2 mt-1 flex min-w-0 items-center gap-2">{@render then(r)}</span>
       </div>
     {:else}
@@ -165,16 +174,18 @@
       <table class="table-lines flex min-h-full flex-col text-[0.9375rem]">
         <thead class="bg-card sticky top-0 z-10">
           <tr class="{COLUMNS} h-10 border-b">
-            <td></td>
-            {#if ordered}<td></td>{/if}
+            <td class="hover:bg-muted/50 relative p-0! {find.on ? 'bg-accent' : ''}">
+              <AppSelect options={ON} bind:value={find.on} label="On or off" onchange={() => kept.clear()} class="absolute inset-0 h-full! rounded-none border-0 bg-transparent! justify-center px-0 pt-2.5 [&>svg]:hidden text-[0.9375rem] focus-visible:ring-inset {find.on ? '' : 'text-muted-foreground'}" />
+            </td>
+            {#if ordered}<ColumnSearch bind:value={find.priority} label="priority" tight class="px-1 text-center" />{/if}
             <ColumnSearch bind:value={find.name} label="rule" class="px-3" />
             <ColumnSearch bind:value={find.when} label="when" class="px-3" />
             <ColumnSearch bind:value={find.then} label="then" class="px-3" />
             <td></td>
           </tr>
           <tr class="{COLUMNS} th h-10 border-b">
-            <th class="{CELL} justify-center font-medium">On</th>
-            {#if ordered}<th class="{CELL} justify-end font-medium">Order</th>{/if}
+            <th class="{CELL} justify-center pl-3 font-medium">On</th>
+            {#if ordered}<th class="{CELL} justify-center font-medium">Priority</th>{/if}
             <th class="{CELL} font-medium">Rule</th>
             <th class="{CELL} font-medium">When</th>
             <th class="{CELL} font-medium">Then</th>
@@ -184,8 +195,8 @@
         <tbody class="flex flex-1 flex-col">
           {#each visible as r (r.id)}
             <tr class="{COLUMNS} hover:bg-muted/50 min-h-10 shrink-0 cursor-pointer border-b transition-colors {isOn(r) ? '' : 'text-muted-foreground'}" onclick={(e) => press(e, r)}>
-              <td class="{CELL} justify-center" data-switch>{@render power(r)}</td>
-              {#if ordered}<td class="{CELL} num text-muted-foreground justify-end">{r.priority}</td>{/if}
+              <td class="{CELL} justify-center pl-3" data-switch>{@render power(r)}</td>
+              {#if ordered}<td class="{CELL} num text-muted-foreground justify-center">{r.priority}</td>{/if}
               <td class={CELL}>
                 <button type="button" title={r.name} class="focus-visible:ring-ring min-w-0 truncate rounded-sm text-left font-medium outline-none focus-visible:ring-2">{r.name}</button>
               </td>
@@ -202,7 +213,7 @@
         </tbody>
         <tfoot class="bg-card sticky bottom-0 z-10">
           <tr class="{COLUMNS} bg-muted/50 num h-11 border-t font-semibold">
-            <td class="{CELL} {ordered ? 'col-span-3' : 'col-span-2'} pl-4">Total</td>
+            <td class="{CELL} {ordered ? 'col-span-3' : 'col-span-2'}"><span class="w-[3.75rem] shrink-0 text-center">Total</span></td>
             <td class="{CELL} text-muted-foreground font-normal">{count(visible.length, "rule")}</td>
             <td></td>
             <td class="{CELL} justify-end pr-4">{matched.toLocaleString("en-GB")}</td>

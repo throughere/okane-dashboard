@@ -114,9 +114,9 @@ Change (add --dry to see what would change, without saving)
       --when "payee contains silpo" [--when ...] [--any]
   rules add              all conditions must match, or any of them with --any
       --name <name> --when "payee contains silpo" [--when ...] [--any]
-      --category <name> --payee <new name> --left-out --order 100 --on no
+      --category <name> --payee <new name> --left-out --priority 100 --on no
   rules set <rule>       only what you add changes
-      --name <name> --order 10 --on yes|no --any|--all
+      --name <name> --priority 10 --on yes|no --any|--all
       --when "payee contains silpo" [--when ...]   replaces all conditions
       --category <name> --payee <new name> --left-out yes|no
   rules enable <rule>
@@ -662,7 +662,7 @@ const CATEGORY = { name: { type: "string" }, group: { type: "string" }, icon: { 
 
 const RULE = {
   name: { type: "string" }, when: { type: "string", multiple: true }, any: { type: "boolean" }, all: { type: "boolean" }, category: { type: "string" },
-  payee: { type: "string" }, "left-out": { type: "string" }, order: { type: "string" }, on: { type: "string" },
+  payee: { type: "string" }, "left-out": { type: "string" }, priority: { type: "string" }, on: { type: "string" },
 } as const;
 
 const COMMANDS: Record<string, Command> = {
@@ -809,7 +809,7 @@ const COMMANDS: Record<string, Command> = {
       const b = t.doc.body;
       const json = {
         ...txRow(t),
-        rule: t.rule?.ruleId ? ruleName(ruleOf(s.ledger, t.rule.ruleId)) : null,
+        rules: s.ledger.rules.filter((r) => t.rule?.ruleIds.includes(r.id)).map(ruleName),
         edited: t.edited,
         bank: { date: pgStamp(Date.parse(b.date)), amount: money(b.amount, b.currency), payee: b.description, category: b.category, mcc: b.mcc, status: b.status },
         edit: b.edit && Object.fromEntries(Object.entries(b.edit).map(([k, v]) => [jsonName(k), v])),
@@ -821,7 +821,7 @@ const COMMANDS: Record<string, Command> = {
         ["Paid in", b.originalCurrency != null && b.originalCurrency !== t.currency ? sumText(b.originalAmount ?? 0, b.originalCurrency) : null],
         ["Payee", json.payee || EMPTY.payee],
         ["Category", json.category ?? EMPTY.category],
-        ["Rule", json.rule],
+        [json.rules.length > 1 ? "Rules" : "Rule", json.rules.join(", ")],
         ["Account", t.account.label],
         ["Note", json.note],
         ["Left out", t.excluded ? "yes" : null],
@@ -1023,13 +1023,13 @@ const COMMANDS: Record<string, Command> = {
       const r = pages.rules(s.ledger);
       const rows = r.rules.map(ruleRowOf);
       const shown = r.rules.map((x) => ({
-        rule: x.name, on: x.enabled, order: x.priority, transactions: x.matched, id: x.id,
+        rule: x.name, on: x.enabled, priority: x.priority, transactions: x.matched, id: x.id,
         when: x.conditions.map(conditionText).join(x.match === "any" ? " or " : " and "),
         sets: [x.set_category, x.set_description && `payee ${x.set_description}`, x.set_excluded && "left out"].filter(Boolean).join(", "),
       }));
       return {
         json: { rules: rows, uncategorisedLeft: r.unmatched },
-        text: `${rows.length ? table(shown, ["rule", "when", "sets", "transactions", "order", "on", "id"]) : "No rules yet"}\nUncategorised: ${count(r.unmatched, "transaction")}`,
+        text: `${rows.length ? table(shown, ["rule", "when", "sets", "transactions", "priority", "on", "id"]) : "No rules yet"}\nUncategorised: ${count(r.unmatched, "transaction")}`,
       };
     },
   },
@@ -1046,7 +1046,7 @@ const COMMANDS: Record<string, Command> = {
         json,
         text: details([
           ["Rule", x.name], ["When", x.conditions.map(conditionText).join(x.match === "any" ? " or " : " and ")], ["Category", x.set_category],
-          ["Payee", x.set_description], ["Left out", x.set_excluded ? "yes" : null], ["Order", x.priority], ["On", x.enabled ? "yes" : "no"],
+          ["Payee", x.set_description], ["Left out", x.set_excluded ? "yes" : null], ["Priority", x.priority], ["On", x.enabled ? "yes" : "no"],
           ["Transactions", x.matched.toLocaleString("en-GB")], ["ID", x.id],
         ]),
       };
@@ -1059,7 +1059,7 @@ const COMMANDS: Record<string, Command> = {
       return said(await write(s, createRule(s.ledger, {
         name: values.name, conditions: conditionsOf(values.when), match: matchOf(values),
         setCategory: values.category && categoryOf(s.ledger, values.category).body.name, setDescription: values.payee,
-        setExcluded: yesNo(values["left-out"], "left-out"), priority: values.order, enabled: yesNo(values.on, "on"),
+        setExcluded: yesNo(values["left-out"], "left-out"), priority: values.priority, enabled: yesNo(values.on, "on"),
       }), dry));
     },
   },
@@ -1072,7 +1072,7 @@ const COMMANDS: Record<string, Command> = {
         id, name: values.name ?? b.name, conditions: values.when ? conditionsOf(values.when) : (b.conditions ?? []), match: matchOf(values) ?? b.match,
         setCategory: values.category ? categoryOf(s.ledger, values.category).body.name : (values.category ?? b.setCategory),
         setDescription: values.payee ?? b.setDescription, setExcluded: yesNo(values["left-out"], "left-out") ?? b.setExcluded,
-        priority: values.order ?? b.priority, enabled: yesNo(values.on, "on"),
+        priority: values.priority ?? b.priority, enabled: yesNo(values.on, "on"),
       }), dry));
     },
   },
@@ -1444,7 +1444,7 @@ const GLOBAL = {
 } as const;
 
 const RENAMED: Record<string, string> = {
-  "--hidden": "--left-out", "--hide": "--left-out", "--rename": "--payee", "--description": "--payee", "--priority": "--order", "--color": "--colour",
+  "--hidden": "--left-out", "--hide": "--left-out", "--rename": "--payee", "--description": "--payee", "--order": "--priority", "--color": "--colour",
 };
 
 const VALUED = new Set(Object.entries({ ...GLOBAL, ...LOGIN, ...Object.assign({}, ...Object.values(COMMANDS).map((c) => c.options ?? {})) })

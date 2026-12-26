@@ -402,14 +402,30 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(named({ setExcluded: true })).toBe("Left out");
   });
 
+  test("rules: each one sees what the earlier ones changed", () => {
+    const t = l.txs.find((x) => !x.rule && !x.doc.body.edit && x.description)!;
+    const when = (value: string) => [{ field: "description", op: "equals", value }];
+    const renamed = apply(store, c.createRule(l, { name: "Rename", priority: 1, conditions: when(t.description!), setDescription: "Shop two" }));
+    const draft = { name: "Sort", priority: 2, conditions: when("shop two"), setCategory: "Pets" };
+    const found = c.ruleTransactions(renamed, draft).rows;
+    expect(found.map((r) => r.tx.id)).toContain(t.id);
+    expect(found[0].payee).toBe("Shop two");
+    const both = buildLedger(apply(renamed, c.createRule(renamed, draft)));
+    expect(both.txById.get(t.id)).toMatchObject({ description: "Shop two", category: "Pets" });
+    expect(both.txById.get(t.id)!.rule!.ruleIds).toHaveLength(2);
+    const early = buildLedger(apply(renamed, c.createRule(renamed, { ...draft, priority: 0 })));
+    expect(early.txById.get(t.id)!.category).toBe(t.category);
+  });
+
   test("rules: the popup counts what the list counts", () => {
     const on = rules(l).rules.filter((r) => r.enabled);
-    for (const r of on) expect(c.ruleTransactions(l, r).rows.length).toBe(r.matched);
+    const does = (r: (typeof on)[number]) => ({ setCategory: r.set_category, setDescription: r.set_description, setExcluded: r.set_excluded });
+    for (const r of on) expect(c.ruleTransactions(l, { ...r, ...does(r) }).rows.length).toBe(r.matched);
     const first = on.find((r) => r.matched)!;
-    const copy = { conditions: first.conditions, match: first.match };
+    const copy = { conditions: first.conditions, match: first.match, ...does(first) };
     expect(c.ruleTransactions(l, { ...copy, priority: first.priority }).rows).toEqual([]);
     const ahead = c.ruleTransactions(l, { ...copy, priority: 0 });
-    expect(ahead.rows.length + ahead.others).toBe(c.previewRule(l, copy).previewCount);
+    expect(ahead.rows.length + ahead.others).toBe(c.previewRule(l, { conditions: copy.conditions, match: copy.match, priority: 0 }).previewCount);
     expect(ahead.rows.length).toBeGreaterThanOrEqual(first.matched);
   });
 

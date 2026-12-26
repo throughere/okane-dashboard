@@ -78,7 +78,7 @@ describe("option names", () => {
     });
   }
 
-  for (const [payee, leftOut, order] of [["--payee", "--left-out", "--order"], ["--rename", "--hide", "--priority"]]) {
+  for (const [payee, leftOut, order] of [["--payee", "--left-out", "--priority"], ["--rename", "--hide", "--order"]]) {
     test(`rules add ${payee} ${leftOut} ${order}`, async () => {
       expect(await okane("rules", "add", leftOut, "--name", "Shop", "--when", "payee contains silpo", payee, "Corner shop", order, "5")).toBe("Rule added");
       expect(JSON.parse(await okane("rules", "--json")).rules).toMatchObject([
@@ -88,7 +88,7 @@ describe("option names", () => {
   }
 
   test("old names stay out of the help", async () => {
-    expect(await okane("--help")).not.toMatch(/--(hidden|hide|rename|description|priority)\b/);
+    expect(await okane("--help")).not.toMatch(/--(hidden|hide|rename|description|order)\b/);
   });
 
   test("a value is never taken for a command", async () => {
