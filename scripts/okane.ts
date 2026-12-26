@@ -4,27 +4,35 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { currencyAlpha, currencyCode, currencyExponent, fromMinor, UAH } from "#lib/currency.ts";
+import { currencyAlpha, currencyCode, currencyExponent, fromMinor, isDisplayCurrency, UAH } from "#lib/currency.ts";
 import {
-  aggregate, categoryTree, crossRate, isGroupKey, pages, pgStamp, prettyKey, totals, where,
+  aggregate, categoryTree, crossRate, DEFAULT_CONFIG, isGroupKey, listAssets, listDashboards, listLibrary, listPlacements, pages, parseConfig,
+  pgStamp, prettyKey, runReport, STATUSES, totals, where, windowOf, boardRange,
   type Filters, type GroupKey, type Ledger, type Tx,
 } from "#lib/engine/index.ts";
 import { deviceNow } from "#lib/time.ts";
 import { ruleName } from "#lib/engine/ledger.ts";
-import type { FilterCond } from "#lib/filters.ts";
+import { CATEGORY_COLORS, categoryColor, oneEmoji } from "#lib/category-look.ts";
+import { DATE_FORMATS } from "#lib/dates.ts";
+import type { FilterCond, FilterField } from "#lib/filters.ts";
 import { FIELDS, OPS } from "#lib/rules/match.ts";
 import {
-  applyRules, clearOverride, CommandError, createCashAccount, createCategory, createConnection, createGroup,
-  createManualTransaction, createRule, deleteAccount, deleteCategory, deleteConnection, deleteGroup, deleteRule,
-  ensureCashConnection, fail, isDay, moveCategory, previewRule, renameAccount, renameCategory, renameConnection, saveOverride,
-  toggleRule, updateGroup, type Change,
+  applyRules, assetFields, clearOverride, CommandError, createAsset, createCashAccount, createCategory, createConnection, createDashboard,
+  createGroup, createManualTransaction, createRule, deleteAccount, deleteAsset, deleteCategory, deleteConnection, deleteDashboard,
+  deleteGroup, deleteManualTransaction, deleteRule, deleteWidget, duplicateOnBoard, duplicateWidget, ensureCashConnection, fail, isDay,
+  merge, moveCategory, now, patch, photoChange, placeWidget, previewRule, renameAccount, renameCategory, renameConnection,
+  saveOverride, saveReport, setDateFormat, toggleRule, unplaceWidget, updateAsset, updateCategory, updateGroup, updateRule,
+  type Change, type PhotoChange, type Put,
 } from "#lib/client/commands/index.ts";
 import {
-  describeMirror, emptyPlan, planImport, planMirrors, PROVIDERS, readStatements, type MirrorName, type Statement,
+  describeMirror, emptyPlan, planImport, planMirrors, planUndo, PROVIDERS, readStatements, type MirrorName, type Statement,
 } from "#lib/bank/index.ts";
 import { b64u, handoffKeys, openHandoff, wipe } from "#lib/crypto/index.ts";
 import { createApi } from "#lib/client/api.ts";
 import { askPassword, errorText, listed, send, signIn, tokenLogout, tokenSession, UsageError, type Session } from "./_cli.ts";
+import {
+  BOARD_OPTIONS, CHART_WORDS, periodOf, periodWord, SHOW_WORDS, SORT_WORDS, WIDGET_OPTIONS, widgetConfig, widgetWords, WIDTH_WORDS, widthFrom, widthWord,
+} from "./_widgets.ts";
 
 const ME = process.env.OKANE_CLI_NAME || "bun run okane";
 const SITE = process.env.OKANE_CLI_SITE || "http://localhost:5174";
@@ -63,35 +71,57 @@ See
   categories             categories
   groups                 groups of categories
   rules                  rules, in their order
+  rules show <rule>      one rule
+  things                 things you own
+      --currency USD
+  things show <thing>    one thing
+  dashboards             dashboards
+  dashboards show <dashboard>   its widgets, in their order
+  widgets                all widgets
+  widgets show <widget>  its settings and numbers
+      --on <dashboard>   with the period and currency of this dashboard
+  settings               settings
   rates <currency>       exchange rate
       --to UAH --date 2026-12-01 --amount 100
   rates refresh          get the latest exchange rates
 
 Change (add --dry to see what would change, without saving)
-  tx set <id>            change a transaction
+  tx set <id> [<id> ...]
+                         change one or several transactions
       --category <name> --payee <name> --note <text> --amount -120.50
-      --date 2026-12-01 --left-out yes|no
-  tx revert <id>         back to the bank’s values
+      --date "2026-12-01 14:30" --left-out yes|no
+      --status booked|pending|information
+  tx revert <id> [<id> ...]
+                         back to the bank’s values
   tx add                 add a cash entry
       --account <cash account> --amount -120.50
-      --date 2026-12-01 --payee <name> --category <name>
-  categories add <name> [--group <group>]
+      --date 2026-12-01 --payee <name> --category <name> --note <text>
+  tx delete <id> [<id> ...] --yes
+                         only cash entries
+  categories add <name> [--group <group>] [--icon 🛒] [--colour green]
+  categories set <name>  only what you add changes
+      --name <new name> --group <group> --icon 🛒 --colour green|#4f9d69
   categories rename <name> <new name>
                          a name that already exists merges the two
   categories move <name> [--group <group>]
                          without --group: in no group
   categories delete <name> [--move-to <category>] --yes
   groups add <name> [--kind spending|income|transfers]
-  groups rename <name> <new name> [--kind spending|income|transfers]
+  groups set <name> [--name <new name>] [--kind spending|income|transfers]
+  groups rename <name> <new name>
   groups delete <name> --yes
   rules preview          transactions a rule would match
       --when "payee contains silpo" [--when ...] [--any]
   rules add              all conditions must match, or any of them with --any
       --name <name> --when "payee contains silpo" [--when ...] [--any]
-      --category <name> --payee <new name> --left-out --order 100
-  rules enable <id>
-  rules disable <id>
-  rules delete <id> --yes
+      --category <name> --payee <new name> --left-out --order 100 --on no
+  rules set <rule>       only what you add changes
+      --name <name> --order 10 --on yes|no --any|--all
+      --when "payee contains silpo" [--when ...]   replaces all conditions
+      --category <name> --payee <new name> --left-out yes|no
+  rules enable <rule>
+  rules disable <rule>
+  rules delete <rule> --yes
   accounts rename <account> <new name>
   accounts add-cash <name> [--currency UAH]
   accounts delete <account> --yes
@@ -99,24 +129,73 @@ Change (add --dry to see what would change, without saving)
                          ${PROVIDERS.slice(0, 3).map((p) => p.id).join(", ")},
                          ${PROVIDERS.slice(3).map((p) => p.id).join(", ")}
   connections rename <connection> <new name>
+  connections undo <connection> --yes
+                         take back the last import
   connections delete <connection> --yes
   import <file>          add transactions from a bank statement
       --connection <connection>
       --account <account> or --new-account <name>
       --part <card or currency>   if the file has several
   mirrors                update jars, deposits, bonds and investments
+  things add <name> --price 1200
+  things set <thing>     only what you add changes
+      --name <new name> --price 1200 --currency USD --bought 2026-12-01
+      --new-today 900 --used-today 600 --note <text>
+      --photo <file or https link>
+      --tx <id> [--tx ...]   the transactions it was paid with
+      --sold 500 --sold-on 2026-12-01   only for things set
+  things delete <thing> --yes
+  dashboards add <name>
+  dashboards set <dashboard>
+      --name <new name> --currency USD --period 12m
+      --from 2026-01-01 --to 2026-12-31   instead of --period
+  dashboards delete <dashboard> --yes
+                         its widgets stay in widgets
+  widgets add <name> --on <dashboard> [settings] [--width half]
+  widgets set <widget> [--name <new name>] [settings]
+                         changes on every dashboard that has it
+  widgets copy <widget> [--on <dashboard>]
+  widgets place <widget> --on <dashboard> [--width half] [--position 1]
+                         add it, or change its width or place
+  widgets remove <widget> --on <dashboard>
+                         off this dashboard, it stays in widgets
+  widgets delete <widget> --yes
+  settings set --date-format DD.MM.YYYY
 
 Filters for tx and summary
       --from 2026-12-01 --to 2026-12-31 --search <text in payee>
       --category <name> --uncategorised --account <account>
       --direction in|out
 
+Settings of a widget
+      --chart    ${CHART_WORDS.slice(0, 6).join(", ")},
+                 ${CHART_WORDS.slice(6).join(", ")}
+      --show     ${SHOW_WORDS.join(", ")}
+      --by       ${BY.slice(0, 6).join(", ")},
+                 ${BY.slice(6).join(", ")}
+      --split    for stacked and area, the same words as --by
+      --period   dashboard, this-month, last-month, this-year, last-year,
+                 all, 12m, 2y or 2026-11, or --from and --to
+      --compare  none, previous, year
+      --sort     ${SORT_WORDS.join(", ")}
+      --limit 10|all --currency USD|dashboard --running-total yes|no
+      --columns both|net --amounts yes|no
+      --shift -5,-5         start and end of the period, days later
+      --month-shift -5,-5   start and end of each month, days later
+      --search <text in payee>
+      --only "category Groceries" [--only ...]     category, group,
+      --except "account Black" [--except ...]      bank or account
+                 --only joins different kinds with and, --except with or.
+                 To change that: --only "or account Black"
+      --width    ${WIDTH_WORDS.join(", ")}
+
 Conditions for --when: "<field> <test> <value>"
       fields  ${FIELDS.map((f) => fieldName(f.id)).join(", ")}
       tests   ${OPS.slice(0, 5).map((o) => o.id).join(", ")},
               ${OPS.slice(5).map((o) => o.id).join(", ")}
 
-Accounts and connections go by name or ID. Names with spaces need quotes.
+Everything goes by name or ID, transactions only by ID. Names with spaces
+need quotes. An empty value clears: --note "", --group "", --icon "".
 Minus is money out. --json prints JSON. Dates are in Kyiv time.
 
 For scripts: OKANE_URL, OKANE_EMAIL, OKANE_PASSWORD, OKANE_PASSWORD_COMMAND.
@@ -137,6 +216,7 @@ function helpFor(command: string) {
     `Usage\n${blocks.map((b) => b.join("\n")).join("\n")}`,
     ...(command === "tx" || command === "summary" ? [section("Filters")] : []),
     ...(command === "rules" ? [section("Conditions")] : []),
+    ...(command === "widgets" ? [section("Settings of a widget")] : []),
   ].join("\n");
 }
 
@@ -209,10 +289,10 @@ const signed = (n: number, currency: string) => {
 
 type Row = Record<string, unknown>;
 
-const MONEY = new Set(["amount", "balance", "income", "spending", "net"]);
+const MONEY = new Set(["amount", "balance", "income", "spending", "net", "price", "newToday", "usedToday", "leftToPay", "sold"]);
 const HEADERS: Record<string, string> = {
   id: "ID", last: "Last used", latest: "Last used", imported: "Last import", leftOut: "Left out",
-  categoryGroup: "Group", provider: "Bank", mcc: "Shop type", count: "Transactions",
+  newToday: "New today", usedToday: "Used today", leftToPay: "Left to pay", categoryGroup: "Group", provider: "Bank", mcc: "Shop type", count: "Transactions",
 };
 const EMPTY: Record<string, string> = { payee: "No payee", category: "Uncategorised", group: "No group" };
 
@@ -322,9 +402,19 @@ function txOf(l: Ledger, id: string) {
   return l.txById.get(id) ?? fail(`No transaction “${id}”. See: ${ME} tx`);
 }
 
-function ruleOf(l: Ledger, id: string) {
-  return l.rules.find((r) => r.id === id) ?? fail(`No rule “${id}”. See: ${ME} rules`);
+function named<T extends { id: string }>(list: T[], ref: string, nameOf: (x: T) => string, word: string): T {
+  const name = ref.trim().toLowerCase();
+  const byId = list.find((x) => x.id === name);
+  const hits = byId ? [byId] : list.filter((x) => nameOf(x).trim().toLowerCase() === name);
+  if (!hits.length) fail(`No ${word} “${ref}”. See: ${ME} ${word}s`);
+  if (hits.length > 1) fail(`${count(hits.length, word)} are called “${ref}”. Use the ID instead. See: ${ME} ${word}s`);
+  return hits[0];
 }
+
+const ruleOf = (l: Ledger, ref: string) => named(l.rules, ref, ruleName, "rule");
+const thingOf = (l: Ledger, ref: string) => named(l.assets, ref, (a) => a.body.name, "thing");
+const boardOf = (l: Ledger, ref: string) => named(l.dashboards, ref, (d) => d.body.name, "dashboard");
+const widgetOf = (l: Ledger, ref: string) => named(l.widgets, ref, (w) => w.body.name, "widget");
 
 const KINDS: Record<string, string> = { spending: "expense", income: "income", transfers: "transfer" };
 
@@ -336,6 +426,11 @@ function kindOf(v: string | undefined) {
 function currencyOf(alpha: string | undefined, fallback = UAH): number {
   if (!alpha) return fallback;
   return currencyCode(alpha.trim().toUpperCase()) ?? fail(`Unknown currency “${alpha}”`);
+}
+
+function displayCurrency(alpha: string): number {
+  const code = currencyOf(alpha);
+  return isDisplayCurrency(code) ? code : fail(`No exchange rates for ${currencyAlpha(code)}`);
 }
 
 const FILTERS = {
@@ -428,6 +523,126 @@ function conditionText(c: { field: string; op: string; value: string }) {
   return `${field.replace(" (MCC)", "").toLowerCase()} ${op} ${value}`;
 }
 
+function ruleRowOf(x: ReturnType<typeof pages.rules>["rules"][number]) {
+  return {
+    name: x.name, on: x.enabled, priority: x.priority,
+    when: x.conditions.map((c) => `${jsonName(c.field)} ${c.op} ${c.value}`).join(x.match === "any" ? " OR " : " AND "),
+    sets: [x.set_category && `category ${x.set_category}`, x.set_description && `payee ${x.set_description}`, x.set_excluded && "left out"].filter(Boolean).join(", "),
+    transactions: x.matched, id: x.id,
+  };
+}
+
+const matchOf = (v: Record<string, any>) => {
+  if (v.any && v.all) throw new UsageError("Choose --any or --all, not both");
+  return v.any ? "any" : v.all ? "all" : undefined;
+};
+
+function lookOf(v: Record<string, any>) {
+  if (v.colour && !categoryColor(v.colour)) throw new UsageError(`No colour “${v.colour}”. Choose from ${Object.keys(CATEGORY_COLORS).join(", ")}, or a code like #4f9d69`);
+  if (v.icon && oneEmoji(v.icon) !== v.icon.trim()) throw new UsageError("--icon needs one emoji");
+  return { color: v.colour, icon: v.icon };
+}
+
+const details = (lines: [string, unknown][]) =>
+  lines.filter(([, v]) => !isEmpty(v)).map(([k, v]) => `${k.padEnd(15)}  ${String(v).replace(/[\s\p{Cc}]+/gu, " ")}`).join("\n");
+
+const sumText = (minor: number, currency: number) => `${signed(fromMinor(minor, currency), currencyAlpha(currency))} ${currencyAlpha(currency)}`;
+
+const changes = (options: Record<string, unknown>, values: Record<string, any>) => {
+  if (Object.keys(options).every((k) => values[k] === undefined)) throw new UsageError(`Add what to change: ${Object.keys(options).map((k) => `--${k}`).join(", ")}`);
+};
+
+const PHOTOS: [type: string, start: RegExp][] = [["image/jpeg", /^ffd8ff/], ["image/png", /^89504e47/], ["image/webp", /^52494646.{8}57454250/]];
+
+async function photoOf(v: string | undefined): Promise<PhotoChange | undefined> {
+  if (v === undefined) return undefined;
+  if (!v.trim() || /^https?:/i.test(v)) return photoChange({ url: v });
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(v);
+  } catch {
+    return fail(`Can’t open ${basename(v)}`);
+  }
+  const type = PHOTOS.find(([, start]) => start.test(bytes.subarray(0, 12).toString("hex")))?.[0];
+  if (!type) fail("The photo must be JPEG, PNG or WebP");
+  if (bytes.length > 1_500_000) fail("This photo is too big. It can be up to 1.5 MB");
+  return photoChange({ file: new Blob([new Uint8Array(bytes)], { type }) });
+}
+
+const THING = {
+  name: { type: "string" }, price: { type: "string" }, currency: { type: "string" }, bought: { type: "string" }, "new-today": { type: "string" },
+  "used-today": { type: "string" }, note: { type: "string" }, tx: { type: "string", multiple: true }, photo: { type: "string" },
+} as const;
+
+const SOLD = { sold: { type: "string" }, "sold-on": { type: "string" } } as const;
+
+function thingFields(l: Ledger, v: Record<string, any>, old?: Ledger["assets"][number]["body"]) {
+  const plain = (minor: number | null | undefined) => (minor == null ? "" : String(fromMinor(minor, old!.currency)));
+  const dated = (name: string) => (v[name] ? day(v[name], name) : v[name]);
+  const sold = v.sold ?? plain(old?.soldPrice);
+  if (v["sold-on"] && !sold) throw new UsageError("Add --sold <price>");
+  return assetFields({
+    name: v.name ?? old?.name, price: v.price ?? plain(old?.price), currency: v.currency ? displayCurrency(v.currency) : old?.currency,
+    boughtOn: dated("bought") ?? old?.boughtOn, currentPrice: v["new-today"] ?? plain(old?.currentPrice), usedPrice: v["used-today"] ?? plain(old?.usedPrice),
+    note: v.note ?? old?.note, transactionIds: v.tx ? v.tx.filter((id: string) => id.trim()).map((id: string) => txOf(l, id).id) : old?.purchases,
+    ...(old ? { soldPrice: sold, soldOn: dated("sold-on") ?? old.soldOn } : {}),
+  });
+}
+
+function thingRows(l: Ledger, show: number) {
+  const { items } = listAssets(l, show);
+  return items.map((t) => ({
+    name: t.name, price: money(t.price, t.currency), currency: currencyAlpha(t.currency), bought: t.boughtOn,
+    newToday: money(t.currentPrice, t.currency), usedToday: money(t.usedPrice, t.currency), leftToPay: money(t.left, t.currency) || null,
+    sold: money(t.soldPrice, t.currency), soldOn: t.soldOn, note: t.note, photo: t.photoId ? "file" : t.photo,
+    transactions: t.purchases.map((p) => p.id), id: t.id, worth: t.priceShown,
+  }));
+}
+
+const widgetReader = (l: Ledger) => ({
+  valuesOf: (field: FilterField, name: string): string[] => {
+    const typed = name.toLowerCase();
+    if (field === "category") return [typed === "uncategorised" ? "" : categoryOf(l, name).body.name];
+    if (field === "categoryGroup") return [typed === "none" ? "" : groupOf(l, name).body.name];
+    if (field === "account") return accountIds(l, name);
+    const bank = Object.entries(pages.PROVIDER_LABELS).find(([id, label]) => id === typed || label.toLowerCase() === typed);
+    return [bank?.[0] ?? fail(`No bank “${name}”`)];
+  },
+  currency: displayCurrency,
+  yesNo: (v: string, name: string) => yesNo(v, name)!,
+});
+
+const widgetSettings = (l: Ledger, config: ReturnType<typeof parseConfig>) =>
+  widgetWords(config, (field, value) =>
+    field === "account" ? (l.accountById.get(value)?.label ?? value)
+    : field === "provider" ? (pages.PROVIDER_LABELS[value] ?? value)
+    : value || (field === "category" ? "uncategorised" : "none"));
+
+function onBoard(l: Ledger, ref: string | undefined) {
+  if (ref) return boardOf(l, ref);
+  if (l.dashboards.length === 1) return l.dashboards[0];
+  throw new UsageError("Add --on <dashboard>");
+}
+
+function placed(l: Ledger, widgetId: string, dashboardId: string, v: Record<string, any>): Change {
+  const w = widthFrom(v.width), position = wholeOf(v.position, "position", 1);
+  const docs = new Map(l.placements.map((p) => [p.id, p]));
+  const list = listPlacements(l, dashboardId);
+  const at = list.findIndex((p) => p.widgetId === widgetId);
+  const added = at < 0 ? placeWidget(l, { widgetId, dashboardId, w }) : null;
+  if (!added && w === undefined && position === undefined) fail(`Already on ${l.dashboards.find((d) => d.id === dashboardId)!.body.name}. Add --width or --position`);
+  const id = added?.id ?? list[at].id;
+  const order = list.map((p) => p.id).filter((x) => x !== id);
+  order.splice(position === undefined ? (at < 0 ? order.length : at) : position - 1, 0, id);
+  const puts = order.flatMap((x, sort): Put[] => {
+    if (x === id && added) return [{ ...added.puts[0], body: { ...(added.puts[0] as Put<"placement">).body, sort } } as Put];
+    const doc = docs.get(x)!;
+    const body = { sort, w: x === id ? (w ?? doc.body.w) : doc.body.w };
+    return body.sort === doc.body.sort && body.w === doc.body.w ? [] : [patch("placement", doc, body)];
+  });
+  return { puts, deletes: [], message: added?.message ?? "Saved" };
+}
+
 type Command = {
   options?: NonNullable<Parameters<typeof parseArgs>[0]>["options"];
   args?: number;
@@ -436,7 +651,19 @@ type Command = {
   run: (o: { s: Session; values: Record<string, any>; positionals: string[]; dry: boolean }) => Promise<Out> | Out;
 };
 
-const ALIASES: Record<string, string> = { transactions: "tx", group: "groups", category: "categories", rule: "rules", account: "accounts", connection: "connections", rate: "rates", transaction: "tx" };
+const ALIASES: Record<string, string> = { transactions: "tx", group: "groups", category: "categories", rule: "rules", account: "accounts", connection: "connections", rate: "rates", transaction: "tx", thing: "things", dashboard: "dashboards", widget: "widgets" };
+
+const TX_SET = {
+  category: { type: "string" }, payee: { type: "string" }, note: { type: "string" }, "left-out": { type: "string" },
+  amount: { type: "string" }, date: { type: "string" }, status: { type: "string" },
+} as const;
+
+const CATEGORY = { name: { type: "string" }, group: { type: "string" }, icon: { type: "string" }, colour: { type: "string" } } as const;
+
+const RULE = {
+  name: { type: "string" }, when: { type: "string", multiple: true }, any: { type: "boolean" }, all: { type: "boolean" }, category: { type: "string" },
+  payee: { type: "string" }, "left-out": { type: "string" }, order: { type: "string" }, on: { type: "string" },
+} as const;
 
 const COMMANDS: Record<string, Command> = {
   overview: {
@@ -523,6 +750,20 @@ const COMMANDS: Record<string, Command> = {
     args: 2, writes: true,
     run: async ({ s, positionals: [ref, label], dry }) => said(await write(s, renameConnection(s.ledger, { id: connectionOf(s.ledger, ref).id, label }), dry)),
   },
+  "connections undo": {
+    args: 1, writes: true, options: { yes: { type: "boolean" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const c = connectionOf(s.ledger, ref);
+      const undo = planUndo(s.store, c.id);
+      if (!undo) return said("Nothing to undo");
+      const rows = undo.accounts.map((a) => `${count(a.rows.length, "transaction")} from ${a.title}`);
+      const edited = undo.changed ? `, ${undo.changed.toLocaleString("en-GB")} of them edited` : "";
+      if (dry) return said(s.would(undo.plan));
+      if (!values.yes) fail(`Undo the last import of “${c.body.label}” with ${listed(rows)}${edited}? Add --yes`);
+      await s.commitPlan(undo.plan);
+      return said("Import undone", { removed: undo.removed });
+    },
+  },
   "connections delete": {
     args: 1, writes: true, options: { yes: { type: "boolean" } },
     run: async ({ s, values, positionals: [ref], dry }) => {
@@ -573,12 +814,11 @@ const COMMANDS: Record<string, Command> = {
         bank: { date: pgStamp(Date.parse(b.date)), amount: money(b.amount, b.currency), payee: b.description, category: b.category, mcc: b.mcc, status: b.status },
         edit: b.edit && Object.fromEntries(Object.entries(b.edit).map(([k, v]) => [jsonName(k), v])),
       };
-      const sum = (minor: number, currency: number) => `${signed(fromMinor(minor, currency), currencyAlpha(currency))} ${currencyAlpha(currency)}`;
       const other = <T,>(bank: T, now: T) => (bank === now || isEmpty(bank) ? null : bank);
       const lines: [string, unknown][] = [
         ["Date", json.date],
-        ["Amount", sum(t.amount, t.currency)],
-        ["Paid in", b.originalCurrency != null && b.originalCurrency !== t.currency ? sum(b.originalAmount ?? 0, b.originalCurrency) : null],
+        ["Amount", sumText(t.amount, t.currency)],
+        ["Paid in", b.originalCurrency != null && b.originalCurrency !== t.currency ? sumText(b.originalAmount ?? 0, b.originalCurrency) : null],
         ["Payee", json.payee || EMPTY.payee],
         ["Category", json.category ?? EMPTY.category],
         ["Rule", json.rule],
@@ -587,53 +827,69 @@ const COMMANDS: Record<string, Command> = {
         ["Left out", t.excluded ? "yes" : null],
         ["Shop type", b.mcc],
         ["Bank’s date", other(pgStamp(Date.parse(b.date)).slice(0, 16), json.date)],
-        ["Bank’s amount", other(sum(b.amount, b.currency), sum(t.amount, t.currency))],
+        ["Bank’s amount", other(sumText(b.amount, b.currency), sumText(t.amount, t.currency))],
         ["Bank’s payee", other(b.description, json.payee)],
         ["Bank’s category", other(b.category, json.category)],
         ["ID", t.id],
       ];
-      return { json, text: lines.filter(([, v]) => !isEmpty(v)).map(([k, v]) => `${k.padEnd(15)}  ${String(v).replace(/[\s\p{Cc}]+/gu, " ")}`).join("\n") };
+      return { json, text: details(lines) };
     },
   },
   "tx set": {
-    args: 1, writes: true,
-    options: {
-      category: { type: "string" }, payee: { type: "string" }, note: { type: "string" },
-      "left-out": { type: "string" }, amount: { type: "string" }, date: { type: "string" },
-    },
-    run: async ({ s, values, positionals: [id], dry }) => {
+    args: 1, more: true, writes: true,
+    options: TX_SET,
+    run: async ({ s, values, positionals, dry }) => {
+      changes(TX_SET, values);
       const l = s.ledger;
-      const t = txOf(l, id);
-      const given = ["category", "payee", "note", "left-out", "amount", "date"];
-      if (given.every((k) => values[k] === undefined)) throw new UsageError(`Add what to change: ${given.map((k) => `--${k}`).join(", ")}`);
-      const msg = await write(s, saveOverride(l, {
-        id: t.id,
-        date: values.date ?? new Date(t.at).toISOString(),
-        amount: values.amount ?? String(fromMinor(t.amount, t.currency)),
-        description: values.payee ?? t.description ?? "",
-        category: values.category ? categoryOf(l, values.category).body.name : (values.category ?? t.category ?? ""),
-        status: t.status,
-        note: values.note ?? t.doc.body.edit?.note ?? "",
-        excluded: yesNo(values["left-out"], "left-out") ?? t.excluded,
-      }), dry);
-      const now = s.ledger.txById.get(t.id);
-      return { json: { message: msg, transaction: now ? txRow(now) : null }, text: `${msg}${now && !dry ? `\n\n${table([txCells(now)], TX.slice(0, -1))}` : ""}` };
+      if (values.status !== undefined && !STATUSES.includes(values.status)) throw new UsageError(`--status can be ${STATUSES.join(", ")}`);
+      const category = values.category ? categoryOf(l, values.category).body.name : values.category;
+      const leftOut = yesNo(values["left-out"], "left-out");
+      const ids = [...new Set(positionals)].map((id) => txOf(l, id).id);
+      const msg = await write(s, merge(...ids.map((id) => {
+        const t = l.txById.get(id)!;
+        return saveOverride(l, {
+          id,
+          date: values.date ?? new Date(t.at).toISOString(),
+          amount: values.amount ?? String(fromMinor(t.amount, t.currency)),
+          description: values.payee ?? t.description ?? "",
+          category: category ?? t.category ?? "",
+          status: values.status ?? t.status,
+          note: values.note ?? t.doc.body.edit?.note ?? "",
+          excluded: leftOut ?? t.excluded,
+        });
+      })), dry);
+      const saved = ids.flatMap((id) => s.ledger.txById.get(id) ?? []);
+      return {
+        json: { message: msg, ...(ids.length > 1 ? { transactions: saved.map(txRow) } : { transaction: saved[0] ? txRow(saved[0]) : null }) },
+        text: `${msg}${dry ? "" : `\n\n${table(saved.map(txCells), TX.slice(0, -1))}`}`,
+      };
     },
   },
   "tx revert": {
-    args: 1, writes: true,
-    run: async ({ s, positionals: [id], dry }) => said(await write(s, clearOverride(s.ledger, { id: txOf(s.ledger, id).id }), dry)),
+    args: 1, more: true, writes: true,
+    run: async ({ s, positionals, dry }) => said(await write(s, merge(...positionals.map((id) => clearOverride(s.ledger, { id: txOf(s.ledger, id).id }))), dry)),
+  },
+  "tx delete": {
+    args: 1, more: true, writes: true, options: { yes: { type: "boolean" } },
+    run: async ({ s, values, positionals, dry }) => {
+      const ids = [...new Set(positionals)].map((id) => txOf(s.ledger, id).id);
+      const gone = merge(...ids.map((id) => deleteManualTransaction(s.ledger, { id })));
+      if (!values.yes && !dry) fail(`Delete ${count(ids.length, "transaction")}? Add --yes`);
+      return said(await write(s, gone, dry));
+    },
   },
   "tx add": {
     writes: true,
-    options: { account: { type: "string" }, amount: { type: "string" }, date: { type: "string" }, payee: { type: "string" }, category: { type: "string" } },
+    options: { account: { type: "string" }, amount: { type: "string" }, date: { type: "string" }, payee: { type: "string" }, category: { type: "string" }, note: { type: "string" } },
     run: async ({ s, values, dry }) => {
       if (!values.account || values.amount === undefined) throw new UsageError("Add --account and --amount");
       const a = oneAccount(s.ledger, values.account);
-      return said(await write(s, createManualTransaction(s.ledger, {
+      const c = createManualTransaction(s.ledger, {
         accountId: a.id, amount: values.amount, date: values.date ?? deviceNow(),
         description: values.payee, category: values.category && categoryOf(s.ledger, values.category).body.name,
-      }), dry));
+      });
+      if (values.note?.trim()) (c.puts[0] as Put<"transaction">).body.edit = { note: values.note.trim() };
+      return said(await write(s, c, dry), dry ? {} : { id: c.id });
     },
   },
 
@@ -670,12 +926,12 @@ const COMMANDS: Record<string, Command> = {
     run: ({ s }) => {
       const t = categoryTree(s.ledger);
       const rows = [
-        ...t.groups.flatMap((g) => g.categories.map((c) => ({ category: c.name, group: g.name, kind: g.kind, transactions: c.transactions, rules: c.rules }))),
-        ...t.ungrouped.map((c) => ({ category: c.name, group: null, kind: null, transactions: c.transactions, rules: c.rules })),
+        ...t.groups.flatMap((g) => g.categories.map((c) => ({ category: c.name, group: g.name, kind: g.kind, icon: c.icon, colour: c.color, transactions: c.transactions, rules: c.rules }))),
+        ...t.ungrouped.map((c) => ({ category: c.name, group: null, kind: null, icon: c.icon, colour: c.color, transactions: c.transactions, rules: c.rules })),
       ];
       const json = { groups: t.groups.map((g) => ({ name: g.name, kind: g.kind, categories: g.categories.map((c) => c.name) })), categories: rows, notACategory: t.stray, uncategorised: t.uncategorised };
       const text = [
-        rows.length ? table(rows.map((r) => ({ ...r, kind: kindName(r.kind) })), ["category", "group", "kind", "transactions", "rules"]) : "No categories yet",
+        rows.length ? table(rows.map((r) => ({ ...r, kind: kindName(r.kind) })), ["category", "group", "kind", "icon", "colour", "transactions", "rules"]) : "No categories yet",
         ...(t.stray.length ? [`Not in your categories: ${t.stray.map((x) => `${x.name} (${count(x.transactions, "transaction")})`).join(", ")}`] : []),
         `Uncategorised: ${count(t.uncategorised, "transaction")}`,
       ].join("\n");
@@ -683,9 +939,24 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   "categories add": {
-    args: 1, writes: true, options: { group: { type: "string" } },
+    args: 1, writes: true, options: { group: CATEGORY.group, icon: CATEGORY.icon, colour: CATEGORY.colour },
     run: async ({ s, values, positionals: [name], dry }) =>
-      said(await write(s, createCategory(s.ledger, { name, groupId: values.group ? groupOf(s.ledger, values.group).id : undefined }), dry)),
+      said(await write(s, createCategory(s.ledger, { name, groupId: values.group ? groupOf(s.ledger, values.group).id : undefined, ...lookOf(values) }), dry)),
+  },
+  "categories set": {
+    args: 1, writes: true, options: CATEGORY,
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes(CATEGORY, values);
+      const l = s.ledger;
+      const c = categoryOf(l, ref);
+      const look = lookOf(values);
+      const set = updateCategory(l, {
+        id: c.id, name: values.name ?? c.body.name, groupId: values.group === undefined ? c.body.groupId : values.group && groupOf(l, values.group).id,
+        color: look.color ?? c.body.color, icon: look.icon ?? c.body.icon,
+      });
+      if (set.deletes.length) fail(`“${values.name}” already exists. To merge them: ${ME} categories rename`);
+      return said(await write(s, set, dry));
+    },
   },
   "categories rename": {
     args: 2, writes: true,
@@ -727,6 +998,13 @@ const COMMANDS: Record<string, Command> = {
     args: 1, writes: true, options: { kind: { type: "string" } },
     run: async ({ s, values, positionals: [name], dry }) => said(await write(s, createGroup(s.ledger, { name, kind: kindOf(values.kind) }), dry)),
   },
+  "groups set": {
+    args: 1, writes: true, options: { name: { type: "string" }, kind: { type: "string" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes({ name: 1, kind: 1 }, values);
+      return said(await write(s, updateGroup(s.ledger, { id: groupOf(s.ledger, ref).id, name: values.name, kind: kindOf(values.kind) }), dry));
+    },
+  },
   "groups rename": {
     args: 2, writes: true, options: { kind: { type: "string" } },
     run: async ({ s, values, positionals: [name, next], dry }) => said(await write(s, updateGroup(s.ledger, { id: groupOf(s.ledger, name).id, name: next, kind: kindOf(values.kind) }), dry)),
@@ -743,12 +1021,7 @@ const COMMANDS: Record<string, Command> = {
   rules: {
     run: ({ s }) => {
       const r = pages.rules(s.ledger);
-      const rows = r.rules.map((x) => ({
-        name: x.name, on: x.enabled, priority: x.priority,
-        when: x.conditions.map((c) => `${jsonName(c.field)} ${c.op} ${c.value}`).join(x.match === "any" ? " OR " : " AND "),
-        sets: [x.set_category && `category ${x.set_category}`, x.set_description && `payee ${x.set_description}`, x.set_excluded && "left out"].filter(Boolean).join(", "),
-        transactions: x.matched, id: x.id,
-      }));
+      const rows = r.rules.map(ruleRowOf);
       const shown = r.rules.map((x) => ({
         rule: x.name, on: x.enabled, order: x.priority, transactions: x.matched, id: x.id,
         when: x.conditions.map(conditionText).join(x.match === "any" ? " or " : " and "),
@@ -760,18 +1033,46 @@ const COMMANDS: Record<string, Command> = {
       };
     },
   },
-  "rules add": {
-    writes: true,
-    options: {
-      name: { type: "string" }, when: { type: "string", multiple: true }, any: { type: "boolean" }, category: { type: "string" },
-      payee: { type: "string" }, "left-out": { type: "string" }, order: { type: "string" },
+  "rules show": {
+    args: 1,
+    run: ({ s, positionals: [ref] }) => {
+      const { id } = ruleOf(s.ledger, ref);
+      const x = pages.rules(s.ledger).rules.find((r) => r.id === id)!;
+      const conditions = x.conditions.map((c) => `${jsonName(c.field)} ${c.op} ${c.value}`);
+      const json = {
+        ...ruleRowOf(x), match: x.match, conditions, category: x.set_category, payee: x.set_description, leftOut: x.set_excluded === true,
+      };
+      return {
+        json,
+        text: details([
+          ["Rule", x.name], ["When", x.conditions.map(conditionText).join(x.match === "any" ? " or " : " and ")], ["Category", x.set_category],
+          ["Payee", x.set_description], ["Left out", x.set_excluded ? "yes" : null], ["Order", x.priority], ["On", x.enabled ? "yes" : "no"],
+          ["Transactions", x.matched.toLocaleString("en-GB")], ["ID", x.id],
+        ]),
+      };
     },
+  },
+  "rules add": {
+    writes: true, options: RULE,
     run: async ({ s, values, dry }) => {
       if (!values.name) throw new UsageError("Add --name");
       return said(await write(s, createRule(s.ledger, {
-        name: values.name, conditions: conditionsOf(values.when), match: values.any ? "any" : "all",
+        name: values.name, conditions: conditionsOf(values.when), match: matchOf(values),
         setCategory: values.category && categoryOf(s.ledger, values.category).body.name, setDescription: values.payee,
-        setExcluded: yesNo(values["left-out"], "left-out"), priority: values.order,
+        setExcluded: yesNo(values["left-out"], "left-out"), priority: values.order, enabled: yesNo(values.on, "on"),
+      }), dry));
+    },
+  },
+  "rules set": {
+    args: 1, writes: true, options: RULE,
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes(RULE, values);
+      const { id, body: b } = ruleOf(s.ledger, ref);
+      return said(await write(s, updateRule(s.ledger, {
+        id, name: values.name ?? b.name, conditions: values.when ? conditionsOf(values.when) : (b.conditions ?? []), match: matchOf(values) ?? b.match,
+        setCategory: values.category ? categoryOf(s.ledger, values.category).body.name : (values.category ?? b.setCategory),
+        setDescription: values.payee ?? b.setDescription, setExcluded: yesNo(values["left-out"], "left-out") ?? b.setExcluded,
+        priority: values.order ?? b.priority, enabled: yesNo(values.on, "on"),
       }), dry));
     },
   },
@@ -800,11 +1101,226 @@ const COMMANDS: Record<string, Command> = {
     run: async ({ s, values, positionals: [id], dry }) => {
       const r = ruleOf(s.ledger, id);
       if (!values.yes && !dry) fail(`Delete the rule “${ruleName(r)}”? Add --yes`);
-      return said(await write(s, deleteRule(s.ledger, { id }), dry));
+      return said(await write(s, deleteRule(s.ledger, { id: r.id }), dry));
     },
   },
   "rules apply": {
     run: ({ s }) => said(applyRules(s.ledger).message ?? "Applied"),
+  },
+
+  things: {
+    options: { currency: { type: "string" } },
+    run: ({ s, values }) => {
+      const show = displayCurrency(values.currency ?? "UAH"), unit = currencyAlpha(show);
+      const rows = thingRows(s.ledger, show);
+      const total = money(rows.reduce((n, t) => n + t.worth, 0), show);
+      const things = rows.map(({ worth: _, ...t }) => t);
+      return {
+        json: { things, total, currency: unit },
+        text: things.length
+          ? `${table(things, ["name", "price", "bought", "newToday", "usedToday", "leftToPay", "sold", "id"])}\nTotal: ${signed(total!, unit)} ${unit}`
+          : "No things yet",
+      };
+    },
+  },
+  "things show": {
+    args: 1,
+    run: ({ s, positionals: [ref] }) => {
+      const { id } = thingOf(s.ledger, ref);
+      const { worth: _, ...t } = thingRows(s.ledger, UAH).find((x) => x.id === id)!;
+      const priced = (n: number | null) => (n == null ? null : `${signed(n, t.currency)} ${t.currency}`);
+      return {
+        json: t,
+        text: details([
+          ["Thing", t.name], ["Price", priced(t.price)], ["Bought", t.bought], ["New today", priced(t.newToday)], ["Used today", priced(t.usedToday)],
+          ["Left to pay", priced(t.leftToPay)], ["Sold for", priced(t.sold)], ["Sold on", t.soldOn], ["Note", t.note], ["Photo", t.photo],
+          ["Transactions", t.transactions.join(", ")], ["ID", t.id],
+        ]),
+      };
+    },
+  },
+  "things add": {
+    args: 1, writes: true, options: THING,
+    run: async ({ s, values, positionals: [name], dry }) => {
+      const c = createAsset(s, thingFields(s.ledger, { ...values, name }), await photoOf(values.photo));
+      return said(await write(s, c, dry), dry ? {} : { id: c.id });
+    },
+  },
+  "things set": {
+    args: 1, writes: true, options: { ...THING, ...SOLD },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes({ ...THING, ...SOLD }, values);
+      const t = thingOf(s.ledger, ref);
+      return said(await write(s, updateAsset(s, { ...thingFields(s.ledger, values, t.body), id: t.id }, await photoOf(values.photo)), dry));
+    },
+  },
+  "things delete": {
+    args: 1, writes: true, options: { yes: { type: "boolean" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const t = thingOf(s.ledger, ref);
+      if (!values.yes && !dry) fail(`Delete “${t.body.name}”? Add --yes`);
+      return said(await write(s, deleteAsset(s.ledger, { id: t.id }), dry));
+    },
+  },
+
+  dashboards: {
+    run: ({ s }) => {
+      const rows = listDashboards(s.ledger).map((d) => ({
+        name: d.body.name, period: periodWord(boardRange(d.body.range)), currency: currencyAlpha(d.body.currency),
+        widgets: listPlacements(s.ledger, d.id).length, id: d.id,
+      }));
+      return { json: rows, text: rows.length ? table(rows, ["name", "period", "currency", "widgets", "id"]) : "No dashboards yet" };
+    },
+  },
+  "dashboards show": {
+    args: 1,
+    run: ({ s, positionals: [ref] }) => {
+      const d = boardOf(s.ledger, ref);
+      const widgets = listPlacements(s.ledger, d.id).map((p, i) => {
+        const { chart, show, by, period } = widgetSettings(s.ledger, p.config);
+        return { position: i + 1, widget: p.name, chart, show, by, period, width: widthWord(p.w), id: p.widgetId };
+      });
+      const json = { name: d.body.name, period: periodWord(boardRange(d.body.range)), currency: currencyAlpha(d.body.currency), id: d.id, widgets };
+      return {
+        json,
+        text: `${details([["Dashboard", json.name], ["Period", json.period], ["Currency", json.currency], ["ID", d.id]])}\n\n` +
+          (widgets.length ? table(widgets, ["position", "widget", "chart", "show", "by", "period", "width", "id"]) : "No widgets yet"),
+      };
+    },
+  },
+  "dashboards add": {
+    args: 1, writes: true, options: BOARD_OPTIONS,
+    run: async ({ s, values, positionals: [name], dry }) => {
+      const c = createDashboard(s.ledger, { name });
+      Object.assign((c.puts[0] as Put<"dashboard">).body, boardFields(values));
+      return said(await write(s, c, dry), dry ? {} : { id: c.id });
+    },
+  },
+  "dashboards set": {
+    args: 1, writes: true, options: { name: { type: "string" }, ...BOARD_OPTIONS },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes({ name: 1, ...BOARD_OPTIONS }, values);
+      const d = boardOf(s.ledger, ref);
+      if (values.name !== undefined && !values.name.trim()) fail("Enter a name");
+      return said(await write(s, { puts: [patch("dashboard", d, { ...boardFields(values), ...(values.name && { name: values.name.trim() }) })], deletes: [] }, dry));
+    },
+  },
+  "dashboards delete": {
+    args: 1, writes: true, options: { yes: { type: "boolean" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const d = boardOf(s.ledger, ref);
+      const gone = deleteDashboard(s.ledger, { id: d.id });
+      if (!values.yes && !dry) fail(`Delete the dashboard “${d.body.name}”? Its widgets stay. Add --yes`);
+      return said(await write(s, gone, dry));
+    },
+  },
+
+  widgets: {
+    run: ({ s }) => {
+      const rows = listLibrary(s.ledger).map((w) => {
+        const { chart, show, by, period } = widgetSettings(s.ledger, w.config);
+        return { name: w.name, chart, show, by, period, on: w.on.map((d) => d.name), id: w.id };
+      });
+      return { json: rows, text: rows.length ? table(rows.map((r) => ({ ...r, dashboards: r.on.join(", ") })), ["name", "chart", "show", "by", "period", "dashboards", "id"]) : "No widgets yet" };
+    },
+  },
+  "widgets show": {
+    args: 1, options: { on: { type: "string" } },
+    run: ({ s, values, positionals: [ref] }) => {
+      const l = s.ledger;
+      const w = widgetOf(l, ref);
+      const config = parseConfig(w.body.config);
+      const on = listLibrary(l).find((x) => x.id === w.id)!.on;
+      const board = values.on ? boardOf(l, values.on) : (l.dashboards.find((d) => d.id === on[0]?.id) ?? listDashboards(l)[0]);
+      const range = boardRange(board?.body.range);
+      const data = runReport(l, config, range, board?.body.currency);
+      const { from, to } = windowOf(config, range, l.today);
+      const unit = currencyAlpha(data.currency), counted = config.metric === "count";
+      const value = (n: number) => (counted ? n : fromMinor(Math.round(n), data.currency));
+      const rows = data.rows.map((r) => ({
+        name: r.label, value: value(r.value), before: r.prev === undefined ? undefined : value(r.prev), transactions: r.count,
+        parts: data.series && Object.fromEntries(data.series.names.map((n, i) => [n, value(data.series!.values[r.key]?.[i] ?? 0)])),
+      }));
+      const settings = widgetSettings(l, config);
+      const json = { name: w.body.name, on: on.map((d) => d.name), settings, from, to, currency: counted ? null : unit, rows, id: w.id };
+      const said = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v === true ? "yes" : v);
+      const shown = rows.map((r) => ({ name: r.name, amount: counted ? null : r.value, number: counted ? r.value : null, currency: unit, transactions: r.transactions }));
+      return {
+        json,
+        text: `${details([
+          ["Widget", w.body.name], ["Dashboards", json.on.join(", ")],
+          ...Object.entries(settings).map(([k, v]): [string, unknown] => [`${k[0].toUpperCase()}${k.slice(1).replace("-", " ")}`, said(v)]), ["ID", w.id],
+        ])}\n\n${rows.length ? table(shown, ["name", "amount", ...(counted ? [] : ["transactions"]), "number"]) : "Nothing found"}`,
+      };
+    },
+  },
+  "widgets add": {
+    args: 1, writes: true, options: { on: { type: "string" }, width: { type: "string" }, ...WIDGET_OPTIONS },
+    run: async ({ s, values, positionals: [name], dry }) => {
+      const l = s.ledger;
+      const board = onBoard(l, values.on);
+      const config = widgetConfig(values, { ...DEFAULT_CONFIG, range: { mode: "inherit" } }, widgetReader(l));
+      const c = saveReport(l, { id: "new", name, dashboardId: board.id, config, w: widthFrom(values.width) });
+      return said(await write(s, { ...c, message: `Added to ${board.body.name}` }, dry), dry ? {} : { id: c.id });
+    },
+  },
+  "widgets set": {
+    args: 1, writes: true, options: { name: { type: "string" }, ...WIDGET_OPTIONS },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes({ name: 1, ...WIDGET_OPTIONS }, values);
+      const l = s.ledger;
+      const w = widgetOf(l, ref);
+      const name = values.name === undefined ? w.body.name : values.name.trim() || fail("Enter a name");
+      const config = widgetConfig(values, parseConfig(w.body.config), widgetReader(l));
+      return said(await write(s, { puts: [patch("widget", w, { name, config, updatedAt: now() })], deletes: [] }, dry));
+    },
+  },
+  "widgets copy": {
+    args: 1, writes: true, options: { on: { type: "string" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const l = s.ledger;
+      const widgetId = widgetOf(l, ref).id;
+      const board = values.on && boardOf(l, values.on);
+      const old = board && listPlacements(l, board.id).find((p) => p.widgetId === widgetId);
+      const c = board ? duplicateOnBoard(l, { widgetId, dashboardId: board.id, id: old?.id, w: old?.w }) : duplicateWidget(l, { widgetId });
+      return said(await write(s, c, dry), dry ? {} : { id: c.id });
+    },
+  },
+  "widgets place": {
+    args: 1, writes: true, options: { on: { type: "string" }, width: { type: "string" }, position: { type: "string" } },
+    run: async ({ s, values, positionals: [ref], dry }) =>
+      said(await write(s, placed(s.ledger, widgetOf(s.ledger, ref).id, onBoard(s.ledger, values.on).id, values), dry)),
+  },
+  "widgets remove": {
+    args: 1, writes: true, options: { on: { type: "string" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const w = widgetOf(s.ledger, ref), board = onBoard(s.ledger, values.on);
+      const c = unplaceWidget(s.ledger, { widgetId: w.id, dashboardId: board.id });
+      if (!c.deletes.length) fail(`“${w.body.name}” isn’t on ${board.body.name}`);
+      return said(await write(s, { ...c, message: `Removed from ${board.body.name}` }, dry));
+    },
+  },
+  "widgets delete": {
+    args: 1, writes: true, options: { yes: { type: "boolean" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const w = widgetOf(s.ledger, ref);
+      const on = listLibrary(s.ledger).find((x) => x.id === w.id)!.on.map((d) => d.name);
+      if (!values.yes && !dry) fail(`Delete the widget “${w.body.name}”${on.length ? ` from ${listed(on)}` : ""}? Add --yes`);
+      return said(await write(s, deleteWidget(s.ledger, { widgetId: w.id }), dry));
+    },
+  },
+
+  settings: {
+    run: ({ s }) => ({ json: { dateFormat: s.ledger.dateFormat }, text: details([["Date format", s.ledger.dateFormat]]) }),
+  },
+  "settings set": {
+    writes: true, options: { "date-format": { type: "string" } },
+    run: async ({ s, values, dry }) => {
+      changes({ "date-format": 1 }, values);
+      const format = DATE_FORMATS.find((f) => f.toLowerCase() === values["date-format"].trim().toLowerCase());
+      if (!format) throw new UsageError(`--date-format can be ${DATE_FORMATS.join(", ")}`);
+      return said(await write(s, setDateFormat(s.ledger, format), dry));
+    },
   },
 
   rates: {
@@ -904,6 +1420,11 @@ function accountRows(l: Ledger) {
   }));
 }
 
+function boardFields(v: Record<string, any>) {
+  const range = periodOf(v, true);
+  return { ...(range && { range }), ...(v.currency && { currency: displayCurrency(v.currency) }) };
+}
+
 const accountTable = (rows: Row[]) =>
   rows.length ? table(rows, ["name", "balance", "transactions", "last", "connection", "id"]) : "No accounts yet";
 
@@ -923,7 +1444,7 @@ const GLOBAL = {
 } as const;
 
 const RENAMED: Record<string, string> = {
-  "--hidden": "--left-out", "--hide": "--left-out", "--rename": "--payee", "--description": "--payee", "--priority": "--order",
+  "--hidden": "--left-out", "--hide": "--left-out", "--rename": "--payee", "--description": "--payee", "--priority": "--order", "--color": "--colour",
 };
 
 const VALUED = new Set(Object.entries({ ...GLOBAL, ...LOGIN, ...Object.assign({}, ...Object.values(COMMANDS).map((c) => c.options ?? {})) })
