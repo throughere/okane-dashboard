@@ -151,7 +151,7 @@
 
 {#snippet figures()}
   <FiguresTable title="Connection" rows={data.connections} total={data.total} name={connection} onpress={(c) => (editingId = c.id)} {filesFor} fill={!empty} {width}
-    href={(c) => (c ? hashHref("/transactions", { connection: c.id }) : "/transactions")} class="bg-card" />
+    href={(c) => (c ? hashHref("/transactions", { connection: c.id }) : hashHref("/transactions", { p: "all" }))} class="bg-card" />
 {/snippet}
 
 {#snippet nothing()}

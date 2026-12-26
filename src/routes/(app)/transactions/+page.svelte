@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { MediaQuery, SvelteSet } from "svelte/reactivity";
   import ArrowLeftRightIcon from "@lucide/svelte/icons/arrow-left-right";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchXIcon from "@lucide/svelte/icons/search-x";
   import SlidersIcon from "@lucide/svelte/icons/sliders-horizontal";
+  import { page } from "$app/state";
   import { Action } from "#lib/client/action.svelte.ts";
   import { setCategory, withCategory } from "#lib/client/commands/index.ts";
   import { Draft } from "#lib/client/draft.svelte.ts";
@@ -26,10 +27,11 @@
   import PhoneFilters from "./phone-filters.svelte";
   import PhoneList from "./phone-list.svelte";
   import TransactionDialog from "./transaction-dialog.svelte";
-  import { activeCount, drillLabel, set, type Row } from "./filters.svelte.ts";
+  import { activeCount, drillLabel, remembered, restore, set, type Row } from "./filters.svelte.ts";
 
   const all = $derived(pages.transactionRows(db.ledger));
-  const data = $derived(pages.transactions(db.ledger, { search: hash }));
+  const params = $derived(hash.size ? hash : remembered());
+  const data = $derived(pages.transactions(db.ledger, { search: params }));
   const found = $derived(pages.searchTransactions(db.ledger, all, data));
   const unfolded = new SvelteSet<string>();
   const lines = $derived(bundleDaily(found.rows, data.filter.sort, unfolded));
@@ -44,6 +46,9 @@
   $effect(() => {
     if (list) picking = null;
   });
+  $effect(() => {
+    if (page.route.id === "/(app)/transactions" && !hash.size) untrack(restore);
+  });
   let made = $state("");
   let grid = $state<TransactionsGrid>();
   let adding = $state(false);
@@ -54,7 +59,7 @@
   const filtered = $derived(!!(active || data.filter.find.description || data.drill));
   const named = $derived(!!data.drill && !searching && !search.text);
   const inFilters = $derived(active + (!data.drill ? 0 : !named ? 1 : data.filter.period.key === "all" ? 0 : -1));
-  const scrollKey = $derived(hash.toString());
+  const scrollKey = $derived(params.toString());
 
   const looks = $derived(Object.fromEntries(data.categories.map((c) => [c.name, { icon: c.icon, color: c.color }])));
   const pickOptions = $derived<Option[]>([

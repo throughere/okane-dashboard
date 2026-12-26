@@ -14,6 +14,7 @@ import {
   type Vault,
 } from "#lib/crypto/index.ts";
 import { BadRequest, api } from "#lib/client/api.ts";
+import { forgetFilters } from "#lib/client/filters-key.ts";
 import { KeyError, keys, newAccount, norm, signedIn } from "#lib/client/keys.svelte.ts";
 import { readVault } from "./switch.ts";
 
@@ -110,5 +111,6 @@ export async function signOut(e: SubmitEvent) {
   e.preventDefault();
   await fetch("/logout", { method: "POST", body: new FormData(), headers: { "x-sveltekit-action": "true" } }).catch(() => undefined);
   await keys.forget().catch(() => undefined);
+  forgetFilters();
   location.assign("/login");
 }
