@@ -1,0 +1,48 @@
+import type { ChartKind, RangeSpec } from "#lib/engine/widgets.ts";
+
+export const CHARTS: { id: ChartKind; label: string; width: number }[] = [
+  { id: "ranked", label: "Bars", width: 6 },
+  { id: "bars", label: "Columns", width: 12 },
+  { id: "stacked", label: "Stacked", width: 12 },
+  { id: "line", label: "Line", width: 12 },
+  { id: "area", label: "Area", width: 12 },
+  { id: "donut", label: "Donut", width: 6 },
+  { id: "split", label: "Split", width: 6 },
+  { id: "treemap", label: "Tiles", width: 6 },
+  { id: "heatmap", label: "Calendar", width: 12 },
+  { id: "table", label: "Table", width: 6 },
+  { id: "stat", label: "Number", width: 3 },
+];
+
+export const chartLabel = (id: string) => CHARTS.find((c) => c.id === id)?.label ?? id;
+export const chartWidth = (id: string) => CHARTS.find((c) => c.id === id)?.width ?? 6;
+
+export const WIDTHS = [
+  { w: 3, label: "Quarter", short: "¼" },
+  { w: 4, label: "Third", short: "⅓" },
+  { w: 6, label: "Half", short: "½" },
+  { w: 8, label: "Two thirds", short: "⅔" },
+  { w: 12, label: "Full", short: "Full" },
+];
+
+export const RANGE_PRESETS = [
+  { value: "1m", label: "This month" },
+  { value: "lastmonth", label: "Last month" },
+  { value: "3m", label: "Last 3 months" },
+  { value: "6m", label: "Last 6 months" },
+  { value: "12m", label: "Last 12 months" },
+  { value: "ytd", label: "Year to date" },
+  { value: "lastyear", label: "Last year" },
+  { value: "all", label: "All time" },
+];
+
+export function rangeKey(r: RangeSpec | null | undefined): string {
+  if (!r) return "12m";
+  if (r.mode === "inherit") return "inherit";
+  if (r.mode === "all") return "all";
+  if (r.mode === "month") return `m:${r.month}`;
+  if (r.mode === "todate") return r.unit === "year" ? "ytd" : "1m";
+  if (r.mode === "previous") return r.unit === "year" ? "lastyear" : "lastmonth";
+  if (r.mode === "live") return `${r.n}${r.unit === "year" ? "y" : "m"}`;
+  return "custom";
+}

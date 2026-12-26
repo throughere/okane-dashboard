@@ -1,0 +1,199 @@
+import { DEFAULT_DATE_FORMAT, isDateFormat, type DateFormat } from "#lib/dates.ts";
+import { ruleMatcher, type Candidate, type RuleRow } from "#lib/rules/match.ts";
+import { local, localDay, type Local } from "./clock.ts";
+import { buildFx, sqlConvert, type Fx } from "./fx.ts";
+import { isMirror, MIRROR_BANKS } from "./mirrors.ts";
+import type { Bodies, Computed, Doc, Docs, Store } from "./model.ts";
+import { MANUAL_PROVIDER } from "./transactions.ts";
+
+export type Connection = Doc<Bodies["connection"]>;
+export type Group = Doc<Bodies["group"]>;
+export type Category = Doc<Bodies["category"]> & { group: Group | null };
+export type Rule = Doc<Bodies["rule"]>;
+export type Dashboard = Doc<Bodies["dashboard"]>;
+export type Widget = Doc<Bodies["widget"]>;
+export type Placement = Doc<Bodies["placement"]>;
+export type Asset = Doc<Bodies["asset"]>;
+export type Settings = Doc<Bodies["settings"]>;
+
+export type Account = Doc<Bodies["account"]> & { connection: Connection; label: string; provider: string; manual: boolean };
+
+export type Tx = Local & {
+  id: string;
+  doc: Doc<Bodies["transaction"]>;
+  account: Account;
+  provider: string;
+  at: number;
+  amount: number;
+  currency: number;
+  description: string | null;
+  category: string | null;
+  categoryKey: string;
+  groupKey: string;
+  groupKind: string | null;
+  status: string;
+  excluded: boolean;
+  moved: boolean;
+  counts: boolean;
+  edited: boolean;
+  rule: Computed | null;
+  converted: Map<number, number | null>;
+};
+
+export type Ledger = {
+  docs: Docs;
+  today: string;
+  now: number;
+  fx: Fx;
+  txs: Tx[];
+  txById: Map<string, Tx>;
+  connections: Connection[];
+  accounts: Account[];
+  accountById: Map<string, Account>;
+  groups: Group[];
+  groupById: Map<string, Group>;
+  categories: Category[];
+  categoryByName: Map<string, Category>;
+  rules: Rule[];
+  dashboards: Dashboard[];
+  widgets: Widget[];
+  widgetById: Map<string, Widget>;
+  placements: Placement[];
+  assets: Asset[];
+  photos: Map<string, string>;
+  settings: Settings | null;
+  dateFormat: DateFormat;
+};
+
+export type LedgerOptions = { computed?: Map<string, Computed> };
+
+const byCreated = <T extends { createdAt: string; id: string }>(a: T, b: T) =>
+  Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const sorted = <T extends { createdAt: string; id: string }>(list: T[] | undefined) => (list ?? []).slice().sort(byCreated);
+
+export function ruleOrder(rules: Rule[]) {
+  return rules.slice().sort((a, b) => a.body.priority - b.body.priority || Date.parse(a.body.createdAt) - Date.parse(b.body.createdAt) || byCreated(a, b));
+}
+
+export const ruleRow = (r: Rule) =>
+  ({
+    id: r.id,
+    name: r.body.name,
+    priority: r.body.priority,
+    enabled: r.body.enabled,
+    conditions: r.body.conditions,
+    match: r.body.match,
+    set_category: r.body.setCategory,
+    set_description: r.body.setDescription,
+    set_excluded: r.body.setExcluded,
+    created_at: new Date(r.body.createdAt),
+  }) satisfies RuleRow;
+
+export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
+  const d = store.docs;
+  const now = store.now ?? Date.now();
+  const today = store.today ?? localDay(now);
+  const fx = buildFx(store.rates);
+
+  const connections = sorted(d.connection);
+  const connById = new Map(connections.map((c) => [c.id, c]));
+  const accounts: Account[] = [];
+  for (const a of sorted(d.account)) {
+    const { title, externalId } = a.body;
+    const holder = connById.get(a.parentId ?? "");
+    if (!holder) continue;
+    const manual = holder.body.provider === MANUAL_PROVIDER;
+    const bank = manual && isMirror(externalId) ? connections.find((c) => c.body.provider === MIRROR_BANKS[externalId]) : null;
+    const connection = bank ?? holder;
+    accounts.push({ ...a, connection, provider: connection.body.provider, manual, label: title ?? externalId });
+  }
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+
+  const groups = sorted(d.group);
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const categories: Category[] = sorted(d.category).map((c) => ({ ...c, group: groupById.get(c.body.groupId ?? "") ?? null }));
+  const categoryByName = new Map(categories.map((c) => [c.body.name, c]));
+
+  const rules = ruleOrder(d.rule ?? []);
+  const match = opts.computed ? null : ruleMatcher(rules.map(ruleRow));
+  const ruleById = new Map(rules.map((r) => [r.id, r]));
+
+  const txs: Tx[] = [];
+  for (const t of d.transaction ?? []) {
+    const account = accountById.get(t.parentId ?? "");
+    if (!account) continue;
+    const b = t.body, e = b.edit;
+    let rule: Computed | null = null;
+    if (opts.computed) rule = opts.computed.get(t.id) ?? null;
+    else {
+      const cand: Candidate = {
+        id: t.id, description: b.description, category: b.category, mcc: b.mcc, amount: BigInt(b.amount),
+        currency: b.currency, provider: account.provider, account: account.label,
+      };
+      const hit = match!(cand);
+      if (hit) {
+        const r = ruleById.get(hit.id)!.body;
+        rule = { ruleId: hit.id, category: r.setCategory, description: r.setDescription, excluded: r.setExcluded };
+      }
+    }
+    const at = Date.parse(e?.date ?? b.date);
+    const amount = e?.amount ?? b.amount;
+    const raw = e?.category ?? rule?.category ?? b.category;
+    const category = raw === "" ? null : raw;
+    const cat = category == null ? undefined : categoryByName.get(category);
+    const status = e?.status ?? b.status;
+    const excluded = e?.excluded ?? rule?.excluded ?? false;
+    const moved = status === "booked" || status === "pending";
+    txs.push({
+      ...local(at),
+      id: t.id,
+      doc: t,
+      account,
+      provider: account.provider,
+      at,
+      amount,
+      currency: b.currency,
+      description: e?.description ?? rule?.description ?? b.description,
+      category,
+      categoryKey: category ?? "",
+      groupKey: cat?.group?.body.name ?? "",
+      groupKind: cat?.group?.body.kind ?? null,
+      status,
+      excluded,
+      moved,
+      counts: moved && !excluded,
+      edited: e != null,
+      rule,
+      converted: new Map(),
+    });
+  }
+  const txById = new Map(txs.map((t) => [t.id, t]));
+
+  const widgets = sorted(d.widget);
+  const settings = sorted(d.settings)[0] ?? null;
+  const chosen = settings?.body.dateFormat;
+  return {
+    docs: d,
+    today, now, fx, txs, txById, connections, accounts, accountById, groups, groupById, categories, categoryByName, rules,
+    dashboards: sorted(d.dashboard),
+    widgets,
+    widgetById: new Map(widgets.map((w) => [w.id, w])),
+    placements: sorted(d.placement),
+    assets: sorted(d.asset),
+    photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
+    settings,
+    dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
+  };
+}
+
+export function valueIn(l: Ledger, t: Tx, to: number | null | undefined): number | null {
+  if (!to) return t.amount;
+  if (t.currency === to) return t.amount;
+  let v = t.converted.get(to);
+  if (v === undefined) {
+    v = sqlConvert(l.fx, t.amount, t.currency, to, t.day);
+    t.converted.set(to, v);
+  }
+  return v;
+}

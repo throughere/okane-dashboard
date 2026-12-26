@@ -1,0 +1,174 @@
+<script lang="ts" module>
+  export const STATUS: Record<PreviewStatus, { label: string; row: string; text: string }> = {
+    new: { label: "New", row: "bg-[var(--viz-income)]/10", text: "text-[var(--viz-income)]" },
+    existing: { label: "Existing", row: "", text: "text-muted-foreground" },
+    edited: { label: "Edited", row: "bg-amber-500/10", text: "text-amber-700 dark:text-amber-400" },
+    missing: { label: "Not in file", row: "bg-[var(--viz-expense)]/10", text: "text-[var(--viz-expense)]" },
+  };
+</script>
+
+<script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import Segmented from "#lib/components/app/segmented.svelte";
+  import Money from "#lib/components/app/money.svelte";
+  import { formatMoney } from "#lib/currency.ts";
+  import { categoryColor } from "#lib/category-look.ts";
+  import { showTime } from "#lib/client/dates.svelte.ts";
+  import BankLogo from "#lib/components/app/bank-logo.svelte";
+  import type { PreviewCounts, PreviewSource, PreviewStatus } from "#lib/bank/index.ts";
+  import type { Tx } from "#lib/engine/ledger.ts";
+
+  type Row = { tx: Tx; status: PreviewStatus | null; was?: Tx; from?: PreviewSource | null };
+
+  let {
+    title,
+    about,
+    rows: all,
+    counts,
+    lookOf,
+    mirrored = false,
+    removing = mirrored,
+    onremoving,
+  }: {
+    title: string;
+    about?: string;
+    rows: Row[];
+    counts?: PreviewCounts;
+    lookOf?: (category: string | null) => { icon: string | null; color: string | null } | undefined;
+    mirrored?: boolean;
+    removing?: boolean;
+    onremoving?: (v: boolean) => void;
+  } = $props();
+
+  const phone = new MediaQuery("max-width: 40rem");
+  const ORDER: PreviewStatus[] = ["new", "existing", "edited", "missing"];
+  const labelOf = (s: PreviewStatus) =>
+    s === "missing" && removing ? "Delete" : s === "edited" && mirrored ? "Changed" : STATUS[s].label;
+
+  const unlessSame = <T,>(old: T, now: T) => (old === now ? null : old);
+
+  function before({ tx, was }: Row) {
+    if (was) {
+      return {
+        at: unlessSame(was.at, tx.at),
+        description: unlessSame(was.description, tx.description),
+        amount: unlessSame(was.amount, tx.amount),
+        category: unlessSame(was.category, tx.category),
+        note: was.doc.body.edit?.note,
+      };
+    }
+    const { edit, date, description, amount } = tx.doc.body;
+    return {
+      at: edit?.date ? Date.parse(date) : null,
+      description: edit?.description == null ? null : unlessSame(description, edit.description),
+      amount: edit?.amount == null ? null : unlessSame(amount, edit.amount),
+    };
+  }
+
+  let show = $state<PreviewStatus | "all">("all");
+  const filters = $derived([
+    { value: "all" as const, label: `All ${all.length.toLocaleString("en-GB")}` },
+    ...ORDER.filter((s) => counts?.[s]).map((s) => ({ value: s, label: `${labelOf(s)} ${counts![s].toLocaleString("en-GB")}` })),
+  ]);
+  const active = $derived(filters.some((f) => f.value === show) ? show : "all");
+  const rows = $derived(active === "all" ? all : all.filter((r) => r.status === active));
+</script>
+
+{#snippet gone(text: string)}<span class="text-muted-foreground text-xs line-through" title={mirrored ? "Now in Okane" : "From the bank"}>{text}</span>{/snippet}
+
+<section class="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-4 py-3" aria-label={title}>
+  {#if about || counts?.missing || filters.length > 2}
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      {#if about}<p class="text-muted-foreground max-w-[90ch] flex-1 basis-80 text-sm">{about}</p>{/if}
+      {#if onremoving && counts?.missing}
+        <label class="flex items-center gap-2 text-sm" title="In Okane for this period, but not in the statement. Kept unless you tick this.">
+          <Checkbox checked={removing} onCheckedChange={(v) => onremoving(v === true)} />
+          {counts.missing === 1 ? "Delete the red transaction" : `Delete the ${counts.missing.toLocaleString("en-GB")} red transactions`}
+          <span class="text-muted-foreground text-xs">not in the file</span>
+        </label>
+      {/if}
+      {#if filters.length > 2}<div class="scrollbar-none ml-auto max-w-full overflow-x-auto"><Segmented items={filters} bind:value={() => active, (v) => (show = v)} size="xs" /></div>{/if}
+    </div>
+  {/if}
+
+  <div class="min-h-0 overflow-auto rounded-xs border max-lg:max-h-[60dvh]">
+    <table class="table-lines w-full table-fixed text-[0.9375rem]">
+      <colgroup>
+        {#if phone.current}
+          <col /><col class="w-34" />
+        {:else}
+          <col class="w-40 @min-[60rem]:w-44" /><col /><col class="{mirrored ? 'w-28' : 'w-32'} @min-[52rem]:w-52" /><col class="w-36 @min-[60rem]:w-56" /><col class="w-23 @min-[60rem]:w-28" />
+        {/if}
+      </colgroup>
+      <thead class="bg-popover sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--border)]">
+        <tr class="th">
+          {#if !phone.current}<th class="py-1.5 pl-3 font-medium">Date</th>{/if}
+          <th class="py-1.5 font-medium max-sm:pl-3">Payee</th>
+          {#if !phone.current}<th class="py-1.5 font-medium">{mirrored ? "Bank account" : "Category"}</th>{/if}
+          <th class="py-1.5 text-right font-medium max-sm:pr-3">Amount</th>
+          {#if !phone.current}<th class="py-1.5 pr-3 text-right font-medium">Status</th>{/if}
+        </tr>
+      </thead>
+      <tbody>
+        {#each rows as row, i (i)}
+          {@const { tx, status, from } = row}
+          {@const s = status && STATUS[status]}
+          {@const { note } = tx.doc.body.edit ?? {}}
+          {@const old = before(row)}
+          {@const look = lookOf?.(tx.category)}
+          {@const hue = categoryColor(look?.color)}
+          {@const deleting = status === "missing" && removing}
+          <tr class="h-7 border-b last:border-0 {s?.row}">
+            {#if !phone.current}
+              <td class="num truncate pl-3" title={old.at != null && !mirrored ? `Bank: ${showTime(old.at)}` : undefined}>{showTime(tx.at)}</td>
+            {/if}
+            <td class="truncate pr-3 max-sm:py-1.5 max-sm:pl-3 {deleting ? 'line-through' : ''}" title={[tx.description, note].filter(Boolean).join(" · ")}>
+              {tx.description ?? "—"}
+              {#if old.description}{@render gone(old.description)}{/if}
+              {#if tx.excluded}<span class="text-muted-foreground text-xs">· Hidden</span>{/if}
+              {#if note}<span class="text-muted-foreground text-xs">· {note}</span>{/if}
+              {#if mirrored}
+                {#each [old.at == null ? null : showTime(old.at), old.category, old.note] as text}{#if text}{@render gone(text)}{" "}{/if}{/each}
+              {/if}
+              {#if phone.current}
+                <span class="text-muted-foreground block truncate text-xs">{[showTime(tx.at), mirrored ? from?.label : tx.category].filter(Boolean).join(" · ")}</span>
+              {/if}
+            </td>
+            {#if !phone.current}
+              <td class="truncate pr-3">
+                {#if mirrored}
+                  {#if from}
+                    <span class="flex items-center gap-1.5" title={from.label}><BankLogo provider={from.provider} class="size-5" /><span class="truncate">{from.label}</span></span>
+                  {:else}
+                    <span class="text-muted-foreground">{status === "missing" ? "Not found" : "By hand"}</span>
+                  {/if}
+                {:else if tx.category}
+                  <span class="okane-pill preview-pill" style={hue ? `--c: ${hue}` : undefined} title={tx.category}>
+                    {#if look?.icon}<span class="okane-pill-icon">{look.icon}</span>{/if}{tx.category}
+                  </span>
+                {:else}
+                  <span class="text-muted-foreground">Uncategorised</span>
+                {/if}
+              </td>
+            {/if}
+            <td class="num truncate text-right max-sm:pr-3">
+              {#if old.amount != null}<span class="block @min-[60rem]:inline">{@render gone(formatMoney(old.amount, tx.currency))}</span>{/if}
+              <Money value={tx.amount} currency={tx.currency} />
+              {#if phone.current && status}<span class="block text-xs font-medium {STATUS[status].text}">{labelOf(status)}</span>{/if}
+            </td>
+            {#if !phone.current}
+              <td class="pr-3 text-right text-xs font-medium {s ? s.text : 'text-muted-foreground'}">{status ? labelOf(status) : "—"}</td>
+            {/if}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<style>
+  .preview-pill {
+    line-height: 1.25rem;
+  }
+</style>

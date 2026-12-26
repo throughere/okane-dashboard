@@ -1,0 +1,110 @@
+import type { TxEdit } from "#lib/engine/model.ts";
+import { STATUSES } from "#lib/engine/transactions.ts";
+import type { Ledger } from "#lib/engine/ledger.ts";
+import { change, fail, instant, ledgerOf, none, parseAmount, patch, put, same, text, uuid, type Change, type Source } from "./util.ts";
+
+export type OverrideInput = {
+  id: unknown;
+  date: unknown;
+  amount?: unknown;
+  description?: unknown;
+  category?: unknown;
+  status?: unknown;
+  note?: unknown;
+  excluded?: unknown;
+};
+
+function txOf(l: Ledger, id: string) {
+  return l.txById.get(id) ?? fail("Transaction not found");
+}
+
+const squash = (v: string | null) => (v ?? "").replace(/\s+/g, "");
+const minute = (d: Date) => Math.floor(d.getTime() / 60000);
+
+export function saveOverride(s: Source, input: OverrideInput): Change {
+  const l = ledgerOf(s);
+  const id = uuid(input.id);
+  const date = instant(input.date);
+  const values = {
+    amount: text(input.amount),
+    description: text(input.description),
+    category: text(input.category),
+    status: text(input.status),
+    note: text(input.note),
+    excluded: input.excluded === true || input.excluded === "true",
+  };
+  const t = txOf(l, id);
+  const b = t.doc.body;
+  const base = {
+    date: b.date,
+    amount: b.amount,
+    description: t.rule?.description ?? b.description,
+    category: (t.rule?.category ?? b.category) || null,
+    status: b.status,
+    excluded: t.rule?.excluded ?? false,
+    locked: b.edit?.category != null,
+  };
+
+  const amount = values.amount ? parseAmount(values.amount, b.currency) : null;
+  if (values.status && values.status !== base.status && !STATUSES.includes(values.status)) fail("Unknown status");
+
+  const changed: Record<keyof TxEdit, unknown> = {
+    date: minute(date) !== minute(new Date(base.date)) ? date.toISOString() : null,
+    amount: amount != null && amount !== base.amount ? amount : null,
+    description: values.description && squash(values.description) !== squash(base.description) ? values.description : null,
+    category: base.locked || values.category !== (base.category ?? "") ? values.category : null,
+    status: values.status && values.status !== base.status ? values.status : null,
+    note: values.note || null,
+    excluded: values.excluded !== base.excluded ? values.excluded : null,
+  };
+  const kept = Object.entries(changed).filter(([, v]) => v !== null);
+  const edit = kept.length ? (Object.fromEntries(kept) as TxEdit) : null;
+  if (same(edit, b.edit)) return none("Saved");
+  return change([patch("transaction", t.doc, { edit })], [], "Saved");
+}
+
+export function setCategory(s: Source, input: { id: unknown; category: unknown }): Change {
+  const t = txOf(ledgerOf(s), uuid(input.id));
+  const category = text(input.category);
+  if (category === (t.category ?? "")) return none("Saved");
+  return change([patch("transaction", t.doc, { edit: { ...t.doc.body.edit, category } })], [], "Saved");
+}
+
+export function clearOverride(s: Source, input: { id: unknown }): Change {
+  const t = txOf(ledgerOf(s), uuid(input.id));
+  if (t.doc.body.edit == null) return none("Reverted to imported values");
+  return change([patch("transaction", t.doc, { edit: null })], [], "Reverted to imported values");
+}
+
+export function createManualTransaction(
+  s: Source,
+  input: { accountId: unknown; date: unknown; amount: unknown; description?: unknown; category?: unknown },
+): Change {
+  const l = ledgerOf(s);
+  if (!text(input.accountId)) fail("Choose an account");
+  if (!text(input.amount)) fail("Amount is required");
+  const accountId = uuid(input.accountId);
+  const date = instant(input.date);
+  const a = l.accountById.get(accountId);
+  if (!a?.manual) fail("Choose one of your cash accounts");
+  const externalId = `manual:${crypto.randomUUID()}`;
+  const t = put(
+    "transaction",
+    {
+      externalId,
+      date: date.toISOString(),
+      amount: parseAmount(text(input.amount), a!.body.currency),
+      currency: a!.body.currency,
+      originalAmount: null,
+      originalCurrency: null,
+      description: text(input.description) || null,
+      mcc: null,
+      category: text(input.category) || null,
+      status: "booked",
+      commission: null,
+      edit: null,
+    },
+    { parentId: a!.id },
+  );
+  return change([t], [], "Added", t.id);
+}

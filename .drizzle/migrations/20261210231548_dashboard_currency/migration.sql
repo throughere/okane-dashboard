@@ -1,0 +1,1 @@
+ALTER TABLE "dashboard" ADD COLUMN "currency" integer DEFAULT 980 NOT NULL;
