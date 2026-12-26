@@ -1,72 +1,37 @@
-<script lang="ts" module>
-  import BarsIcon from "@lucide/svelte/icons/align-left";
-  import ColumnsIcon from "@lucide/svelte/icons/chart-column";
-  import StackedIcon from "@lucide/svelte/icons/chart-column-stacked";
-  import DonutIcon from "@lucide/svelte/icons/chart-pie";
-  import WalletIcon from "@lucide/svelte/icons/wallet";
-  import TrendIcon from "@lucide/svelte/icons/trending-down";
-  import StoreIcon from "@lucide/svelte/icons/store";
-  import HashIcon from "@lucide/svelte/icons/hash";
-  import WeekIcon from "@lucide/svelte/icons/calendar-days";
-  import CalendarIcon from "@lucide/svelte/icons/grid-3x3";
-  import TilesIcon from "@lucide/svelte/icons/layout-grid";
-  import SplitIcon from "@lucide/svelte/icons/chart-bar-stacked";
-
-  export type Recipe = { title: string; hint: string; icon: typeof BarsIcon; params: Record<string, string> };
-
-  const RECIPES: Recipe[] = [
-    { title: "Spending by category", hint: "Where the money goes, biggest first", icon: BarsIcon, params: { metric: "out", group: "category", chart: "ranked", limit: "10" } },
-    { title: "Income vs spending", hint: "Month by month, side by side", icon: ColumnsIcon, params: { metric: "net", group: "month", chart: "bars", limit: "" } },
-    { title: "Spending by group, monthly", hint: "Each month split into your category groups", icon: StackedIcon, params: { metric: "out", group: "month", split: "categoryGroup", chart: "stacked", limit: "" } },
-    { title: "Where it goes", hint: "Share of spending per category group", icon: DonutIcon, params: { metric: "out", group: "categoryGroup", chart: "donut", limit: "" } },
-    { title: "Balance over time", hint: "Running balance at each month end", icon: WalletIcon, params: { metric: "balance", group: "month", chart: "line", range: "all" } },
-    { title: "Spending trend", hint: "Spending per month as a line", icon: TrendIcon, params: { metric: "out", group: "month", chart: "line", limit: "" } },
-    { title: "Spending by payee", hint: "Shops and people you pay the most", icon: StoreIcon, params: { metric: "out", group: "description", chart: "ranked", limit: "10" } },
-    { title: "Spending this month", hint: "One number, compared with last month", icon: HashIcon, params: { metric: "out", group: "month", chart: "stat", range: "1m", compare: "prev", limit: "" } },
-    { title: "Busiest weekdays", hint: "Spending by day of the week", icon: WeekIcon, params: { metric: "out", group: "weekday", chart: "ranked", limit: "" } },
-    { title: "Spending calendar", hint: "Every day of the year, darker when you spent more", icon: CalendarIcon, params: { metric: "out", group: "day", chart: "heatmap", range: "12m", limit: "" } },
-    { title: "Category tiles", hint: "Each category sized by what it took", icon: TilesIcon, params: { metric: "out", group: "category", chart: "treemap", limit: "12" } },
-    { title: "Income sources", hint: "Where money comes from, as one split bar", icon: SplitIcon, params: { metric: "in", group: "category", chart: "split", limit: "" } },
-  ];
-</script>
-
 <script lang="ts">
-  import FileIcon from "@lucide/svelte/icons/file";
+  import { chartIcon } from "#lib/components/app/chart-icons.ts";
+  import type { pages } from "#lib/engine/index.ts";
+  import Preview from "./preview.svelte";
 
-  let { onpick }: { onpick: (recipe: Recipe | null) => void } = $props();
+  type Starter = ReturnType<typeof pages.builder>["starters"][number];
+
+  let { empty, starters, hrefFor, onpick }: { empty: boolean; starters: Starter[]; hrefFor: (s: Starter) => string; onpick: (e: MouseEvent, params: Starter["params"]) => void } = $props();
+
+  const CARD = "bg-card hover:border-foreground/20 focus-visible:ring-ring rounded-xs border outline-none transition-colors focus-visible:ring-2";
 </script>
 
-<div class="grid gap-5 px-6 py-6">
-  <div class="grid gap-1">
-    <h2 class="text-[1.0625rem] font-semibold">Start from</h2>
-    <p class="text-muted-foreground text-[0.9375rem]">Pick a recipe and adjust it, or start blank. Everything stays editable.</p>
-  </div>
-  <div class="grid auto-rows-fr gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-    {#each RECIPES as r (r.title)}
-      <button
-        type="button"
-        class="bg-card hover:border-foreground/25 hover:bg-accent/40 group flex items-start gap-3 rounded-lg border p-4 text-left transition-colors"
-        onclick={() => onpick(r)}
-      >
-        <span class="bg-muted text-muted-foreground group-hover:text-foreground grid size-9 shrink-0 place-items-center rounded-md transition-colors">
-          <r.icon class="size-4" />
-        </span>
-        <span class="grid min-w-0 gap-0.5">
-          <span class="text-[0.9375rem] font-semibold">{r.title}</span>
-          <span class="text-muted-foreground text-xs">{r.hint}</span>
-        </span>
-      </button>
-    {/each}
-    <button
-      type="button"
-      class="hover:border-foreground/25 hover:bg-accent/40 group flex items-start gap-3 rounded-lg border border-dashed p-4 text-left transition-colors"
-      onclick={() => onpick(null)}
-    >
-      <span class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-md"><FileIcon class="size-4" /></span>
-      <span class="grid min-w-0 gap-0.5">
-        <span class="text-[0.9375rem] font-semibold">Blank</span>
-        <span class="text-muted-foreground text-xs">Set everything yourself</span>
-      </span>
-    </button>
-  </div>
+<div class="@container flex flex-1 flex-col p-4 md:p-6">
+  {#if empty}
+    <div class="m-auto grid w-full max-w-4xl gap-2 @xl:grid-cols-3 @xl:gap-4 @3xl:grid-cols-4">
+      {#each starters as s (s.title)}
+        {@const Icon = chartIcon(s.config.chart)}
+        <a href={hrefFor(s)} class="flex h-13 items-center gap-4 px-4 @xl:h-28 @xl:flex-col @xl:justify-center @xl:gap-3 {CARD}" onclick={(e) => onpick(e, s.params)}>
+          <Icon class="text-muted-foreground size-6" strokeWidth={1.5} />
+          <span class="text-[0.9375rem] font-semibold @xl:text-center">{s.title}</span>
+        </a>
+      {/each}
+    </div>
+  {:else}
+    <div class="grid flex-1 gap-3 @xl:auto-rows-[minmax(13rem,1fr)] @xl:grid-cols-2 @xl:gap-4 @3xl:grid-cols-3 @5xl:grid-cols-4">
+      {#each starters as s (s.title)}
+        {@const some = s.config.chart === "stat" || s.data.rows.some((r) => r.value || r.count)}
+        <a href={hrefFor(s)} class="flex min-w-0 flex-col @xl:h-auto {s.config.chart === 'stat' ? 'h-40' : 'h-48'} {CARD}" onclick={(e) => onpick(e, s.params)}>
+          <span class="px-4 pt-3 pb-2 text-sm font-semibold tracking-[-0.01em]">{s.title}</span>
+          <div class="relative min-h-0 flex-1 overflow-hidden">
+            {#if some}<Preview config={s.config} data={s.data} />{:else}<p class="text-muted-foreground grid h-full place-items-center px-4 pb-8 text-center text-sm">Nothing in this period</p>{/if}
+          </div>
+        </a>
+      {/each}
+    </div>
+  {/if}
 </div>

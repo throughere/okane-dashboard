@@ -2,81 +2,75 @@
   import * as Card from "#lib/components/ui/card/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
   import { goto } from "$app/navigation";
-  import { register, SignInError, unlockAfterSignIn } from "#lib/components/vault/session.ts";
+  import { page } from "$app/state";
+  import { wantedPath } from "#lib/next-path.ts";
+  import Field from "#lib/components/app/field.svelte";
+  import { errorMessage } from "#lib/client/action.svelte.ts";
+  import { FormError, emailRule, nameRule, newPasswordRules } from "#lib/components/vault/form-error.svelte.ts";
+  import { register, unlockAfterSignIn } from "#lib/components/vault/session.ts";
 
   let busy = $state(false);
   let name = $state("");
   let email = $state("");
   let password = $state("");
   let confirm = $state("");
-  let error = $state<string | null>(null);
 
-  function problem() {
-    if (!name.trim()) return "Enter your name.";
-    if (name.trim().length > 80) return "Keep the name under 80 characters.";
-    if (!email.trim()) return "Enter your email.";
-    if (password.length < 8) return "Use at least 8 characters for the password.";
-    if (password !== confirm) return "The passwords do not match.";
-    return null;
-  }
+  const error = new FormError();
+
+  const complete = () =>
+    error.check(
+      nameRule("name", name),
+      emailRule("email", email),
+      ...newPasswordRules("password", password),
+      ["confirm", password === confirm, "The passwords don’t match"],
+    );
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (busy) return;
-    error = problem();
-    if (error) return;
+    if (busy || !complete()) return;
     busy = true;
     try {
       const { userId, passwordKek } = await register(name.trim(), email.trim(), password);
       password = confirm = "";
       await unlockAfterSignIn(userId, email.trim(), passwordKek, false);
-      await goto("/", { refreshAll: true });
+      await goto(wantedPath(page.url), { refreshAll: true });
     } catch (err) {
-      error = err instanceof SignInError || (err instanceof Error && "status" in err) ? err.message : "Could not create the account. Try again.";
       busy = false;
+      const text = errorMessage(err);
+      await error.show(text, /email/.test(text) ? "email" : null);
     }
   }
 </script>
 
-<svelte:head><title>Create an account · Okane</title></svelte:head>
+<svelte:head><title>Create account · Okane</title></svelte:head>
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Create an account</Card.Title>
-    <Card.Description>Your password never leaves this browser.</Card.Description>
+    <Card.Title><h1>Create account</h1></Card.Title>
   </Card.Header>
-  <form onsubmit={submit} novalidate>
+  <form method="POST" onsubmit={submit} oninput={() => error.clear()} novalidate>
     <Card.Content class="grid gap-4">
-      <div class="grid gap-2">
-        <Label for="name">Name</Label>
-        <Input id="name" name="name" autocomplete="name" maxlength={80} required bind:value={name} />
-      </div>
-      <div class="grid gap-2">
-        <Label for="email">Email</Label>
-        <Input id="email" name="email" type="email" autocomplete="email" required bind:value={email} />
-      </div>
-      <div class="grid gap-2">
-        <Label for="password">Password</Label>
-        <Input id="password" type="password" autocomplete="new-password" required bind:value={password} />
-        <p class="text-muted-foreground text-xs">At least 8 characters.</p>
-      </div>
-      <div class="grid gap-2">
-        <Label for="confirm">Confirm password</Label>
-        <Input id="confirm" type="password" autocomplete="new-password" required bind:value={confirm} />
-      </div>
-      {#if error}
-        <p class="text-destructive text-sm" role="alert">{error}</p>
-      {/if}
+      <Field label="Name" for="name">
+        <!-- svelte-ignore a11y_autofocus -->
+        <Input id="name" name="name" autocomplete="name" maxlength={80} required autofocus aria-invalid={error.field === "name"} bind:value={name} />
+      </Field>
+      <Field label="Email" for="email">
+        <Input id="email" name="email" type="email" autocomplete="email" required aria-invalid={error.field === "email"} bind:value={email} />
+      </Field>
+      <Field label="Password" for="password" hint="At least 8 characters">
+        <Input id="password" type="password" autocomplete="new-password" required aria-invalid={error.field === "password"} bind:value={password} />
+      </Field>
+      <Field label="Repeat password" for="confirm">
+        <Input id="confirm" type="password" autocomplete="new-password" required aria-invalid={error.field === "confirm"} bind:value={confirm} />
+      </Field>
+      {#if error.text}<p class="text-destructive text-sm" role="alert">{error.text}</p>{/if}
     </Card.Content>
-    <Card.Footer class="mt-6 grid gap-4">
-      <Button type="submit" class="w-full" disabled={busy}>
-        {busy ? "Creating account…" : "Create account"}
-      </Button>
-      <a href="/login" class="text-muted-foreground hover:text-foreground text-center text-sm">
-        Already have an account? Sign in
-      </a>
+    <Card.Footer class="mt-6">
+      <Button type="submit" class="w-full" disabled={busy}>Create account</Button>
     </Card.Footer>
   </form>
 </Card.Root>
+<div class="flex px-4 text-sm">
+  <a href="/login{page.url.search}{page.url.hash}" class="text-muted-foreground hover:text-foreground -mx-2 rounded-md px-2 py-2">Sign in</a>
+</div>

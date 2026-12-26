@@ -2,15 +2,20 @@
   import * as Popover from "#lib/components/ui/popover/index.ts";
   import * as Command from "#lib/components/ui/command/index.ts";
   import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
+  import PlusIcon from "@lucide/svelte/icons/plus";
   import { untrack, type Snippet } from "svelte";
+  import { sameName } from "#lib/bank/accounts.ts";
+  import { bestFirst } from "#lib/options.ts";
   import { cn } from "#lib/utils.ts";
   import type { Option } from "./app-select.svelte";
 
   let {
-    options,
+    options: known,
     value = $bindable(""),
+    add,
+    made = $bindable(""),
     name,
-    placeholder = "Select…",
+    placeholder = "Choose",
     searchPlaceholder = "Search",
     onchange,
     class: klass = "",
@@ -22,6 +27,8 @@
   }: {
     options: Option[];
     value?: string;
+    add?: string;
+    made?: string;
     name?: string;
     placeholder?: string;
     searchPlaceholder?: string;
@@ -35,25 +42,49 @@
   } = $props();
 
   let open = $state(!!untrack(() => anchor));
+  let list = $state<HTMLElement | null>(null);
+  let input = $state<HTMLInputElement | null>(null);
+  let query = $state("");
+  let naming = $state(false);
+  $effect(() => {
+    if (open) return;
+    query = "";
+    naming = false;
+  });
+  $effect(() => {
+    const el = list;
+    if (!el) return;
+    const frame = requestAnimationFrame(() => {
+      const item = el.querySelector("[data-checked=true]");
+      if (item) el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  const options = $derived(made && !known.some((o) => o.value === made) ? [...known, { value: made, label: made }] : known);
   const selected = $derived(options.find((o) => o.value === value));
+  const typed = $derived(query.trim().replace(/\s+/g, " "));
+  const taken = $derived(options.find((o) => sameName(o.value, typed) || sameName(o.label, typed)));
   const groups = $derived.by(() => {
     const by = new Map<string | undefined, Option[]>();
-    for (const o of options) by.set(o.group, [...(by.get(o.group) ?? []), o]);
+    for (const o of bestFirst(options, query)) by.set(o.group, [...(by.get(o.group) ?? []), o]);
     return [...by].map(([name, items]) => ({ name, items }));
   });
 
-  function match(text: string, query: string) {
-    const t = text.toLowerCase();
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.every((w) => t.includes(w))) return 0;
-    const at = t.search(/[\p{L}\p{N}]/u);
-    return t.startsWith(words[0], at) ? 1 : t.includes(` ${words[0]}`) ? 0.6 : 0.3;
-  }
-
   function pick(v: string) {
+    if (v !== made) made = "";
     value = v;
     open = false;
     onchange?.(v);
+  }
+
+  function create() {
+    if (!typed) {
+      naming = true;
+      input?.focus();
+      return;
+    }
+    if (!taken) made = typed;
+    pick(taken?.value ?? typed);
   }
 </script>
 
@@ -62,13 +93,13 @@
   {#if !anchor}<Popover.Trigger
     {id}
     class={cn(
-      "border-input dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring/50 flex h-8 w-full min-w-0 items-center justify-between gap-1.5 rounded-lg border bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-3",
+      "border-input dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:ring-3 flex h-8 w-full min-w-0 items-center justify-between gap-1.5 rounded-md border bg-transparent pr-2 pl-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-3",
       klass,
     )}
   >
     {@render lead?.()}
     <span class={cn("flex-1 truncate text-left", (!selected || value === "") && "text-muted-foreground")}>{selected?.label ?? placeholder}</span>
-    <ChevronDownIcon class="text-muted-foreground size-4 shrink-0" />
+    <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
   </Popover.Trigger>{/if}
   <Popover.Content
     class={cn("max-h-(--bits-popover-content-available-height) w-(--bits-popover-anchor-width) min-w-64 p-0", contentClass)}
@@ -77,25 +108,35 @@
     onCloseAutoFocus={(e) => anchor && e.preventDefault()}
     collisionPadding={8}
   >
-    <Command.Root disableInitialScroll filter={match}>
-      <Command.Input placeholder={searchPlaceholder} />
-      <Command.List class="max-h-104">
-        <Command.Empty>Nothing found</Command.Empty>
-        {#each groups as g, gi (gi)}
-          <Command.Group heading={g.name}>
-            {#each g.items as o (o.value)}
-              <Command.Item value={`${o.label} ${o.group ?? ""} ${o.value} ${o.hint ?? ""}`} data-checked={o.value === value} onSelect={() => pick(o.value)}>
-                {#if o.hint}
-                  <span class="w-10 shrink-0">{o.label}</span>
-                  <span class="text-muted-foreground min-w-0 flex-1 truncate">{o.hint}</span>
-                {:else}
-                  <span class="min-w-0 flex-1 truncate">{o.label}</span>
-                {/if}
-              </Command.Item>
-            {/each}
-          </Command.Group>
-        {/each}
-      </Command.List>
+    <Command.Root value={selected ? `=${selected.value}` : ""} disableInitialScroll shouldFilter={false} class={naming ? "[&_[data-slot=input-group-addon]]:hidden" : ""}>
+      <Command.Input placeholder={naming ? "Name" : searchPlaceholder} bind:value={query} bind:ref={input} />
+      {#if !naming}
+        <Command.List class="max-h-104" bind:ref={list}>
+          {#each groups as g (g.name)}
+            <Command.Group heading={g.name}>
+              {#each g.items as o (o.value)}
+                <Command.Item value="={o.value}" data-checked={o.value === value} onSelect={() => pick(o.value)}>
+                  {#if o.hint}
+                    <span class="w-10 shrink-0">{o.label}</span>
+                    <span class="text-muted-foreground min-w-0 flex-1 truncate">{o.hint}</span>
+                  {:else}
+                    <span class="min-w-0 flex-1 truncate">{o.label}</span>
+                  {/if}
+                </Command.Item>
+              {/each}
+            </Command.Group>
+          {:else}
+            {#if !add}<p class="py-6 text-center text-sm">Nothing found</p>{/if}
+          {/each}
+        </Command.List>
+      {/if}
+      {#if add && (naming || !typed || !taken)}
+        <div class="-mx-1 p-1 {!naming && groups.length ? 'border-t' : ''}">
+          <Command.Item value="+{add}" onSelect={create}>
+            <PlusIcon /><span class="min-w-0 truncate">{add}{typed ? ` “${typed}”` : ""}</span>
+          </Command.Item>
+        </div>
+      {/if}
     </Command.Root>
   </Popover.Content>
 </Popover.Root>

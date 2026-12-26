@@ -1,6 +1,6 @@
 import { gotoHash, hash } from "#lib/client/hash-params.svelte.ts";
 
-export type Patch = Record<string, string | string[] | null>;
+export type Patch = Record<string, string | null>;
 
 export class UrlState {
   #local = $state.raw(new URLSearchParams());
@@ -13,20 +13,17 @@ export class UrlState {
   set(patch: Patch) {
     const p = new URLSearchParams(this.params);
     for (const [k, v] of Object.entries(patch)) {
-      p.delete(k);
-      if (Array.isArray(v)) {
-        if (!v.length) p.set(k, "");
-        for (const x of v) p.append(k, x);
-      } else p.set(k, v ?? "");
+      if (v === null) p.delete(k);
+      else p.set(k, v);
     }
-    return this.replace(p);
+    return this.go(p, true);
   }
 
-  async replace(p: URLSearchParams) {
+  async go(p: URLSearchParams, replace: boolean) {
     this.#local = p;
     this.#inflight++;
     try {
-      await gotoHash(p, { replace: true, reset: false });
+      await gotoHash(p, { replace, reset: false });
     } finally {
       this.#inflight--;
     }

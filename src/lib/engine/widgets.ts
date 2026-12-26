@@ -1,12 +1,14 @@
-import { DEFAULT_DATE_FORMAT, formatDate, type DateFormat } from "#lib/dates.ts";
+import { DEFAULT_DATE_FORMAT, formatDate, formatRange, type DateFormat } from "#lib/dates.ts";
 import { cleanConds, fromGroups, orGroups } from "#lib/filters.ts";
-import { balanceGroup, bankOrAccount } from "#lib/drill.ts";
+import { HOLDERS, balanceGroup, bankOrAccount } from "#lib/drill.ts";
 import { UAH, currencyAlpha, isDisplayCurrency } from "#lib/currency.ts";
 import { CHARTS } from "#lib/catalog.ts";
+import { canLimit, canRun, fit, isPeriod, type Period } from "#lib/choices.ts";
 import { addDays, isDay, ymd } from "./clock.ts";
 import { converter } from "./fx.ts";
 import type { Ledger } from "./ledger.ts";
-import { aggregate, aggregate2, totals, isGroupKey, type Filters, type GroupKey } from "./query.ts";
+import { PROVIDER_LABELS } from "./providers.ts";
+import { UNCATEGORISED, aggregate, aggregate2, totals, isGroupKey, shiftCut, type Filters, type GroupKey } from "./query.ts";
 
 export type ChartKind = "bars" | "stacked" | "line" | "area" | "ranked" | "donut" | "split" | "treemap" | "table" | "stat" | "heatmap";
 
@@ -43,7 +45,7 @@ export type ReportConfig = {
 export const GROUP_LABELS: Record<GroupKey, string> = {
   month: "Month", day: "Day", weekday: "Weekday", year: "Year",
   category: "Category", categoryGroup: "Category group", provider: "Bank", account: "Account",
-  mcc: "MCC", description: "Payee", currency: "Currency",
+  mcc: "Shop type", description: "Payee", currency: "Currency",
 };
 
 export const METRICS = [
@@ -177,7 +179,7 @@ export function parseConfig(raw: unknown, base: ReportConfig = DEFAULT_CONFIG): 
   if (monthShift) config.monthShift = monthShift;
   if (typeof display.labels === "boolean") config.display.labels = display.labels;
   if (typeof display.single === "boolean") config.display.single = display.single;
-  return config;
+  return fit(config);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -201,15 +203,15 @@ export function resolveRange(r: RangeSpec, inherited: RangeSpec | undefined, tod
       };
     }
     case "static":
-      return { from: r.from, to: r.to, label: `${formatDate(r.from, format)} – ${formatDate(r.to, format)}` };
+      return { from: r.from, to: r.to, label: formatRange(r.from, r.to, format) };
     case "previous":
       return r.unit === "year"
         ? { from: ymd(y - 1, 1, 1), to: ymd(y - 1, 12, 31), label: "Last year" }
         : { from: ymd(y, m - 1, 1), to: ymd(y, m, 0), label: "Last month" };
     case "todate":
       return r.unit === "year"
-        ? { from: ymd(y, 1, 1), to: today, label: "Year to date" }
-        : { from: ymd(y, m, 1), to: today, label: "Month to date" };
+        ? { from: ymd(y, 1, 1), to: today, label: "This year" }
+        : { from: ymd(y, m, 1), to: today, label: "This month" };
     case "live":
       return {
         from: r.unit === "year" ? ymd(y - (r.n - 1), 1, 1) : ymd(y, m - (r.n - 1), 1),
@@ -226,7 +228,7 @@ export function windowOf(c: Pick<ReportConfig, "range" | "offset">, inherited: R
   const from = r.from && s ? addDays(r.from, s) : r.from;
   const to = r.to && e ? addDays(r.to, e) : r.to;
   const label = from && to
-    ? `${formatDate(from, format)} – ${formatDate(to, format)}`
+    ? formatRange(from, to, format)
     : from ? `From ${formatDate(from, format)}` : to ? `Until ${formatDate(to, format)}` : r.label;
   return { from, to, label };
 }
@@ -252,6 +254,7 @@ export type WidgetData = {
     prev?: number;
   }[];
   series?: { names: string[]; values: Record<string, number[]> };
+  trend?: number[];
   totals: Totals | null;
   compare: Totals | null;
   currency: number;
@@ -267,10 +270,64 @@ export function prettyKey(group: GroupKey, key: string, format: DateFormat): str
   if (group === "day" && isDay(key)) return formatDate(key, format);
   if (group === "weekday") return WEEKDAYS[+key - 1] ?? key;
   if (group === "currency") return currencyAlpha(Number(key));
-  if (group === "category" && !key) return "Uncategorised";
+  if (group === "provider") return PROVIDER_LABELS[key] ?? key;
+  if ((group === "category" && !key) || (group === "categoryGroup" && key === UNCATEGORISED)) return "Uncategorised";
   if (group === "categoryGroup" && !key) return "No group";
   if (group === "description" && !key) return "No payee";
   return key;
+}
+
+const AXIS = ["bars", "line", "area", "stacked", "heatmap", "stat"];
+
+type Row = WidgetData["rows"][number];
+
+const empty = (key: string, label: string): Row => ({ key, label, value: 0, income: 0, expense: 0, count: 0 });
+
+const KEY_SIZE = { day: 10, month: 7, year: 4 } as const;
+
+function everyPeriod(l: Ledger, rows: Row[], group: Period, range: Window, start = 0): Row[] {
+  if (!rows.some((r) => r.value || r.income || r.expense)) return [];
+  const size = KEY_SIZE[group];
+  const seen = rows.map((r) => r.key).sort();
+  const closed = range.to && range.to < l.today;
+  const end = [closed ? range.to!.slice(0, size) : addDays(l.today, group === "day" ? 0 : -start).slice(0, size), seen.at(-1)!].sort()[1];
+  let from = range.from?.slice(0, size) ?? seen[0];
+  if (group === "day" && from < seen[0]) {
+    const first = l.txs.reduce((a, t) => (t.day < a ? t.day : a), seen[0]);
+    if (first > from) from = first;
+  }
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const out: Row[] = [];
+  for (let k = from < seen[0] ? from : seen[0]; k <= end; k = nextKey(k))
+    out.push(byKey.get(k) ?? empty(k, prettyKey(group, k, l.dateFormat)));
+  return out;
+}
+
+function arrange(rows: Row[], c: ReportConfig): Row[] {
+  const inOrder = isPeriod(c.group) || c.group === "weekday";
+  if (inOrder && (AXIS.includes(c.chart) || c.sort.by === "date" || (c.cumulative && canRun(c)))) {
+    rows.sort((a, b) => a.key.localeCompare(b.key));
+    if (!AXIS.includes(c.chart) && c.sort.dir === "desc" && !(c.cumulative && canRun(c))) rows.reverse();
+  } else {
+    if (c.sort.by === "label") rows.sort((a, b) => a.label.localeCompare(b.label));
+    else rows.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    if (c.sort.dir === "asc") rows.reverse();
+  }
+  if (!c.limit || !canLimit(c) || rows.length <= c.limit + 1) return rows;
+  const rest = rows.slice(c.limit);
+  const sum = (pick: (r: Row) => number) => rest.reduce((a, r) => a + pick(r), 0);
+  return [
+    ...rows.slice(0, c.limit),
+    {
+      key: "__other",
+      label: `Other (${rest.length})`,
+      value: sum((r) => r.value),
+      income: sum((r) => r.income),
+      expense: sum((r) => r.expense),
+      count: sum((r) => r.count),
+      prev: rest.some((r) => r.prev !== undefined) ? sum((r) => r.prev ?? 0) : undefined,
+    },
+  ];
 }
 
 function previousWindow(from: string | null, to: string | null, mode: "prev" | "yoy", today: string) {
@@ -304,13 +361,13 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
   const range = windowOf(config, inherited, today, l.dateFormat);
   if (config.metric === "balance") return runBalance(l, config, filters, range);
 
-  const chronological = ["month", "day", "year"].includes(config.group);
   const shift = config.monthShift;
   const prevWindow = config.compare !== "none" ? previousWindow(range.from, range.to, config.compare, today) : null;
   const buckets = aggregate(l, config.group, filters, shift);
-  const sums = totals(l, filters);
-  const prevBuckets = prevWindow && !chronological ? aggregate(l, config.group, { ...filters, ...prevWindow }, shift) : null;
-  const prevSums = prevWindow ? totals(l, { ...filters, ...prevWindow }) : null;
+  const shown = shiftCut(config.group, shift);
+  const sums = totals(l, filters, shown);
+  const prevBuckets = prevWindow && !isPeriod(config.group) ? aggregate(l, config.group, { ...filters, ...prevWindow }, shift) : null;
+  const prevSums = prevWindow ? totals(l, { ...filters, ...prevWindow }, shown) : null;
   let missingRates = [...buckets, ...sums, ...(prevBuckets ?? []), ...(prevSums ?? [])].some((b) => b.missing);
 
   const metricOf = (b: { count: number; income: number; expense: number; total: number }) =>
@@ -319,50 +376,32 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
     : config.metric === "out" ? b.expense
     : b.total;
 
-  let rows: WidgetData["rows"] = buckets
-    .map((b) => ({
-      key: b.key,
-      label: prettyKey(config.group, b.key, l.dateFormat),
-      value: metricOf(b),
-      income: b.income,
-      expense: b.expense,
-      count: b.count,
-    }))
-    .filter((r) => r.value !== 0 || config.metric === "count");
+  const rowsOf = (group: GroupKey, list: typeof buckets): Row[] => list.map((b) => ({
+    key: b.key,
+    label: prettyKey(group, b.key, l.dateFormat),
+    value: metricOf(b),
+    income: b.income,
+    expense: b.expense,
+    count: b.count,
+  }));
+  let rows = rowsOf(config.group, buckets);
+  if (isPeriod(config.group) && config.chart !== "heatmap") rows = everyPeriod(l, rows, config.group, range, shift?.start);
+  else rows = rows.filter((r) => r.value !== 0);
+  if (config.group === "weekday" && ["bars", "stacked"].includes(config.chart) && rows.length)
+    rows = WEEKDAYS.map((day, i) => rows.find((r) => r.key === String(i + 1)) ?? empty(String(i + 1), day));
 
   if (prevBuckets) {
     const before = new Map(prevBuckets.map((b) => [b.key, metricOf(b)]));
     rows = rows.map((r) => ({ ...r, prev: before.get(r.key) ?? 0 }));
   }
 
-  const axis = ["bars", "line", "area", "stacked", "heatmap", "stat"].includes(config.chart);
-  if (chronological && (axis || config.sort.by !== "value")) {
-    rows.sort((a, b) => a.key.localeCompare(b.key));
-    if (!axis && config.sort.by === "date" && config.sort.dir === "desc") rows.reverse();
-  } else {
-    if (config.sort.by === "label") rows.sort((a, b) => a.label.localeCompare(b.label));
-    else rows.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-    if (config.sort.dir === "asc") rows.reverse();
-  }
+  rows = arrange(rows, config);
 
-  if (config.limit && rows.length > config.limit + 1) {
-    const rest = rows.slice(config.limit);
-    const sum = (pick: (r: (typeof rest)[number]) => number) => rest.reduce((a, r) => a + pick(r), 0);
-    rows = [
-      ...rows.slice(0, config.limit),
-      {
-        key: "__other",
-        label: `Other (${rest.length})`,
-        value: sum((r) => r.value),
-        income: sum((r) => r.income),
-        expense: sum((r) => r.expense),
-        count: sum((r) => r.count),
-        prev: prevBuckets ? sum((r) => r.prev ?? 0) : undefined,
-      },
-    ];
-  }
+  const days = config.chart === "stat" && config.group === "month" && !shift && rows.length < 3;
+  const trend = days ? everyPeriod(l, rowsOf("day", aggregate(l, "day", filters)), "day", range).map((r) => r.value) : undefined;
 
-  if (config.cumulative) {
+  const running = config.cumulative && canRun(config);
+  if (running) {
     let run = 0;
     rows = rows.map((r) => ({ ...r, value: (run += r.value) }));
   }
@@ -385,10 +424,12 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
     const values: Record<string, number[]> = {};
     for (const r of rows) values[r.key] = names.map(() => 0);
     for (const c of cells) {
-      if (!values[c.key]) continue;
+      const row = values[c.key] ?? values.__other;
+      if (!row) continue;
       const i = top.indexOf(c.sub);
-      values[c.key][i === -1 ? names.length - 1 : i] += size(c);
+      row[i === -1 ? names.length - 1 : i] += size(c);
     }
+    if (running) rows.slice(1).forEach((r, i) => (values[r.key] = values[r.key].map((v, k) => v + values[rows[i].key][k])));
     series = { names, values };
   }
 
@@ -400,6 +441,7 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
   return {
     rows,
     series,
+    trend,
     totals: totalsIn(sums),
     compare: totalsIn(prevSums),
     currency,
@@ -423,13 +465,13 @@ export function lastDay(key: string) {
 function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Window): WidgetData {
   const today = l.today;
   const group = balanceGroup(config.group) as GroupKey;
-  const cells = aggregate2(l, group, "currency", {
+  const scope: Filters = {
     ...filters,
     from: null,
     include: fromGroups(orGroups(filters.include, bankOrAccount)),
     search: undefined,
     keepExcluded: true,
-  });
+  };
   const target = shownCurrency(config);
   const convert = converter(l.fx);
   let missingRates = false;
@@ -438,13 +480,41 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
     if (v == null) missingRates = true;
     return v ?? 0;
   };
+  const limit = range.to && range.to < today ? range.to : today;
+  const done = (rows: Row[], last: number, first: number | null): WidgetData => ({
+    rows: arrange(rows, config),
+    totals: { income: 0, expense: 0, net: last, count: rows.reduce((a, r) => a + r.count, 0) },
+    compare: config.compare !== "none" && first !== null ? { income: 0, expense: 0, net: first, count: 0 } : null,
+    currency: target,
+    rangeLabel: range.label,
+    missingRates,
+  });
+  const cells = aggregate2(l, group, "currency", scope);
 
-  const size = group === "day" ? 10 : group === "month" ? 7 : 4;
+  if (HOLDERS.includes(group)) {
+    const rows = new Map<string, Row>();
+    const sums = new Map<number, number>();
+    for (const c of cells) {
+      const r = rows.get(c.key) ?? empty(c.key, prettyKey(group, c.key, l.dateFormat));
+      r.value += value(c.total, Number(c.sub), limit);
+      rows.set(c.key, r);
+      sums.set(Number(c.sub), (sums.get(Number(c.sub)) ?? 0) + c.total);
+    }
+    for (const c of range.from ? aggregate2(l, group, "currency", { ...scope, from: range.from }) : cells) {
+      const r = rows.get(c.key)!;
+      r.income += value(c.income, Number(c.sub), limit);
+      r.expense += value(c.expense, Number(c.sub), limit);
+      r.count += c.count;
+    }
+    const total = [...sums].reduce((a, [cur, v]) => a + value(v, cur, limit), 0);
+    return done([...rows.values()].filter((r) => r.value !== 0), total, null);
+  }
+
+  const size = KEY_SIZE[group as Period];
   const seen = [...new Set(cells.map((c) => c.key))].sort();
   const latest = [today.slice(0, size), seen.at(-1) ?? ""].sort()[1];
   const toKey = range.to?.slice(0, size);
   const endKey = toKey && toKey < latest ? toKey : latest;
-  const limit = range.to && range.to < today ? range.to : today;
   const periods: string[] = [];
   for (let k = seen[0]; k && k <= endKey; k = nextKey(k)) periods.push(k);
 
@@ -466,15 +536,6 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
 
   const fromKey = range.from?.slice(0, size);
   const start = fromKey ? all.findIndex((r) => r.key >= fromKey) : 0;
-  const rows = start === -1 ? [] : all.slice(start);
   const last = all.at(-1)?.value ?? 0;
-  const first = start > 0 ? all[start - 1].value : start === 0 ? 0 : last;
-  return {
-    rows,
-    totals: { income: 0, expense: 0, net: last, count: rows.reduce((a, r) => a + r.count, 0) },
-    compare: config.compare !== "none" ? { income: 0, expense: 0, net: first, count: 0 } : null,
-    currency: target,
-    rangeLabel: range.label,
-    missingRates,
-  };
+  return done(start === -1 ? [] : all.slice(start), last, start > 0 ? all[start - 1].value : start === 0 ? 0 : last);
 }

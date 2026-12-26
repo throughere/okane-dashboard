@@ -8,8 +8,6 @@
 
   export type Connection = ReturnType<typeof pages.connections>["connections"][number];
 
-  export const methodOf = (c: Connection) => (c.deletable ? `${statementFormat(c.provider)} statement` : "Entered by hand");
-
   const EXTENSION = { CSV: ".csv", Excel: ".xlsx" };
 
   const known = (e: unknown) => e instanceof ApiError || e instanceof Stale || e instanceof Locked || e instanceof Downgrade || e instanceof CommandError;
@@ -25,7 +23,9 @@
 </script>
 
 <script lang="ts">
+  import { count } from "#lib/count.ts";
   import { untrack } from "svelte";
+  import { notice } from "#lib/components/app/notice.svelte.ts";
   import { Action, errorMessage } from "#lib/client/action.svelte.ts";
   import { deleteConnection, renameConnection } from "#lib/client/commands/index.ts";
   import { commitPlan } from "#lib/client/plan.ts";
@@ -61,26 +61,27 @@
     if (chosen.length) importFiles(from, chosen);
   }
 
+  function refuse(text: string) {
+    if (conn) act.error = text;
+    else notice.fail(text);
+  }
+
   export async function importFiles(from: Connection, chosen: File[]) {
     act.reset();
-    onclose();
-    const format = statementFormat(from.provider);
-    const wrong = chosen.find((f) => !f.name.toLowerCase().endsWith(EXTENSION[format!]));
-    if (wrong) {
-      act.error = `${wrong.name}: ${from.label} statements are ${format} files (${EXTENSION[format!]})`;
-      return;
-    }
+    const format = statementFormat(from.provider)!;
+    if (chosen.some((f) => !f.name.toLowerCase().endsWith(EXTENSION[format]))) return refuse(`Choose ${format === "CSV" ? "a CSV" : "an Excel"} file`);
     const files: Picked[] = [];
     for (const f of chosen) {
       try {
         for (const statement of await readStatements(from.provider, f)) files.push({ name: f.name, statement });
       } catch (e) {
-        act.error = `${f.name}: ${errorMessage(e instanceof Error ? new CommandError(e.message) : e)}`;
-        return;
+        const text = errorMessage(e instanceof Error ? new CommandError(e.message) : e);
+        return refuse(chosen.length > 1 ? `${f.name}: ${text}` : text);
       }
     }
-    if (files.length) importing = { conn: from, files };
-    else act.success = `Nothing to import: ${chosen.length === 1 ? "the file has" : "the files have"} no transactions`;
+    if (!files.length) return refuse(`No transactions in the ${chosen.length > 1 ? "files" : "file"}`);
+    onclose();
+    importing = { conn: from, files };
   }
 
   function startUndo(from: Connection) {
@@ -89,20 +90,16 @@
     undoing = from;
   }
 
-  async function save(plan: Plan) {
+  async function save(plan: Plan, added = 0) {
     if (!(await perform(() => commitPlan()(plan)))) return;
     importing = null;
     undoing = null;
+    if (added) notice.say(`${count(added, "transaction")} imported`);
+    else notice.close();
   }
 </script>
 
 <svelte:window ondragover={fileDrop.page.ondragover} ondragleave={fileDrop.page.ondragleave} ondrop={fileDrop.page.ondrop} />
-
-{#if act.error && !importing && !undoing}
-  <p class="text-destructive mb-4 text-sm" role="alert">{act.error}</p>
-{:else if act.success}
-  <p class="mb-4 text-sm" role="status">{act.success}</p>
-{/if}
 
 {#if conn}
   {@const c = conn}
@@ -112,13 +109,13 @@
       <input bind:this={file} type="file" accept={EXTENSION[format]} multiple class="sr-only"
         tabindex="-1" aria-hidden="true" onchange={(e) => pickFiles(c, e.currentTarget)} />
     {/if}
-    <ConnectionDialog conn={c} about={methodOf(c)} {format} busy={act.pending} failed={act.error}
-      onimport={() => file?.click()} onfiles={(files) => importFiles(c, files)} onundo={() => startUndo(c)} onrename={(label) => rename(c.id, label)} onremove={() => remove(c.id)} {onclose} />
+    <ConnectionDialog conn={c} {format} busy={act.pending} failed={act.error}
+      onimport={() => file?.click()} onfiles={(files) => importFiles(c, files)} onundo={() => startUndo(c)} onrename={(label) => rename(c.id, label)} onedit={() => act.reset()} onremove={() => remove(c.id)} {onclose} />
   {/key}
 {/if}
 
 {#if importing}
-  <ImportDialog conn={importing.conn} files={importing.files} busy={act.pending} failed={act.error} onconfirm={({ plan }) => save(plan)} oncancel={() => (importing = null)} />
+  <ImportDialog conn={importing.conn} files={importing.files} busy={act.pending} failed={act.error} onconfirm={({ plan, added }) => save(plan, added)} onclose={() => (importing = null)} />
 {:else if undoing}
-  <UndoDialog conn={undoing} busy={act.pending} failed={act.error} onconfirm={save} oncancel={() => (undoing = null)} />
+  <UndoDialog conn={undoing} busy={act.pending} failed={act.error} onconfirm={(plan) => save(plan)} onclose={() => (undoing = null)} />
 {/if}

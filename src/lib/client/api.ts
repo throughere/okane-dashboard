@@ -66,6 +66,8 @@ export class ApiError extends Error {
   }
 }
 
+export const offline = (e: unknown) => e instanceof TypeError && /fetch|network|load failed/i.test(e.message);
+
 export class Unauthorized extends ApiError {}
 export class Forbidden extends ApiError {}
 export class NotFound extends ApiError {}
@@ -82,7 +84,7 @@ export class Conflict extends ApiError {
   constructor(status: number, body: Record<string, unknown>) {
     super(status, body);
     this.ids = Array.isArray(body.conflicts) ? (body.conflicts as string[]) : [];
-    if (typeof body.error !== "string") this.message = "This changed somewhere else.";
+    if (typeof body.error !== "string") this.message = "This was changed on another device. Try again.";
   }
 }
 
@@ -168,6 +170,7 @@ export function createApi(opts: ApiOptions = {}) {
     },
     vault: {
       get: () => get<VaultInfo>("/api/vault"),
+      check: (authKey: string) => post<{ ok: true }>("/api/vault/check", { authKey }),
       prelogin: (email: string) => post<Prelogin>("/api/vault/prelogin", { email }),
       encrypt: (b: Auth & { wrappedPassword: string; wrappedRecovery: string; recoveryProofHash: string; vaultProofHash: string }) =>
         post<VaultInfo>("/api/vault/encrypt", b),

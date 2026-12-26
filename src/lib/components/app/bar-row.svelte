@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { getContext } from "svelte";
   import Money from "./money.svelte";
   import { formatMoney } from "#lib/currency.ts";
+  import { compactCount, compactMoney, percent } from "#lib/components/charts/chart-utils.ts";
 
   let {
     label,
@@ -14,6 +16,9 @@
     tone = "auto",
     prev,
     upIsGood = false,
+    under = false,
+    side = true,
+    small = false,
   }: {
     label: string;
     value: number;
@@ -26,46 +31,47 @@
     tone?: "auto" | "plain";
     prev?: number;
     upIsGood?: boolean;
+    under?: boolean;
+    side?: boolean;
+    small?: boolean;
   } = $props();
 
-  const prevPct = $derived(prev === undefined ? null : Math.min(100, (Math.abs(prev) / (max || 1)) * 100));
+  const versus = getContext<(() => string) | undefined>("versus") ?? (() => "Previous period");
+  const of = (v: number) => Math.min(100, (Math.abs(v) / (max || 1)) * 100);
   const change = $derived.by(() => {
     if (prev === undefined) return null;
     if (!prev) return value ? "new" : null;
-    return Math.round(((Math.abs(value) - Math.abs(prev)) / Math.abs(prev)) * 100);
+    const n = Math.round(((Math.abs(value) - Math.abs(prev)) / Math.abs(prev)) * 100);
+    return { n, text: n > 999 ? ">999%" : `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}%` };
   });
-
-  const pct = $derived(Math.max((Math.abs(value) / (max || 1)) * 100, 0.75));
-  const cls = "group/row col-span-full -mx-2 grid grid-cols-subgrid items-center rounded-md px-2 py-1.5";
+  const changeTone = $derived(
+    !change || change === "new" || !change.n ? "text-muted-foreground"
+      : change.n > 0 === upIsGood ? "text-[var(--viz-income)]" : "text-[var(--viz-expense)]",
+  );
+  const cls = $derived(`col-span-full -mx-2 grid grid-cols-subgrid content-center items-baseline rounded-md px-2 ${under ? "gap-y-1 py-2" : "py-1.5"}`);
 </script>
-
-{#snippet changeText()}
-  {@const good = change === "new" ? null : upIsGood ? (change as number) > 0 : (change as number) < 0}
-  <span class={change === "new" || change === 0 ? "text-muted-foreground" : good ? "text-[var(--viz-income)]" : "text-[var(--viz-expense)]"}>
-    {change === "new" ? "new" : `${(change as number) > 0 ? "+" : ""}${change}%`}
-  </span>
-{/snippet}
 
 {#snippet inner()}
   <span class="min-w-0 truncate text-[0.9375rem]" title={label}>{label}</span>
-  <span class="bg-muted relative h-2 rounded-full">
-    <span class="block h-full rounded-full" style="width: {pct}%; background: {fill}"></span>
-    {#if prevPct !== null && prevPct > 0}
-      <span class="bg-foreground/55 absolute -top-1 -bottom-1 w-[2px] -translate-x-1/2 rounded-full" style="left: {prevPct}%"
-        title="Previous period: {isCount ? (prev ?? 0).toLocaleString('en-GB') : formatMoney(prev ?? 0, currency)}"></span>
+  <span class="bg-muted relative h-2 self-center rounded-full {under ? 'order-last col-span-full' : ''}">
+    {#if value}<span class="block h-full min-w-1 rounded-full" style="width: {of(value)}%; background: {fill}"></span>{/if}
+    {#if prev}
+      <span class="bg-foreground/55 absolute -top-1 -bottom-1 w-[2px] -translate-x-1/2 rounded-full" style="left: {of(prev)}%"
+        title="{versus()}: {isCount ? prev.toLocaleString('en-GB') : formatMoney(prev, currency)}"></span>
     {/if}
   </span>
-  <span class="num hidden text-right text-xs @md:block {change === null ? 'text-muted-foreground' : ''}">
-    {#if change !== null}{@render changeText()}{:else if share !== undefined}{Math.round(share * 100)}%{/if}
-  </span>
-  <span class="text-right whitespace-nowrap">
-    {#if change !== null}<span class="num mr-1.5 text-xs @md:hidden">{@render changeText()}</span>{/if}
-    {#if isCount}<span class="num text-[0.9375rem]">{value.toLocaleString("en-GB")}</span>{:else}<Money {value} {currency} {tone} />{/if}
+  {#if side}
+    <span class="num text-right text-xs {prev === undefined ? 'text-muted-foreground' : changeTone}" title={change ? `vs ${versus().toLowerCase()}` : undefined}>
+      {#if change}{change === "new" ? "new" : change.text}{:else if prev === undefined && share !== undefined}{percent(share)}{/if}
+    </span>
+  {/if}
+  <span class="text-right text-[0.9375rem]">
+    {#if isCount}<span class="num">{small ? compactCount(value) : value.toLocaleString("en-GB")}</span>{:else}<Money {value} {currency} {tone} text={small ? compactMoney(value, currency) : undefined} />{/if}
   </span>
 {/snippet}
 
 {#if href}
-  <a {href} class="{cls} hover:bg-muted/60 transition-colors">{@render inner()}</a>
+  <a {href} data-bar class="{cls} hover:bg-muted/60 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring">{@render inner()}</a>
 {:else}
-  <div class={cls}>{@render inner()}</div>
+  <div data-bar class={cls}>{@render inner()}</div>
 {/if}

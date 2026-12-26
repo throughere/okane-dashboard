@@ -1,8 +1,8 @@
-import { fromMinor } from "#lib/currency.ts";
+import { currencyAlpha, fromMinor } from "#lib/currency.ts";
 import { compileConditions, conditionProblem, ruleMatcher, type Candidate, type Condition } from "#lib/rules/match.ts";
 import { ruleOrder, ruleRow, type Ledger, type Rule, type Tx } from "#lib/engine/ledger.ts";
 import type { Bodies } from "#lib/engine/model.ts";
-import { change, fail, int, ledgerOf, none, now, patch, put, text, uuid, type Change, type Put, type Source } from "./util.ts";
+import { change, fail, int, ledgerOf, none, now, patch, put, text, uuid, type Change, type Source } from "./util.ts";
 
 export type RuleInput = {
   name: unknown;
@@ -12,6 +12,7 @@ export type RuleInput = {
   setCategory?: unknown;
   setDescription?: unknown;
   setExcluded?: unknown;
+  enabled?: unknown;
 };
 
 export const candidate = (t: Tx): Candidate => {
@@ -32,10 +33,10 @@ export function readConditions(raw: RuleInput["conditions"]): Condition[] {
   const conditions = (raw ?? [])
     .map((c) => ({ field: String(c.field ?? ""), op: String(c.op ?? ""), value: String(c.value ?? "") }))
     .filter((c) => c.value.trim() !== "");
-  if (!conditions.length) fail("Add at least one condition with a value");
+  if (!conditions.length) fail("Fill in a condition", "value-0");
   for (const c of conditions) {
     const problem = conditionProblem(c);
-    if (problem) fail(problem);
+    if (problem) fail(problem, `value-${raw.findIndex((x) => x.value === c.value)}`);
   }
   return conditions as Condition[];
 }
@@ -45,16 +46,14 @@ const readMatch = (v: unknown) => (v === "any" ? "any" : "all");
 const checked = (v: unknown) => v === true || v === "on" || v === "true";
 
 export function readRule(input: RuleInput) {
-  const name = text(input.name);
-  if (!name) fail("Rule name is required");
   const conditions = readConditions(input.conditions);
   const setCategory = text(input.setCategory) || null;
   const setDescription = text(input.setDescription) || null;
   const setExcluded = checked(input.setExcluded) || null;
-  if (!setCategory && !setDescription && !setExcluded) fail("A rule must do something: set a category, a payee, or exclude");
+  if (!setCategory && !setDescription && !setExcluded) fail("Choose what the rule does", "category");
   return {
-    name,
-    priority: int(input.priority, "priority", { fallback: 100, min: 0, max: 100000 }),
+    name: text(input.name),
+    priority: int(input.priority, "Order", { fallback: 100, min: 0, max: 100000 }),
     conditions,
     match: readMatch(input.match),
     setCategory,
@@ -70,17 +69,10 @@ export function matchedWith(l: Ledger, rules: Rule[]) {
   return { matched, total: l.txs.length };
 }
 
-function after(l: Ledger, puts: Put[], deletes: string[]) {
-  const byId = new Map<string, Rule>(l.rules.map((r) => [r.id, r]));
-  for (const p of puts) if (p.kind === "rule") byId.set(p.id, p as Put<"rule">);
-  for (const d of deletes) byId.delete(d);
-  return matchedWith(l, [...byId.values()]);
-}
-
-export function createRule(s: Source, input: RuleInput): Change {
-  const l = ledgerOf(s);
-  const r = put("rule", { ...readRule(input), enabled: true, createdAt: now() } satisfies Bodies["rule"]);
-  return change([r], [], `Rule created · applied to ${after(l, [r], []).matched} transactions`, r.id);
+export function createRule(_: Source, input: RuleInput & { id?: string }): Change {
+  const enabled = input.enabled === undefined || checked(input.enabled);
+  const r = put("rule", { ...readRule(input), enabled, createdAt: now() } satisfies Bodies["rule"], { id: input.id });
+  return change([r], [], "Rule added", r.id);
 }
 
 export function updateRule(s: Source, input: RuleInput & { id: unknown }): Change {
@@ -88,8 +80,8 @@ export function updateRule(s: Source, input: RuleInput & { id: unknown }): Chang
   const id = uuid(input.id);
   const body = readRule(input);
   const r = l.rules.find((x) => x.id === id) ?? fail("Rule not found");
-  const p = patch("rule", r, body);
-  return change([p], [], `Saved · applied to ${after(l, [p], []).matched} transactions`);
+  const enabled = input.enabled === undefined ? r.body.enabled : checked(input.enabled);
+  return change([patch("rule", r, { ...body, enabled })], [], "Rule saved");
 }
 
 export function toggleRule(s: Source, input: { id: unknown; enabled: unknown }): Change {
@@ -98,7 +90,7 @@ export function toggleRule(s: Source, input: { id: unknown; enabled: unknown }):
   const r = l.rules.find((x) => x.id === id);
   const enabled = checked(input.enabled);
   const puts = r && r.body.enabled !== enabled ? [patch("rule", r, { enabled })] : [];
-  return change(puts, [], `Applied to ${after(l, puts, []).matched} transactions`);
+  return change(puts, [], enabled ? "Rule is on" : "Rule is off");
 }
 
 export function deleteRule(s: Source, input: { id: unknown }): Change {
@@ -110,16 +102,36 @@ export function deleteRule(s: Source, input: { id: unknown }): Change {
 export function applyRules(s: Source): Change {
   const l = ledgerOf(s);
   const { matched, total } = matchedWith(l, l.rules);
-  return none(`Applied: ${matched} of ${total} transactions`);
+  return none(`Rules match ${matched.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} transactions`);
 }
 
-export function previewRule(s: Source, input: { conditions: RuleInput["conditions"]; match?: unknown }) {
+type Preview = { conditions: RuleInput["conditions"]; match?: unknown };
+
+export function matchingTransactions(s: Source, input: Preview): Tx[] {
+  const test = compileConditions(readConditions(input.conditions), readMatch(input.match));
+  return ledgerOf(s).txs.filter((t) => test(candidate(t))).sort((a, b) => b.at - a.at);
+}
+
+export function ruleTransactions(s: Source, input: Preview & { id?: string; priority?: unknown }) {
   const l = ledgerOf(s);
-  const conditions = readConditions(input.conditions);
-  const test = compileConditions(conditions, readMatch(input.match));
-  const hit = l.txs.map(candidate).filter(test);
+  const hit = matchingTransactions(l, input);
+  const old = l.rules.find((r) => r.id === input.id);
+  const priority = Number(text(input.priority) || 100);
+  const at = now();
+  const rule = { id: "", createdAt: at, ...old, body: { createdAt: at, ...old?.body, priority: Number.isFinite(priority) ? priority : 100 } } as Rule;
+  const order = ruleOrder([...l.rules.filter((r) => r !== old && r.body.enabled), rule]);
+  const taken = ruleMatcher(order.slice(0, order.indexOf(rule)).map(ruleRow));
+  const rows = hit.filter((t) => !taken(candidate(t)));
+  return { rows, others: hit.length - rows.length };
+}
+
+export function previewRule(s: Source, input: Preview) {
+  const hit = matchingTransactions(s, input);
   return {
     previewCount: hit.length,
-    preview: hit.slice(0, 8).map((t) => ({ description: t.description ?? "—", amount: fromMinor(t.amount, t.currency) })),
+    preview: hit.slice(0, 8).map((t) => {
+      const b = t.doc.body;
+      return { day: t.day, description: b.description ?? "—", amount: fromMinor(b.amount, b.currency), currency: currencyAlpha(b.currency) };
+    }),
   };
 }

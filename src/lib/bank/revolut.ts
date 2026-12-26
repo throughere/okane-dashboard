@@ -1,5 +1,6 @@
 import { currencyCode } from "#lib/currency.ts";
 import { parseLocal } from "#lib/time.ts";
+import { notStatement } from "./banks.ts";
 import { parseCsv } from "./csv.ts";
 import { parseSavings, SAVINGS_COLUMNS } from "./revolut-savings.ts";
 import { money, readTable, toStatements } from "./table.ts";
@@ -25,7 +26,7 @@ export async function parseRevolut(input: FileInput): Promise<Statement[]> {
   if (!table) {
     const savings = readTable(lines, SAVINGS_COLUMNS);
     if (savings) return parseSavings(savings);
-    throw new Error("This isn't a Revolut statement. Export it as CSV from the Revolut app, in English");
+    throw notStatement("revolut", "CSV in English");
   }
 
   return toStatements(table.rows.flatMap((r) => {

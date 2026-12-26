@@ -1,8 +1,11 @@
+import { count } from "#lib/count.ts";
 import type { Bodies, Rate, Store } from "#lib/engine/model.ts";
 import type { Tx } from "#lib/engine/ledger.ts";
 import { currencyAlpha, formatMoney, UAH, USD } from "#lib/currency.ts";
 import { minorShift } from "#lib/engine/fx.ts";
+import { DEFAULT_DATE_FORMAT, formatDate, isDateFormat, type DateFormat } from "#lib/dates.ts";
 import { localDay } from "#lib/time.ts";
+import { CASH } from "./banks.ts";
 import { Draft, iso, sameInstant, type Plan } from "./plan.ts";
 import type { MirrorId } from "#lib/engine/mirrors.ts";
 import { MANUAL_PROVIDER } from "#lib/engine/transactions.ts";
@@ -32,17 +35,17 @@ export type MirrorResult = { title: string; currency: number; rows: number; held
 export type MirrorName = "jars" | "deposits" | "bonds" | "revolut";
 
 export const describeMirror = (r: MirrorResult) =>
-  `${r.title}: ${r.rows} rows, holds ${formatMoney(Number(r.held), r.currency)}`;
+  `${r.title}: ${count(r.rows, "transaction")}, ${formatMoney(Number(r.held), r.currency)}`;
 
-export const JARS: Pool = { externalId: "jars", title: "Банки", currency: UAH, prefix: "jar:" };
-export const DEPOSITS: Pool = { externalId: "deposits", title: "Депозит", currency: UAH, prefix: "deposit:" };
+export const JARS: Pool = { externalId: "jars", title: "Jars", currency: UAH, prefix: "jar:" };
+export const DEPOSITS: Pool = { externalId: "deposits", title: "Deposits", currency: UAH, prefix: "deposit:" };
 export const BONDS: Pool[] = [
-  { externalId: "bonds", title: "Облігації", currency: UAH, prefix: "bond:" },
-  { externalId: "bonds-usd", title: "Облігації $", currency: USD, prefix: "bond:" },
+  { externalId: "bonds", title: "Bonds", currency: UAH, prefix: "bond:" },
+  { externalId: "bonds-usd", title: "Dollar bonds", currency: USD, prefix: "bond:" },
 ];
 export const REVOLUT_INVEST: Pool = {
   externalId: "revolut-invest",
-  title: "Revolut інвестиції",
+  title: "Investments",
   currency: USD,
   prefix: "revolut-invest:",
 };
@@ -91,12 +94,12 @@ export function ensureCashConnection(draft: Draft) {
   const id = draft.put("connection", {
     parentId: null,
     ext: null,
-    body: { provider: MANUAL_PROVIDER, label: "Cash", lastSyncedAt: null },
+    body: { provider: MANUAL_PROVIDER, label: CASH, lastSyncedAt: null },
   });
   ensureAccount(draft, id, {
     externalId: `cash-${crypto.randomUUID().slice(0, 8)}`,
     type: "CASH",
-    title: "Готівка",
+    title: CASH,
     currency: UAH,
   });
   return draft.get("connection", id)!;
@@ -245,7 +248,7 @@ export function numericDivide(a: Num, b: Num): number {
   return Number((q < 0n ? "-" : "") + text);
 }
 
-export function usdRate(rates: Rate[]) {
+export function usdRate(rates: Rate[], format: DateFormat = DEFAULT_DATE_FORMAT) {
   const series = new Map<number, Rate[]>();
   for (const r of rates) {
     let s = series.get(r.quote);
@@ -273,7 +276,7 @@ export function usdRate(rates: Rate[]) {
     const day = localDay(date);
     const uah = on(USD, day);
     const own = currency === UAH ? { n: 1n, scale: 0 } : on(currency, day);
-    if (!own || !uah) throw new Error(`No exchange rate for ${currencyAlpha(currency)} on ${iso(new Date(date)).slice(0, 10)}`);
+    if (!own || !uah) throw new Error(`No exchange rate for ${currencyAlpha(currency)} on ${formatDate(day, format)}`);
     return numericDivide(own, uah);
   };
 }
@@ -281,7 +284,8 @@ export function usdRate(rates: Rate[]) {
 export function mirrorRevolutHoldings(draft: Draft, rates: Rate[] = draft.store.rates): MirrorResult {
   const src = sources(draft, "revolut", (t) =>
     (t.body.category ?? "Exchange") === "Exchange" && INVESTMENT.test(t.body.description ?? ""));
-  const rate = usdRate(rates);
+  const format = draft.list("settings")[0]?.body.dateFormat;
+  const rate = usdRate(rates, isDateFormat(format) ? format : undefined);
   const moves: Source[] = [];
   for (const t of src) {
     const gross = BigInt(t.body.amount) + BigInt(t.body.commission ?? 0);
@@ -352,12 +356,12 @@ export function previewMirrors(store: Store, rates?: Rate[]): MirrorPlan {
   return { plan, accounts };
 }
 
-export function pendingMirrorChanges(store: Store): number {
+export function pendingMirrorChanges(store: Store): number | null {
   try {
     const { puts, deletes } = planMirrors(store).plan;
     return puts.filter((p) => p.kind === "transaction").length + deletes.length;
   } catch {
-    return 0;
+    return null;
   }
 }
 

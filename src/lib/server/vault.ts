@@ -43,7 +43,7 @@ export function validEmail(v: unknown): string | null {
 
 export function name(v: unknown): string {
   const n = typeof v === "string" ? v.trim() : "";
-  if (!n || n.length > 80) throw bad("Enter a name of up to 80 characters");
+  if (!n || n.length > 80) throw bad("Enter a name, up to 80 letters");
   return n;
 }
 
@@ -100,7 +100,7 @@ export async function matchesProof(proof: unknown, stored: string | null): Promi
 
 export async function checkVaultProof(v: VaultRow, proof: unknown) {
   if (typeof proof !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(proof)) throw bad("Invalid vaultProof");
-  if (!(await matchesProof(proof, v.vault_proof_hash))) throw new ApiError(403, { error: "The vault key does not match." });
+  if (!(await matchesProof(proof, v.vault_proof_hash))) throw new ApiError(403, { error: "Something went wrong. Reload the page." });
 }
 
 export async function findUser(conn: Conn, address: string) {
@@ -159,14 +159,14 @@ export async function setPassword(tx: Tx, userId: string, key: string) {
   if (!done.length) throw new ApiError(400, { error: "This account has no password" });
 }
 
-export const SIGN_IN_AGAIN = "Sign in again to continue.";
+export const SIGN_IN_AGAIN = "Sign in again";
 
 export async function verifyAuth(conn: Conn, v: VaultRow, body: Record<string, unknown>, ip: string) {
   const lim = limiter("reauth", v.user_id, ip);
   if (lim.blocked()) throw new ApiError(429, { error: TOO_MANY });
   if (!(await checkPassword(conn, v.user_id, authKey(body.authKey)))) {
     lim.fail();
-    throw new ApiError(403, { error: "Password is incorrect." });
+    throw new ApiError(403, { error: "Wrong password" });
   }
 }
 
@@ -176,7 +176,7 @@ export async function revokeSessions(tx: Tx, userId: string, keep: string | null
     .where(keep ? and(eq(session.userId, userId), sql`${session.id} <> ${keep}`) : eq(session.userId, userId));
 }
 
-export const TAKEN = "An account with this email already exists.";
+export const TAKEN = "This email already has an account";
 
 export type NewAccount = { name: string; email: string; salt: string; kdf: KdfParams; authKey: string };
 

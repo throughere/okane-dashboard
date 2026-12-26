@@ -3,10 +3,11 @@
 </script>
 
 <script lang="ts">
-  import { showDay } from "#lib/client/dates.svelte.ts";
+  import { untrack } from "svelte";
+  import { showDay, showRange } from "#lib/client/dates.svelte.ts";
   import FilterButton from "#lib/components/app/filter-button.svelte";
   import * as Popover from "#lib/components/ui/popover/index.ts";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import Popup from "#lib/components/app/popup.svelte";
   import { RangeCalendar } from "#lib/components/ui/range-calendar/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import CalendarIcon from "@lucide/svelte/icons/calendar";
@@ -43,23 +44,21 @@
   const mobile = new IsMobile();
   const phone = new IsMobile(640);
   let picked = $state<{ start: DateValue | undefined; end: DateValue | undefined }>({ start: undefined, end: undefined });
-  let shown = $state<DateValue>(today(getLocalTimeZone()).subtract({ months: 1 }));
+  let shown = $state<DateValue>(today(getLocalTimeZone()).subtract({ months: untrack(() => mobile.current) ? 0 : 1 }));
   $effect(() => {
-    if (open && value === "custom" && fromIso && toIso) {
-      try {
-        picked = { start: parseDate(fromIso), end: parseDate(toIso) };
-      } catch {
-        picked = { start: undefined, end: undefined };
-      }
-    }
+    if (!open) return;
+    const own = value === "custom" && fromIso && toIso;
+    picked = own ? { start: parseDate(fromIso), end: parseDate(toIso) } : { start: undefined, end: undefined };
+    if (own) shown = parseDate(fromIso);
   });
-  const fmt = (d: DateValue | undefined) => (d ? showDay(d.toString()) : "");
+  const text = $derived(value === "custom" && fromIso && toIso ? showRange(fromIso, toIso) : label);
 
   function preset(v: string) {
     open = false;
     if (v !== value) onpick({ range: v });
   }
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  let button = $state<HTMLElement | null>(null);
   const now = new Date();
   const thisYear = now.getFullYear();
   let monthYear = $state(thisYear);
@@ -77,13 +76,13 @@
 </script>
 
 {#snippet body()}
-  <div class="flex w-44 shrink-0 flex-col border-r max-sm:w-full max-sm:border-r-0 max-sm:border-b">
+  <div class="flex w-48 shrink-0 flex-col border-r max-sm:w-full max-sm:border-r-0 max-sm:border-b">
     <ul class="grid content-start gap-0.5 p-1.5 max-sm:grid-cols-2">
       {#each RANGE_PRESETS as p (p.value)}
         <li>
           <button
             type="button"
-            class="hover:bg-accent flex h-8 w-full items-center justify-between rounded-md px-2.5 text-left text-sm {p.value === value ? 'bg-accent font-medium' : ''}"
+            class="hover:bg-accent flex h-8 w-full items-center justify-between rounded-md touch:h-10 px-2.5 text-left text-sm {p.value === value ? 'bg-accent font-medium' : ''}"
             onclick={() => preset(p.value)}
           >
             {p.label}
@@ -94,11 +93,11 @@
     </ul>
     <div class="grid gap-1 border-t p-1.5">
       <div class="flex items-center justify-between px-1">
-        <button type="button" class="text-muted-foreground hover:text-foreground hover:bg-accent grid size-7 place-items-center rounded-md" aria-label="Previous year" onclick={() => monthYear--}>
+        <button type="button" class="text-muted-foreground hover:text-foreground hover:bg-accent grid size-8 place-items-center rounded-md touch:size-10" aria-label="Previous year" onclick={() => monthYear--}>
           <PrevIcon class="size-4" />
         </button>
         <span class="num text-sm font-medium">{monthYear}</span>
-        <button type="button" class="text-muted-foreground hover:text-foreground hover:bg-accent grid size-7 place-items-center rounded-md disabled:opacity-30" aria-label="Next year" disabled={monthYear >= thisYear} onclick={() => monthYear++}>
+        <button type="button" class="text-muted-foreground hover:text-foreground hover:bg-accent grid size-8 place-items-center rounded-md touch:size-10 disabled:opacity-30" aria-label="Next year" disabled={monthYear >= thisYear} onclick={() => monthYear++}>
           <NextIcon class="size-4" />
         </button>
       </div>
@@ -110,7 +109,7 @@
             disabled={future(i)}
             aria-pressed={on}
             aria-label="{m} {monthYear}"
-            class="h-8 rounded-md text-sm disabled:opacity-30 {on ? 'bg-primary text-primary-foreground font-medium' : 'hover:bg-accent'}"
+            class="h-8 rounded-md text-sm touch:h-10 disabled:opacity-30 {on ? 'bg-primary text-primary-foreground font-medium' : 'hover:bg-accent'}"
             onclick={() => preset(monthKey(i))}
           >{m}</button>
         {/each}
@@ -125,52 +124,44 @@
       locale="en-GB"
       weekStartsOn={1}
       maxValue={today(getLocalTimeZone())}
+      class="mx-auto bg-transparent max-sm:[--cell-size:min(2.75rem,calc((100vw-3.5rem)/7))] pointer-coarse:sm:[--cell-size:--spacing(9)]"
     />
-    <div class="flex items-center justify-between gap-3 border-t px-3 py-2.5">
+    <div class="bg-popover sticky bottom-0 mt-auto flex items-center justify-between gap-3 border-t px-3 py-2.5">
       <span class="text-muted-foreground num text-xs">
-        {#if picked.start}{fmt(picked.start)} – {fmt(picked.end) || "…"}{:else}Pick a start and an end day{/if}
+        {#if picked.start && picked.end}{showRange(picked.start.toString(), picked.end.toString())}{:else if picked.start}{showDay(picked.start.toString())} – …{:else}Choose two days{/if}
       </span>
-      <Button size="sm" disabled={!picked.start || !picked.end} onclick={apply}>Apply</Button>
+      <Button size="sm" class="pointer-coarse:h-9 pointer-coarse:px-4" disabled={!picked.start || !picked.end} onclick={apply}>Apply</Button>
     </div>
   </div>
 {/snippet}
 
 {#snippet trigger(props: Record<string, unknown>)}
   {#if onclear}
-    <FilterButton {props} {label} {full} active={value !== "all"} name="period" {onclear}>
+    <FilterButton bind:ref={button} {props} label={text} {full} active={value !== "all"} name="period" {onclear}>
       {#snippet lead()}<CalendarIcon class="text-muted-foreground size-4 shrink-0" />{/snippet}
     </FilterButton>
   {:else}
-  <Button {...props} variant="outline" size="sm" class="h-8 min-w-0 shrink gap-2 px-2.5 font-normal">
-    <CalendarIcon class="text-muted-foreground size-4" />
-    <span class="truncate">{label}</span>
-    <ChevronIcon class="text-muted-foreground size-3.5" />
-  </Button>
+    <Button {...props} variant="outline" class="border-input min-w-0 shrink gap-2 bg-transparent font-normal max-sm:gap-1.5 max-sm:px-2">
+      <CalendarIcon class="text-muted-foreground size-4 max-lg:hidden" />
+      <span class="truncate">{text}</span>
+      <ChevronIcon class="text-muted-foreground size-3.5" />
+    </Button>
   {/if}
 {/snippet}
 
 {#if phone.current}
-  <Dialog.Root bind:open>
-    {#if phoneButton}
-      <Dialog.Trigger>
-        {#snippet child({ props })}{@render trigger(props)}{/snippet}
-      </Dialog.Trigger>
-    {/if}
-    <Dialog.Content class="max-h-[90svh] gap-0 overflow-y-auto p-0 sm:max-w-md">
-      <Dialog.Header class="border-b px-4 py-3 text-left">
-        <Dialog.Title class="text-sm">Period</Dialog.Title>
-      </Dialog.Header>
-      <div class="flex flex-col">{@render body()}</div>
-    </Dialog.Content>
-  </Dialog.Root>
+  {#if phoneButton}{@render trigger({ onclick: () => (open = true), "aria-haspopup": "dialog", "aria-expanded": open, "data-slot": "popover-trigger" })}{/if}
+  <Popup bind:open title="Period" flush>{@render body()}</Popup>
 {:else}
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}{@render trigger(props)}{/snippet}
     </Popover.Trigger>
     <Popover.Content
-      class="flex w-auto max-w-[calc(100vw-1rem)] flex-row overflow-hidden p-0 max-sm:max-h-[80svh] max-sm:flex-col max-sm:overflow-y-auto"
-      align={onclear ? "start" : "end"}
+      aria-label="Period"
+      customAnchor={button}
+      class="flex w-auto max-w-[calc(100vw-1rem)] max-h-(--bits-popover-content-available-height) flex-row gap-0 overflow-x-hidden overflow-y-auto p-0"
+      align="start"
       collisionPadding={8}
       onInteractOutside={(e) => {
         const t = e.target as Element | null;

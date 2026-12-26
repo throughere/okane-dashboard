@@ -1,26 +1,32 @@
 <script lang="ts">
-  import { heat, inkOn, compactMoney } from "./chart-utils.ts";
-  import { formatMoney } from "#lib/currency.ts";
+  import ChartFrame from "./chart-frame.svelte";
+  import { Hover } from "./hover.svelte.ts";
+  import { moneyText, heat, inkOn, percent, textWidth, type Tip } from "./chart-utils.ts";
 
   type Row = { key: string; label: string; value: number };
   let {
+    name = "Tiles",
     rows,
     currency,
     isCount = false,
-    height = 260,
+    minus = false,
+    height,
     hue = "var(--series-1)",
     hrefFor,
   }: {
+    name?: string;
     rows: Row[];
     currency: number;
     isCount?: boolean;
+    minus?: boolean;
     height?: number;
     hue?: string;
     hrefFor?: (key: string) => string | undefined;
   } = $props();
 
   let W = $state(0);
-  let hovered = $state<string | null>(null);
+  let H = $state(0);
+  const hover = new Hover<string>();
 
   const items = $derived(
     rows
@@ -64,53 +70,55 @@
     return out;
   }
 
-  const tiles = $derived(W ? layout(items, 0, 0, W, height) : []);
-  const fmt = (v: number) => (isCount ? v.toLocaleString("en-GB") : formatMoney(v, currency));
-  const short = (v: number) => (isCount ? v.toLocaleString("en-GB") : compactMoney(v, currency));
+  const tiles = $derived(W ? layout(items, 0, 0, W, H) : []);
+  const { full, short } = $derived(moneyText(currency, isCount, minus));
   const depth = (v: number) => 0.25 + 0.75 * Math.sqrt(v / biggest);
+
+  const tip = $derived.by((): Tip | null => {
+    const t = tiles.find((x) => x.key === hover.at);
+    if (!t) return null;
+    return {
+      title: t.label,
+      note: percent(t.v / total),
+      mark: { x0: t.x, x1: t.x + t.w, y0: t.y, y1: t.y + t.h },
+      near: true,
+      lines: [{ value: full(t.value), short: short(t.value), strong: true }],
+    };
+  });
 </script>
 
-<div class="relative w-full" bind:clientWidth={W} style="height: {height}px" role="img" aria-label="Tiles">
-  {#each tiles as t (t.key)}
-    {@const d = t.key === "__other" ? 0.1 : depth(t.v)}
-    {@const href = t.key === "__other" ? undefined : hrefFor?.(t.key)}
-    {@const roomy = t.w >= 64 && t.h >= 36}
-    <svelte:element
-      this={href ? "a" : "div"}
-      {href}
-      aria-label={href ? `${t.label}: ${fmt(t.value)}` : undefined}
-      class="focus-visible:ring-ring absolute flex flex-col justify-between overflow-hidden rounded-[4px] p-2 text-xs transition-opacity outline-none focus-visible:ring-2"
-      style="left: {t.x + 1}px; top: {t.y + 1}px; width: {Math.max(0, t.w - 2)}px; height: {Math.max(0, t.h - 2)}px;
-        background: {t.key === '__other' ? OTHER_FILL : heat(hue, d)}; color: {t.key === '__other' ? 'var(--foreground)' : inkOn(d)};
-        opacity: {hovered && hovered !== t.key ? 0.55 : 1}"
-      role={href ? undefined : "presentation"}
-      onmouseenter={() => (hovered = t.key)}
-      onmouseleave={() => (hovered = null)}
-      onfocus={() => (hovered = t.key)}
-      onblur={() => (hovered = null)}
-    >
-      {#if roomy}
-        <span class="truncate font-medium">{t.label}</span>
-        {#if t.h >= 52 && t.w >= 76}
-          <span class="num flex items-baseline justify-between gap-2">
-            <span class="truncate">{short(t.value)}</span>
-            {#if t.w >= 110}<span class="opacity-75">{Math.round((t.v / total) * 100)}%</span>{/if}
+<ChartFrame {height} bind:W bind:H {tip}>
+  <div class="absolute inset-0" role={hrefFor ? "group" : "img"} aria-roledescription="Tiles" aria-label={name}>
+    {#each tiles as t (t.key)}
+      {@const other = t.key === "__other"}
+      {@const href = other ? undefined : hrefFor?.(t.key)}
+      {@const fill = other ? OTHER_FILL : heat(hue, depth(t.v))}
+      {@const inner = t.w - 14}
+      {@const whole = textWidth(t.label, 14, 500) <= inner}
+      {@const lines = !whole && t.h >= 80 && t.label.split(" ").every((w) => textWidth(w, 14, 500) <= inner)}
+      {@const size = whole || lines ? 14 : 12}
+      {@const named = t.w >= 56 && t.h >= 34 && (inner >= 60 || lines || textWidth(t.label, size, 500) <= inner)}
+      {@const amount = short(t.value)}
+      {@const paid = named && t.h >= 54 && textWidth(amount, 14) <= inner}
+      {@const share = percent(t.v / total)}
+      <svelte:element
+        this={href ? "a" : "div"}
+        {href}
+        aria-label={href ? `${t.label}: ${full(t.value)}` : undefined}
+        class="focus-visible:ring-ring absolute flex flex-col justify-between overflow-hidden rounded-[4px] text-xs outline-none focus-visible:ring-2 {named ? 'px-1.5 py-1' : ''}"
+        style="left: {t.x + 1}px; top: {t.y + 1}px; width: {Math.max(0, t.w - 2)}px; height: {Math.max(0, t.h - 2)}px;
+          background: {fill}; color: {other ? 'var(--foreground)' : inkOn(fill, hue)}; opacity: {hover.at !== null && hover.at !== t.key ? 0.55 : 1}"
+        role={href ? undefined : "presentation"}
+        {...hover.on(t.key)}
+      >
+        {#if named}<span class="font-medium {lines ? 'line-clamp-2' : 'truncate'}" style="font-size: {size}px">{t.label}</span>{/if}
+        {#if paid}
+          <span class="flex items-baseline justify-between gap-2">
+            <span class="num">{amount}</span>
+            {#if textWidth(amount, 14) + textWidth(share, 14) + 12 <= inner}<span class="num">{share}</span>{/if}
           </span>
         {/if}
-      {/if}
-    </svelte:element>
-  {/each}
-
-  {#if hovered}
-    {@const t = tiles.find((x) => x.key === hovered)}
-    {#if t}
-      <div
-        class="bg-popover text-popover-foreground pointer-events-none absolute z-10 grid gap-0.5 rounded-md border px-3 py-2 text-xs whitespace-nowrap shadow-md"
-        style="left: {Math.min(Math.max(t.x + t.w / 2, 80), W - 80)}px; top: {Math.max(4, t.y + t.h / 2 - 40)}px; transform: translateX(-50%)"
-      >
-        <span class="font-semibold">{t.label}</span>
-        <span class="num">{fmt(t.value)} · {Math.round((t.v / total) * 100)}%</span>
-      </div>
-    {/if}
-  {/if}
-</div>
+      </svelte:element>
+    {/each}
+  </div>
+</ChartFrame>

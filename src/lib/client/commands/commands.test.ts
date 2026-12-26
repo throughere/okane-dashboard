@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createDb } from "#lib/database/db.ts";
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
 import type { Docs, Store } from "#lib/engine/model.ts";
+import { rules } from "#lib/engine/pages.ts";
 import type { WireDoc } from "../api.ts";
 import { decode, type Put } from "../codec.ts";
 import * as c from "./index.ts";
@@ -85,7 +86,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(p.body.title).toBe("Renamed");
     expect(JSON.stringify({ ...p.body, title: null }) === JSON.stringify({ ...a.body, title: null })).toBe(true);
     expect("connection" in p).toBe(false);
-    expect(tryMsg(() => c.renameAccount(l, { id: a.id, title: " " }))).toBe("Name cannot be empty");
+    expect(tryMsg(() => c.renameAccount(l, { id: a.id, title: " " }))).toBe("Enter a name");
     expect(tryMsg(() => c.renameAccount(l, { id: crypto.randomUUID(), title: "x" }))).toBe("Account not found");
     expect(tryMsg(() => c.renameAccount(l, { id: "nope", title: "x" }))).toBe("Not found");
   });
@@ -94,7 +95,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     const t = l.txs.find((x) => x.doc.body.edit == null)!;
     const b = t.doc.body;
     const ch = c.saveOverride(l, {
-      id: t.id, date: b.date, amount: "", description: t.description ?? "", category: t.category ?? "",
+      id: t.id, date: b.date, description: t.description ?? "", category: t.category ?? "",
       status: b.status, note: " a note ", excluded: t.excluded,
     });
     expect(kinds(ch)).toEqual(["transaction"]);
@@ -106,7 +107,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(after.edited).toBe(true);
     expect(after.amount === t.amount && after.category === t.category && after.excluded === t.excluded).toBe(true);
     const same = c.saveOverride(apply(store, ch), {
-      id: t.id, date: b.date, amount: "", description: t.description ?? "", category: t.category ?? "",
+      id: t.id, date: b.date, description: t.description ?? "", category: t.category ?? "",
       status: b.status, note: "", excluded: t.excluded,
     });
     expect((same.puts[0] as Put<"transaction">).body.edit).toBeNull();
@@ -128,7 +129,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     const ls = buildLedger(src);
     const b = t.doc.body;
     const ch = c.saveOverride(ls, {
-      id: t.id, date: b.date, amount: "", description: t.description ?? "", category: t.category ?? "",
+      id: t.id, date: b.date, description: t.description ?? "", category: t.category ?? "",
       status: b.status, note: "", excluded: false,
     });
     const edit = (ch.puts[0] as Put<"transaction">).body.edit!;
@@ -139,7 +140,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
   test("override rules: explicit uncategorised, locked category, amount and status", () => {
     const t = l.txs.find((x) => x.doc.body.edit == null && x.category)!;
     const b = t.doc.body;
-    const base = { id: t.id, date: b.date, amount: "", description: t.description ?? "", category: t.category ?? "", status: b.status, note: "", excluded: t.excluded };
+    const base = { id: t.id, date: b.date, description: t.description ?? "", category: t.category ?? "", status: b.status, note: "", excluded: t.excluded };
     const cleared = c.saveOverride(l, { ...base, category: "" });
     expect((cleared.puts[0] as Put<"transaction">).body.edit).toEqual({ category: "" });
     const s2 = apply(store, cleared);
@@ -151,8 +152,8 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(Object.keys(e).sort()).toEqual(["amount", "date", "status"].filter((k) => k !== "status" || b.status !== "pending").sort());
     expect(e.amount).toBe(-150);
     expect(tryMsg(() => c.saveOverride(l, { ...base, status: "weird" }))).toBe("Unknown status");
-    expect(tryMsg(() => c.saveOverride(l, { ...base, amount: "abc" }))).toBe("Not a valid amount");
-    expect(tryMsg(() => c.saveOverride(l, { ...base, date: "never" }))).toBe("Not a valid date");
+    expect(tryMsg(() => c.saveOverride(l, { ...base, amount: "abc" }))).toBe("Enter an amount");
+    expect(tryMsg(() => c.saveOverride(l, { ...base, date: "never" }))).toBe("Enter a date");
     expect(tryMsg(() => c.saveOverride(l, { ...base, id: crypto.randomUUID() }))).toBe("Transaction not found");
     const reset = c.clearOverride(s2, { id: t.id });
     expect((reset.puts[0] as Put<"transaction">).body.edit).toBeNull();
@@ -164,7 +165,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     const to = `${from} renamed`;
     const ch = c.renameCategory(l, { from, to: `  ${to} ` });
     expect(ch.merged).toBe(false);
-    expect(ch.message).toBe("Renamed everywhere");
+    expect(ch.message).toBe("Renamed");
     expect(ch.deletes).toEqual([]);
     const rules = ch.puts.filter((p) => p.kind === "rule") as Put<"rule">[];
     expect(rules.some((r) => r.id === used.id && r.body.setCategory === to)).toBe(true);
@@ -193,6 +194,29 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(ch.message).toBe(`Merged into “${b.body.name}”`);
     expect(ch.deletes).toEqual([a.id]);
     expect(ch.puts.some((p) => p.kind === "category")).toBe(false);
+    const other = c.renameCategory(l, { from: a.body.name, to: b.body.name.toUpperCase() });
+    expect(other.message).toBe(`Merged into “${b.body.name}”`);
+    expect(other.deletes).toEqual([a.id]);
+  });
+
+  test("saving a category changes its name, group and look together", () => {
+    const cat = l.categories.find((x) => l.txs.some((t) => t.category === x.body.name))!;
+    const g = l.groups.find((x) => x.id !== cat.body.groupId)!;
+    const name = `${cat.body.name} new`;
+    const s2 = buildLedger(apply(store, c.updateCategory(l, { id: cat.id, name, groupId: g.id, color: "violet", icon: "🍕" })));
+    expect(s2.categories.find((x) => x.id === cat.id)!.body).toMatchObject({ name, groupId: g.id, color: "violet", icon: "🍕", sort: cat.body.sort });
+    expect(s2.txs.filter((t) => t.category === name).length).toBe(l.txs.filter((t) => t.category === cat.body.name).length);
+    const into = l.categories.find((x) => x.id !== cat.id)!;
+    const merged = c.updateCategory(l, { id: cat.id, name: into.body.name.toLowerCase(), groupId: "", color: "violet" });
+    expect(merged.deletes).toEqual([cat.id]);
+    expect(merged.puts.some((p) => p.kind === "category")).toBe(false);
+  });
+
+  test("a category can change the case of its own letters", () => {
+    const a = l.categories[0];
+    const ch = c.renameCategory(l, { from: a.body.name, to: a.body.name.toUpperCase() });
+    expect(ch.merged).toBe(false);
+    expect((ch.puts.find((p) => p.kind === "category") as Put<"category">).body.name).toBe(a.body.name.toUpperCase());
   });
 
   test("delete a group makes its categories ungrouped", () => {
@@ -208,20 +232,33 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
 
   test("groups and categories validate names and uniqueness", () => {
     const g = l.groups[0];
-    expect(tryMsg(() => c.createGroup(l, { name: g.body.name, kind: "expense" }))).toBe(`A group named “${g.body.name}” already exists`);
-    expect(tryMsg(() => c.createGroup(l, { name: "  " }))).toBe("Give the group a name");
+    expect(tryMsg(() => c.createGroup(l, { name: g.body.name, kind: "expense" }))).toBe(`“${g.body.name}” already exists`);
+    expect(tryMsg(() => c.createGroup(l, { name: g.body.name.toUpperCase(), kind: "expense" }))).toBe(`“${g.body.name}” already exists`);
+    expect(c.updateGroup(l, { id: g.id, name: g.body.name.toUpperCase() }).puts.length).toBeGreaterThan(0);
+    expect(tryMsg(() => c.createGroup(l, { name: "  " }))).toBe("Enter a name");
     const ng = c.createGroup(l, { name: " New   group ", kind: "income" });
     expect(ng.puts[0].body).toEqual({ name: "New group", kind: "income", sort: l.groups.length });
     const cat = l.categories[0];
     expect(tryMsg(() => c.createCategory(l, { name: cat.body.name }))).toBe(`“${cat.body.name}” already exists`);
+    expect(tryMsg(() => c.createCategory(l, { name: ` ${cat.body.name.toUpperCase()} ` }))).toBe(`“${cat.body.name}” already exists`);
     expect(tryMsg(() => c.createCategory(l, { name: "x", groupId: crypto.randomUUID() }))).toBe("Group not found");
     const used = l.categories.find((x) => l.txs.some((t) => t.category === x.body.name))!;
-    expect(tryMsg(() => c.deleteCategory(l, { id: used.id }))).toMatch(/is used by \d+ transactions and \d+ rules/);
+    expect(tryMsg(() => c.deleteCategory(l, { id: used.id }))).toBe(`“${used.body.name}” is in use`);
     const renamed = c.updateGroup(l, { id: g.id, name: `${g.body.name}!` });
     expect(renamed.puts[0].kind).toBe("group");
-    const look = c.setCategoryLook(l, { id: cat.id, color: "nope", icon: "🍕🍔" });
+    const look = c.updateCategory(l, { id: cat.id, name: cat.body.name, color: "nope", icon: "🍕🍔" });
     expect((look.puts[0] as Put<"category">).body.color).toBeNull();
     expect((look.puts[0] as Put<"category">).body.icon).toBe("🍕");
+  });
+
+  test("two categories with one name are offered once, and one of them can go", () => {
+    const [pets, again, food] = ["Pets", "Pets", "Food"].map((name, sort) => c.put("category", { name, groupId: null, color: null, icon: null, sort }));
+    const rule = c.createRule(empty(), { name: "", conditions: [{ field: "description", op: "contains", value: "vet" }], setCategory: "Pets" });
+    const two = buildLedger(apply(empty(), c.merge(c.change([pets, again, food]), rule)));
+    expect(rules(two).categories.map((x) => x.name)).toEqual(["Pets", "Food"]);
+    const one = c.deleteCategory(two, { id: again.id });
+    expect(one.deletes).toEqual([again.id]);
+    expect(tryMsg(() => c.deleteCategory(buildLedger(apply(empty(), c.merge(c.change([pets, food]), rule))), { id: pets.id }))).toBe("“Pets” is in use");
   });
 
   test("dashboard seeding and cash provisioning only when missing", () => {
@@ -241,7 +278,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(conn.body.provider).toBe("manual");
     expect(conn.body.label).toBe("Cash");
     expect(acct.parentId).toBe(conn.id);
-    expect(acct.body).toMatchObject({ title: "Готівка", type: "CASH", currency: 980 });
+    expect(acct.body).toMatchObject({ title: "Cash", type: "CASH", currency: 980 });
     expect(acct.ext).toBe(acct.body.externalId);
     expect(acct.body.externalId).toMatch(/^cash-[0-9a-f]{8}$/);
     const cl = buildLedger(apply(empty(), cash));
@@ -250,30 +287,130 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(t.body).toMatchObject({ amount: -1250, currency: 980, description: "Coffee", category: null, status: "booked", edit: null });
     expect(t.ext).toBe(t.body.externalId);
     expect(tryMsg(() => c.createManualTransaction(cl, { accountId: "", date: "", amount: "1" }))).toBe("Choose an account");
-    expect(tryMsg(() => c.createManualTransaction(cl, { accountId: acct.id, date: "x", amount: "" }))).toBe("Amount is required");
+    expect(tryMsg(() => c.createManualTransaction(cl, { accountId: acct.id, date: "x", amount: "" }))).toBe("Enter an amount");
     const bank = l.accounts.find((a) => a.provider !== "manual")!;
     expect(tryMsg(() => c.createManualTransaction(l, { accountId: bank.id, date: "2026-01-01", amount: "1" }))).toBe("Choose one of your cash accounts");
-    expect(tryMsg(() => c.deleteConnection(cl, { id: conn.id }))).toBe("The cash connection cannot be deleted");
+    expect(tryMsg(() => c.deleteConnection(cl, { id: conn.id }))).toBe("Cash can’t be deleted");
     expect(tryMsg(() => c.createConnection(cl, { provider: "acme" }))).toBe("Unknown bank");
+    expect(tryMsg(() => c.createConnection(cl, { provider: "" }))).toBe("Choose a bank");
+  });
+
+  test("an account needs a name of its own within its connection", () => {
+    const first = apply(empty(), c.ensureCashConnection(empty()));
+    const cash = first.docs.connection![0].id, [wallet] = first.docs.account!;
+    const add = (s: Store, title: string) => c.createCashAccount(s, { connectionId: cash, title, currency: "840" });
+    for (const title of ["", "   "]) expect(tryMsg(() => add(first, title))).toBe("Enter a name");
+    expect(tryMsg(() => add(first, " cash "))).toBe("“Cash” already exists");
+    const both = apply(first, add(first, "Safe"));
+    expect(tryMsg(() => c.renameAccount(both, { id: wallet.id, title: "SAFE" }))).toBe("“Safe” already exists");
+    expect((c.renameAccount(both, { id: wallet.id, title: "CASH" }).puts[0] as Put<"account">).body.title).toBe("CASH");
+
+    const bank = c.createConnection(both, { provider: "monobank" });
+    const elsewhere = c.put("account", { title: "Card", type: "CARD", currency: 980, externalId: "a" }, { parentId: bank.id! });
+    const s = apply(apply(both, bank), { puts: [elsewhere], deletes: [] });
+    expect((c.renameAccount(s, { id: elsewhere.id, title: "Safe" }).puts[0] as Put<"account">).body.title).toBe("Safe");
+  });
+
+  test("a second connection of the same bank gets a number when no name is typed", () => {
+    const labels = (s: Store) => buildLedger(s).connections.map((x) => x.body.label);
+    let s = empty();
+    for (const label of ["", " ", "", "Joint"]) s = apply(s, c.createConnection(s, { provider: "monobank", label }));
+    s = apply(s, c.createConnection(s, { provider: "otp" }));
+    expect(labels(s).sort()).toEqual(["Joint", "Monobank", "Monobank 2", "Monobank 3", "OTP bank"]);
+    expect(c.newConnectionName(s, "otp")).toBe("OTP bank 2");
+  });
+
+  test("someone who already has cash keeps its name and gets no second one", () => {
+    const old = apply(empty(), c.ensureCashConnection(empty()));
+    old.docs.account![0].body.title = "Готівка";
+    expect(c.ensureCashConnection(old).puts).toEqual([]);
+  });
+
+  test("a category made in a list is saved together with what uses it", () => {
+    const [t] = l.txs, set = c.setCategory(l, { id: t.id, category: "Brand new" });
+    const both = c.withCategory(l, "Brand new", set);
+    expect(both.puts.map((p) => p.kind).sort()).toEqual(["category", "transaction"]);
+    expect(both.puts.find((p) => p.kind === "category")!.body).toMatchObject({ name: "Brand new", groupId: null });
+    expect(c.withCategory(l, "", set)).toBe(set);
+    expect(c.withCategory(l, l.categories[0].body.name.toUpperCase(), set)).toBe(set);
+  });
+
+  test("a new category keeps its id until it is saved", () => {
+    const made = (s: Store) => c.withCategory(s, "Pets", c.none()).puts[0] as Put<"category"> | undefined;
+    const first = made(store)!;
+    expect(made(store)!.id).toBe(first.id);
+    const saved = apply(store, c.withCategory(store, "Pets", c.none()));
+    expect(made(saved)).toBeUndefined();
+    const renamed = apply(saved, { puts: [{ ...first, body: { ...first.body, name: "Animals" } }], deletes: [] });
+    expect(made(renamed)!.id).not.toBe(first.id);
+  });
+
+  test("adding again with the same id changes what was added", () => {
+    const start = apply(empty(), c.ensureCashConnection(empty())), connectionId = start.docs.connection![0].id;
+    const id = c.newId(), photo = c.newId();
+    const image = (byte: number) => ({ bytes: new Uint8Array([byte]), type: "image/png", id: photo });
+    const conditions = [{ field: "description", op: "contains", value: "Bolt" }];
+    const adds: Record<string, (s: Store, name: string) => c.Change> = {
+      asset: (s, name) => c.createAsset({ store: s, ledger: buildLedger(s) }, { ...c.assetFields({ name, price: "5" }), id }, image(name.length)),
+      rule: (s, name) => c.createRule(s, { id, name, conditions, setExcluded: true }),
+      group: (s, name) => c.createGroup(s, { id, name }),
+      category: (s, name) => c.createCategory(s, { id, name }),
+      account: (s, title) => c.createCashAccount(s, { id, connectionId, title }),
+      connection: (s, label) => c.createConnection(s, { id, provider: "monobank", label }),
+    };
+    for (const [kind, add] of Object.entries(adds)) {
+      const count = (s: Store) => [kind, "photo"].map((k) => s.docs[k as "asset"]?.length ?? 0);
+      const once = apply(start, add(start, "One"));
+      for (const name of ["One", "Another"]) {
+        const again = apply(once, add(once, name));
+        expect([kind, count(again)]).toEqual([kind, count(once)]);
+        expect(JSON.stringify(again.docs[kind as "asset"]!.find((d) => d.id === id)!.body)).toContain(name);
+      }
+      expect(add(once, "One").id).toBe(id);
+    }
+    const unnamed = apply(start, adds.connection(start, ""));
+    expect((adds.connection(unnamed, "").puts[0] as Put<"connection">).body.label).toBe("Monobank");
   });
 
   test("rules: validation, counts and preview", () => {
-    expect(tryMsg(() => c.createRule(l, { name: "", conditions: [] }))).toBe("Rule name is required");
-    expect(tryMsg(() => c.createRule(l, { name: "r", conditions: [{ field: "description", op: "contains", value: " " }] }))).toBe("Add at least one condition with a value");
-    expect(tryMsg(() => c.createRule(l, { name: "r", conditions: [{ field: "description", op: "contains", value: "x" }] }))).toBe(
-      "A rule must do something: set a category, a payee, or exclude",
-    );
-    expect(tryMsg(() => c.createRule(l, { name: "r", setExcluded: "on", conditions: [{ field: "description", op: "regex", value: "(a+)+" }] }))).toMatch(/nested repeat/);
+    expect(tryMsg(() => c.createRule(l, { name: "", conditions: [] }))).toBe("Fill in a condition");
+    expect(tryMsg(() => c.createRule(l, { name: "r", conditions: [{ field: "description", op: "contains", value: " " }] }))).toBe("Fill in a condition");
+    expect(tryMsg(() => c.createRule(l, { name: "r", conditions: [{ field: "description", op: "contains", value: "x" }] }))).toBe("Choose what the rule does");
+    expect(tryMsg(() => c.createRule(l, { name: "r", setExcluded: "on", conditions: [{ field: "description", op: "regex", value: "(a+)+" }] }))).toBe("This pattern is too complex");
+    expect(tryMsg(() => c.createRule(l, { name: "r", setExcluded: "on", conditions: [{ field: "amount", op: "gt", value: "abc" }] }))).toBe("Enter a number");
     const applied = c.applyRules(l);
-    expect(applied.message).toBe(`Applied: ${l.txs.filter((t) => t.rule).length} of ${l.txs.length} transactions`);
+    expect(applied.message).toBe(`Rules match ${l.txs.filter((t) => t.rule).length.toLocaleString("en-GB")} of ${l.txs.length.toLocaleString("en-GB")} transactions`);
     const r = l.rules.find((x) => x.body.enabled)!;
     const off = c.toggleRule(l, { id: r.id, enabled: false });
     expect((off.puts[0] as Put<"rule">).body.enabled).toBe(false);
-    const n = buildLedger(apply(store, off)).txs.filter((t) => t.rule).length;
-    expect(off.message).toBe(`Applied to ${n} transactions`);
+    const input = { name: "r", setExcluded: "on", conditions: [{ field: "description", op: "contains", value: "x" }] };
+    expect((c.createRule(l, input).puts[0] as Put<"rule">).body.enabled).toBe(true);
+    expect((c.createRule(l, { ...input, enabled: false }).puts[0] as Put<"rule">).body.enabled).toBe(false);
+    expect((c.updateRule(l, { ...input, id: r.id }).puts[0] as Put<"rule">).body.enabled).toBe(true);
+    expect((c.updateRule(l, { ...input, id: r.id, enabled: false }).puts[0] as Put<"rule">).body.enabled).toBe(false);
     const p = c.previewRule(l, { conditions: [{ field: "amount", op: "lt", value: "0" }] });
     expect(p.previewCount).toBe(l.txs.filter((t) => t.doc.body.amount < 0).length);
     expect(p.preview.length).toBeLessThanOrEqual(8);
+    expect(p.preview.map((x) => x.day)).toEqual(p.preview.map((x) => x.day).sort().reverse());
+  });
+
+  test("rules: one without a name shows what it does", () => {
+    const conditions = [{ field: "description", op: "contains", value: "zoo" }];
+    const named = (input: object) => rules(apply(store, c.createRule(l, { name: " ", conditions, ...input }))).rules.find((r) => !r.typedName)!.name;
+    expect(named({ setCategory: "Pets", setDescription: "Zoo" })).toBe("Pets");
+    expect(named({ setDescription: "Zoo", setExcluded: true })).toBe("Zoo");
+    expect(named({ setExcluded: true })).toBe("Left out");
+  });
+
+  test("rules: the popup counts what the list counts", () => {
+    const on = rules(l).rules.filter((r) => r.enabled);
+    for (const r of on) expect(c.ruleTransactions(l, r).rows.length).toBe(r.matched);
+    const first = on.find((r) => r.matched)!;
+    const copy = { conditions: first.conditions, match: first.match };
+    expect(c.ruleTransactions(l, { ...copy, priority: first.priority }).rows).toEqual([]);
+    const ahead = c.ruleTransactions(l, { ...copy, priority: 0 });
+    expect(ahead.rows.length + ahead.others).toBe(c.previewRule(l, copy).previewCount);
+    expect(ahead.rows.length).toBeGreaterThanOrEqual(first.matched);
   });
 
   test("assets: create with purchases and photo, sell, unsell", () => {
@@ -288,13 +425,21 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(a.body.photoType).toBe("image/png");
     expect(ph.parentId).toBe(a.id);
     const s2 = apply(store, ch);
-    const sold = c.setSold(s2, { id: a.id, price: "500" });
-    expect((sold.puts[0] as Put<"asset">).body.soldPrice).toBe(50000);
-    expect(tryMsg(() => c.setSold(s2, { id: a.id, price: "-1" }))).toBe("The price can't be negative");
+    const sell = (soldPrice?: string, soldOn?: string) =>
+      c.updateAsset(s2, { ...c.assetFields({ name: "Bike", price: "1000", soldPrice, soldOn }), id: a.id }).puts[0] as Put<"asset">;
+    expect(sell("500", "2026-06-02").body).toMatchObject({ soldPrice: 50000, soldOn: "2026-06-02" });
+    expect(sell("500").body.soldOn).toMatch(/^\d{4}-\d\d-\d\d$/);
+    expect(sell("", "2026-06-02").body).toMatchObject({ soldPrice: null, soldOn: null });
+    const s3 = apply(s2, { puts: [sell("500", "2026-06-02")], deletes: [] });
+    expect((c.updateAsset(s3, { ...input, id: a.id }).puts[0] as Put<"asset">).body.soldPrice).toBe(50000);
+    expect(tryMsg(() => sell("-1"))).toBe("A price can’t be negative");
     const cleared = c.updateAsset(s2, { ...input, id: a.id }, { url: null });
     expect(cleared.deletes).toEqual([ph.id]);
-    expect(tryMsg(() => c.assetFields({ name: "x", price: "" }))).toBe("Price is required");
-    expect(tryMsg(() => c.deleteAsset(l, { id: crypto.randomUUID() }))).toBe("Not found");
+    expect(tryMsg(() => c.assetFields({ name: "x", price: "" }))).toBe("Enter a price");
+    expect(tryMsg(() => c.assetFields({ name: "", price: "5" }))).toBe("Enter a name");
+    expect(tryMsg(() => c.assetFields({ name: "x", price: "5", usedPrice: "cheap" }))).toBe("“cheap” isn’t a price");
+    expect(c.deleteAsset(s2, { id: a.id }).deletes).toEqual([a.id]);
+    expect(c.deleteAsset(l, { id: a.id })).toEqual(c.none("Deleted"));
   });
 });
 
@@ -307,7 +452,8 @@ describe("dashboards", () => {
 
   test("placement uniqueness, moves and reorder", () => {
     const p = l.placements.find((x) => l.widgetById.has(x.refId!) && l.dashboards.some((d) => d.id === x.parentId))!;
-    expect(tryMsg(() => c.placeWidget(l, { widgetId: p.refId, dashboardId: p.parentId }))).toBe("Already on that board");
+    const name = (id: string | null) => l.dashboards.find((d) => d.id === id)!.body.name;
+    expect(tryMsg(() => c.placeWidget(l, { widgetId: p.refId, dashboardId: p.parentId }))).toBe(`Already on ${name(p.parentId)}`);
     const other = l.dashboards.find((d) => d.id !== p.parentId && !l.placements.some((x) => x.parentId === d.id && x.refId === p.refId));
     if (other) {
       const ch = c.placeWidget(l, { widgetId: p.refId, dashboardId: other.id, w: "4" });
@@ -316,7 +462,7 @@ describe("dashboards", () => {
       expect(np.refId).toBe(p.refId);
       expect(np.ext).toBe(p.refId);
       expect(np.body.w).toBe(4);
-      expect(tryMsg(() => c.placeWidget(apply(store, ch), { widgetId: p.refId, dashboardId: other.id }))).toBe("Already on that board");
+      expect(tryMsg(() => c.placeWidget(apply(store, ch), { widgetId: p.refId, dashboardId: other.id }))).toBe(`Already on ${other.body.name}`);
       const mv = c.movePlacement(l, { id: p.id, dashboardId: other.id });
       expect(mv.puts[0].parentId).toBe(other.id);
     }
@@ -334,13 +480,41 @@ describe("dashboards", () => {
     expect(tryMsg(() => c.deleteDashboard({ docs: { dashboard: [l.dashboards[0]] }, rates: [] }, { id: l.dashboards[0].id }))).toBe("You need at least one dashboard");
   });
 
+  test("a new dashboard takes the currency of the first one", () => {
+    const first = l.dashboards.find((d) => d.body.name === "Main")!;
+    const czk = buildLedger(apply(store, c.setDashboardCurrency(l, { id: first.id, currency: "203" })));
+    expect((c.createDashboard(czk, { name: "Third" }).puts[0] as Put<"dashboard">).body.currency).toBe(203);
+    expect(tryMsg(() => c.createDashboard(czk, { name: "  " }))).toBe("Enter a name");
+    const id = crypto.randomUUID();
+    const once = apply(store, c.createDashboard(l, { id, name: "Third" }));
+    expect(c.createDashboard(once, { id, name: "Third" })).toMatchObject({ puts: [], id });
+    expect(c.createDashboard(once, { id, name: "Fourth" }).puts.map((p) => [p.id, (p as Put<"dashboard">).body.name])).toEqual([[id, "Fourth"]]);
+  });
+
+  test("an added widget gets the usual width of its chart", () => {
+    const second = l.dashboards.find((d) => d.body.name === "Second")!;
+    const added = (name: string) => {
+      const widgetId = l.widgets.find((w) => w.body.name === name)!.id;
+      const ch = c.placeWidget(l, { widgetId, dashboardId: second.id });
+      expect(ch.message).toBe("Added to Second");
+      return (ch.puts[0] as Put<"placement">).body.w;
+    };
+    expect(["Net", "Income vs spending", "Net by bank"].map(added)).toEqual([3, 12, 6]);
+  });
+
   test("widgets: save report creates and places, edits keep placement", () => {
     const board = l.dashboards.find((d) => l.placements.some((p) => p.parentId === d.id))!;
     const created = c.saveReport(l, { id: "new", name: "Report", dashboardId: board.id, config: JSON.stringify({ chart: "donut" }), w: "" });
     expect(kinds(created).sort()).toEqual(["placement", "widget"]);
     expect((created.puts.find((p) => p.kind === "placement") as Put<"placement">).body.w).toBe(6);
-    expect(tryMsg(() => c.saveReport(l, { id: "new", name: "", dashboardId: board.id, config: "{}" }))).toBe("Give the widget a name");
-    expect(tryMsg(() => c.saveReport(l, { id: "new", name: "x", dashboardId: board.id, config: "{" }))).toBe("The widget settings could not be read");
+    expect(tryMsg(() => c.saveReport(l, { id: "new", name: "", dashboardId: board.id, config: "{}" }))).toBe("Enter a name");
+    expect(tryMsg(() => c.saveReport(l, { id: "new", name: "x", dashboardId: board.id, config: "{" }))).toBe("The widget couldn’t be read");
+    const as = crypto.randomUUID();
+    const input = { id: "new", as, name: "Once", dashboardId: board.id, config: { chart: "donut" }, w: "6" };
+    const once = c.saveReport(l, input);
+    const twice = c.saveReport(apply(store, once), { ...input, name: "Twice", w: "12" });
+    expect([once.id, twice.id, ...twice.puts.map((p) => p.id)]).toEqual([as, as, ...once.puts.map((p) => p.id)]);
+    expect(buildLedger(apply(apply(store, once), twice)).widgets.length).toBe(l.widgets.length + 1);
     const placed = l.placements.find((p) => p.parentId === board.id && l.widgetById.has(p.refId!))!;
     const w = placed.body.w === 12 ? 6 : 12;
     const edited = c.saveReport(l, { id: placed.refId!, name: "Edited", dashboardId: board.id, config: {}, w: String(w) });

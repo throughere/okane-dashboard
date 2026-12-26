@@ -14,8 +14,24 @@ export const CHARTS: { id: ChartKind; label: string; width: number }[] = [
   { id: "stat", label: "Number", width: 3 },
 ];
 
-export const chartLabel = (id: string) => CHARTS.find((c) => c.id === id)?.label ?? id;
 export const chartWidth = (id: string) => CHARTS.find((c) => c.id === id)?.width ?? 6;
+
+export type Starter = { title: string; name?: string; params: Record<string, string>; preview?: Record<string, string> };
+
+export const STARTERS: Starter[] = [
+  { title: "Spending by category", params: { metric: "out", group: "category", chart: "ranked", limit: "10" } },
+  { title: "Income vs spending", params: { metric: "net", group: "month", chart: "bars" } },
+  { title: "Spending by group", params: { metric: "out", group: "month", split: "categoryGroup", chart: "stacked" } },
+  { title: "Spending share", params: { metric: "out", group: "categoryGroup", chart: "donut" } },
+  { title: "Balance over time", params: { metric: "balance", group: "month", chart: "line", range: "all" }, preview: { range: "12m" } },
+  { title: "Spending trend", params: { metric: "out", group: "month", chart: "line" } },
+  { title: "Spending by payee", params: { metric: "out", group: "description", chart: "ranked", limit: "10" } },
+  { title: "Spending this month", name: "Spending", params: { metric: "out", group: "month", chart: "stat", range: "1m", compare: "prev" } },
+  { title: "Spending by weekday", params: { metric: "out", group: "weekday", chart: "bars" } },
+  { title: "Spending calendar", params: { metric: "out", group: "day", chart: "heatmap", range: "12m" } },
+  { title: "Category tiles", params: { metric: "out", group: "category", chart: "treemap", limit: "12" } },
+  { title: "Income sources", params: { metric: "in", group: "category", chart: "split" } },
+];
 
 export const WIDTHS = [
   { w: 3, label: "Quarter", short: "¼" },
@@ -31,7 +47,7 @@ export const RANGE_PRESETS = [
   { value: "3m", label: "Last 3 months" },
   { value: "6m", label: "Last 6 months" },
   { value: "12m", label: "Last 12 months" },
-  { value: "ytd", label: "Year to date" },
+  { value: "ytd", label: "This year" },
   { value: "lastyear", label: "Last year" },
   { value: "all", label: "All time" },
 ];

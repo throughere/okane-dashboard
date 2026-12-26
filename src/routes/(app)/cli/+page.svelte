@@ -2,13 +2,12 @@
   import * as Card from "#lib/components/ui/card/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
-  import TerminalIcon from "@lucide/svelte/icons/terminal";
-  import CheckIcon from "@lucide/svelte/icons/circle-check";
-  import XIcon from "@lucide/svelte/icons/circle-x";
-  import AlertCircleIcon from "@lucide/svelte/icons/circle-alert";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
+  import Field from "#lib/components/app/field.svelte";
+  import { errorMessage } from "#lib/client/action.svelte.ts";
+  import { KeyError } from "#lib/client/keys.svelte.ts";
   import { api } from "#lib/client/api.ts";
+  import { FormError, passwordRule } from "#lib/components/vault/form-error.svelte.ts";
   import { goto } from "$app/navigation";
   import {
     assertKdfFloor,
@@ -26,8 +25,9 @@
   let typed = $state("");
   let password = $state("");
   let busy = $state(false);
-  let error = $state<string | null>(null);
   let done = $state<"approved" | "denied" | null>(null);
+
+  const error = new FormError();
 
   const vault = api.vault.get();
   const encrypted = (mode: string) => mode !== "standard";
@@ -35,7 +35,7 @@
   async function sealedKey(): Promise<{ epk?: string; sealed?: string }> {
     const v = await vault;
     if (!encrypted(v.mode)) return {};
-    if (!v.wrappedPassword) throw new Error("Your encryption key isn't available. Reload the page and try again.");
+    if (!v.wrappedPassword) throw new KeyError("Couldn’t load your data. Reload the page.");
     assertKdfFloor(v.kdf);
     const master = await deriveMaster(password, fromB64u(v.salt), v.kdf);
     let secret: Uint8Array;
@@ -44,7 +44,7 @@
       try {
         secret = await unwrapSecret(v.wrappedPassword, login.passwordKek);
       } catch {
-        throw new Error("Password is incorrect.");
+        throw new KeyError("Wrong password");
       }
     } finally {
       wipe(master);
@@ -58,15 +58,17 @@
 
   async function approve(e: SubmitEvent) {
     e.preventDefault();
-    if (!data.request) return;
+    if (!data.request || busy) return;
     busy = true;
-    error = null;
+    error.clear();
     try {
+      if (encrypted((await vault).mode) && !error.check(passwordRule("cli-password", password))) return;
       await api.cli.approve({ code: data.request.code, ...(await sealedKey()) });
       done = "approved";
       password = "";
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      const text = errorMessage(err);
+      await error.show(text, /password/.test(text) ? "cli-password" : null);
     } finally {
       busy = false;
     }
@@ -84,112 +86,71 @@
 
   function lookUp(e: SubmitEvent) {
     e.preventDefault();
-    goto(`/cli?code=${encodeURIComponent(typed.trim())}`, { replaceState: true });
+    if (error.check(["cli-code", typed.trim(), "Enter the code"])) goto(`/cli?code=${encodeURIComponent(typed.trim())}`, { replace: true });
   }
 </script>
 
-<svelte:head><title>Sign in the command line · Okane</title></svelte:head>
+<svelte:head><title>Terminal · Okane</title></svelte:head>
 
-<PageChrome title="Command line sign-in" parent={{ label: "Settings", href: "/settings#s-cli" }} />
+<PageChrome title="Terminal" parent={{ label: "Settings", href: "/settings#s-terminal" }} />
 
-<div class="mx-auto w-full max-w-lg py-6 md:py-12">
-  <Card.Root>
-    <Card.Header class="gap-3">
-      <span class="bg-muted text-muted-foreground flex size-10 items-center justify-center rounded-lg">
-        <TerminalIcon class="size-5" />
-      </span>
-      <Card.Title class="text-lg">
-        {#if done === "approved"}
-          Signed in
-        {:else if done === "denied"}
-          Sign-in refused
-        {:else if data.request}
-          Allow the command line on {data.request.name}?
-        {:else}
-          Sign in the command line
-        {/if}
-      </Card.Title>
-    </Card.Header>
+{#snippet home()}
+  <Card.Footer><Button href="/" class="w-full">Go to dashboard</Button></Card.Footer>
+{/snippet}
 
-    <Card.Content class="grid gap-5">
-      {#if done === "approved"}
-        <p class="text-muted-foreground flex items-start gap-2 text-sm leading-relaxed">
-          <CheckIcon class="text-foreground mt-0.5 size-4 shrink-0" />
-          Go back to the terminal. You can sign it out in Settings → Active sessions.
-        </p>
-        <div><Button href="/settings#s-sessions" variant="outline">Open Settings</Button></div>
-      {:else if done === "denied"}
-        <p class="text-muted-foreground flex items-start gap-2 text-sm leading-relaxed">
-          <XIcon class="text-foreground mt-0.5 size-4 shrink-0" />
-          Nothing was given access.
-        </p>
-      {:else if data.request}
-        {@const request = data.request}
-        <div class="grid gap-1.5">
-          <p class="text-muted-foreground text-sm">Check that your terminal shows this code:</p>
-          <p class="bg-muted/50 rounded-lg border py-3 text-center font-mono text-2xl font-semibold tracking-[0.2em]">
-            {request.code}
-          </p>
-        </div>
-        <p class="text-muted-foreground text-sm leading-relaxed">
-          It will be able to read and change everything in your account for 30 days, until you sign it out. Only allow
-          it if you just ran <span class="text-foreground font-mono">okane login</span> yourself. Never allow a code
-          someone else sent you.
-        </p>
-        <form class="grid gap-5" onsubmit={approve}>
+<div class="touch-size m-auto w-full max-w-sm">
+  {#if done}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>{done === "approved" ? "Signed in" : "Sign-in refused"}</Card.Title>
+        {#if done === "approved"}<Card.Description>Go back to the terminal.</Card.Description>{/if}
+      </Card.Header>
+      {@render home()}
+    </Card.Root>
+  {:else if data.request}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title class="text-balance">Allow the terminal on <span class="whitespace-nowrap">{data.request.name}</span>?</Card.Title>
+        <Card.Description>It can read and change everything for 30 days. Allow it only if you ran the command yourself.</Card.Description>
+      </Card.Header>
+      <form onsubmit={approve} oninput={() => error.clear()} novalidate>
+        <Card.Content class="grid gap-4">
+          <div class="grid gap-1.5">
+            <p class="text-sm leading-none font-medium">The terminal shows this code</p>
+            <p class="bg-muted/50 rounded-xs border py-3 text-center font-mono text-2xl font-semibold tracking-[0.2em]">{data.request.code}</p>
+          </div>
           {#await vault then v}
             {#if encrypted(v.mode)}
-              <div class="grid gap-2">
-                <Label for="cli-password">Your password</Label>
-                <Input
-                  id="cli-password"
-                  type="password"
-                  autocomplete="current-password"
-                  required
-                  bind:value={password}
-                />
-                <p class="text-muted-foreground text-xs leading-relaxed">
-                  Unlocks your key here and sends it only to that terminal. The server can't read it.
-                </p>
-              </div>
+              <Field label="Password" for="cli-password">
+                <Input id="cli-password" type="password" autocomplete="current-password" required aria-invalid={error.field === "cli-password"} bind:value={password} />
+              </Field>
             {/if}
           {:catch}
-            <p class="text-destructive text-sm">Couldn't load your account. Reload the page.</p>
+            <p class="text-destructive text-sm" role="alert">Couldn’t load your data. Reload the page.</p>
           {/await}
-          {#if error}
-            <p class="text-destructive flex items-start gap-1.5 text-sm" role="alert">
-              <AlertCircleIcon class="mt-0.5 size-3.5 shrink-0" />
-              {error}
-            </p>
-          {/if}
-          <div class="flex flex-wrap gap-3">
-            <Button type="submit" disabled={busy}>{busy ? "Allowing…" : "Allow"}</Button>
-            <Button type="button" variant="outline" disabled={busy} onclick={deny}>Refuse</Button>
-          </div>
-        </form>
-      {:else}
-        {#if data.code}
-          <p class="text-destructive flex items-start gap-1.5 text-sm" role="alert">
-            <AlertCircleIcon class="mt-0.5 size-3.5 shrink-0" />
-            No sign-in is waiting for that code. It may have expired; run okane login again.
-          </p>
-        {/if}
-        <p class="text-muted-foreground text-sm leading-relaxed">
-          Run <span class="text-foreground font-mono">okane login</span> in a terminal. It opens this page with its code,
-          or you can type the code here.
-        </p>
-        <form class="flex flex-wrap gap-3" onsubmit={lookUp}>
-          <Input
-            class="max-w-48 font-mono tracking-widest uppercase"
-            placeholder="XXXX-XXXX"
-            aria-label="Code from the terminal"
-            autocomplete="off"
-            required
-            bind:value={typed}
-          />
-          <Button type="submit" variant="outline">Continue</Button>
-        </form>
-      {/if}
-    </Card.Content>
-  </Card.Root>
+          {#if error.text}<p class="text-destructive text-sm" role="alert">{error.text}</p>{/if}
+        </Card.Content>
+        <Card.Footer class="mt-6 grid grid-cols-2 gap-2">
+          <Button variant="outline" disabled={busy} onclick={deny}>Refuse</Button>
+          <Button type="submit" disabled={busy}>Allow</Button>
+        </Card.Footer>
+      </form>
+    </Card.Root>
+  {:else}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>Sign in from a terminal</Card.Title>
+        <Card.Description>Run <span class="text-foreground font-mono whitespace-nowrap">node okane.mjs login</span> and type its code here.</Card.Description>
+      </Card.Header>
+      <form onsubmit={lookUp} oninput={() => error.clear()} novalidate>
+        <Card.Content class="grid gap-4">
+          <Field label="Code" for="cli-code">
+            <Input id="cli-code" class="font-mono tracking-widest uppercase" autocomplete="off" autocapitalize="characters" spellcheck={false} required aria-invalid={error.field === "cli-code"} bind:value={typed} />
+          </Field>
+          {#if error.text || data.code}<p class="text-destructive text-sm" role="alert">{error.text ?? "This code has expired. Run the command again."}</p>{/if}
+        </Card.Content>
+        <Card.Footer class="mt-6"><Button type="submit" class="w-full">Continue</Button></Card.Footer>
+      </form>
+    </Card.Root>
+  {/if}
 </div>

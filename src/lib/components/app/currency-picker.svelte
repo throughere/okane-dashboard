@@ -29,4 +29,4 @@
   const options = $derived<Option[]>([...extra, ...currencyOptions(pinned, exclude)]);
 </script>
 
-<AppCombobox {options} bind:value {name} {id} class={klass} contentClass="min-w-[min(22rem,calc(100vw-2rem))]" {lead} {onchange} placeholder="Currency" searchPlaceholder="Search currency" />
+<AppCombobox {options} bind:value {name} {id} class={klass} contentClass="min-w-[min(22rem,calc(100vw-2rem))]" {lead} {onchange} placeholder="Currency" searchPlaceholder="Search" />

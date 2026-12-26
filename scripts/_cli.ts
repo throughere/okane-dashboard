@@ -5,42 +5,45 @@ import { join } from "node:path";
 import { parse as devalue } from "devalue";
 import { assertKdfFloor, deriveLogin, deriveMaster, fromB64u, openVault, unwrapSecret, wipe, type Vault } from "#lib/crypto/index.ts";
 import {
-  Conflict, createApi, ReloadRequired, Unauthorized, type Api, type Mode, type State, type VaultInfo, type WirePut,
+  ApiError, Conflict, createApi, ReloadRequired, TooLarge, Unauthorized, type Api, type Mode, type VaultInfo, type WirePut,
 } from "#lib/client/api.ts";
-import { decode, encode, HEAVY, writeState, type Ctx, type Put } from "#lib/client/codec.ts";
+import { decode, Downgrade, encode, HEAVY, Locked, SealError, writeState, type Ctx, type Put } from "#lib/client/codec.ts";
 import { planChange } from "#lib/client/commands/util.ts";
+import { count } from "#lib/count.ts";
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
 import type { Docs, Kind, Rate, Store } from "#lib/engine/model.ts";
 import type { Commit, Plan } from "#lib/bank/plan.ts";
 
 export class UsageError extends Error {}
 
-export const ORDER: Kind[] = [
+const ORDER: Kind[] = [
   "connection", "account", "transaction", "raw", "group", "category",
   "rule", "dashboard", "widget", "placement", "asset", "settings", "photo",
 ];
 
+const NAMED: Kind[] = ["connection", "account", "transaction", "group", "category", "rule", "widget"];
+
+const NO_SIGN_IN = "Couldn’t sign in. Try again.";
+
+export const listed = (parts: string[]) =>
+  parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+
 const CHUNK = 500;
 const CHUNK_BYTES = 4 * 1024 * 1024;
 
-export type Change = { puts: Put[]; deletes: string[] };
+type Change = { puts: Put[]; deletes: string[] };
 
-export function main(fn: () => Promise<unknown>) {
-  fn().then(
-    () => process.exit(0),
-    (e) => {
-      if (e instanceof DOMException && e.name === "AbortError") {
-        console.error("Cancelled. What was saved so far stays.");
-        process.exit(130);
-      }
-      const msg =
-        e instanceof ReloadRequired ? "The server stores a newer document version than these scripts know. Update the scripts." :
-        e instanceof Unauthorized ? "The session expired. Run the script again." :
-        e instanceof Error ? e.message : String(e);
-      console.error(msg);
-      process.exit(e instanceof UsageError ? 2 : 1);
-    },
-  );
+export function errorText(e: unknown): string {
+  if (e instanceof ReloadRequired) return "Okane was updated. Download okane.mjs again.";
+  if (e instanceof Unauthorized) return "Your sign-in has expired. Sign in again.";
+  if (e instanceof Locked) return "Your data is locked. Sign in again.";
+  if (e instanceof Downgrade) return "Encryption was turned off. Nothing was saved.";
+  if (e instanceof SealError) return "Couldn’t encrypt your data. Nothing was saved.";
+  if (e instanceof TooLarge && !/^Storage/.test(e.message)) return "Too large to save";
+  if (e instanceof ApiError && typeof e.body.error !== "string") return "Something went wrong. Try again.";
+  if (e instanceof SyntaxError) return "This address didn’t answer like Okane does. Check it and try again.";
+  const text = e instanceof Error ? e.message : String(e);
+  return /^(kdf|vault|seal|encoding): /.test(text) ? NO_SIGN_IN : text;
 }
 
 function hidden(question: string): Promise<string> {
@@ -96,18 +99,25 @@ export async function askPassword(email: string): Promise<string> {
   if (env) return env;
   const q = `Password for ${email}: `;
   const pw = process.stdin.isTTY ? await hidden(q) : await visible(q);
-  if (!pw) throw new Error("No password given");
+  if (!pw) throw new Error("Enter your password");
   return pw;
 }
 
-export const baseUrl = () => (process.env.OKANE_URL ?? "http://localhost:5174").replace(/\/+$/, "");
+export async function send(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    const url = input instanceof Request ? input.url : String(input);
+    throw new Error(`Couldn’t reach ${new URL(url).origin}. Check the address and your internet.`);
+  }
+}
 
 function jarFetch(base: string, jar: Map<string, string>): typeof fetch {
   const f = async (input: string | URL | Request, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
     if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
     headers.set("origin", base);
-    const res = await fetch(input, { ...init, headers, redirect: "manual" });
+    const res = await send(input, { ...init, headers, redirect: "manual" });
     for (const c of res.headers.getSetCookie()) {
       const [pair, ...attrs] = c.split(";");
       const at = pair.indexOf("=");
@@ -134,16 +144,16 @@ function readPins(): Pins {
     return p && typeof p === "object" && !Array.isArray(p) ? (p as Pins) : {};
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw new Error(`Cannot read ${pinsFile()}: ${e instanceof Error ? e.message : e}. Fix or remove it.`);
+    throw new Error(`Couldn’t read ${pinsFile()}. Fix or delete it.`);
   }
 }
 
-export function readPin(base: string, email: string): Pin {
+function readPin(base: string, email: string): Pin {
   const p = readPins()[base]?.[email];
   return { pinned: p?.pinned === true, full: p?.full === true };
 }
 
-export function writePin(base: string, email: string, pin: Pin | null) {
+function writePin(base: string, email: string, pin: Pin | null) {
   const all = readPins();
   const site = { ...(all[base] ?? {}) };
   if (pin && (pin.pinned || pin.full)) site[email] = pin;
@@ -171,13 +181,11 @@ async function loginForm(f: typeof fetch, base: string, email: string, authKey: 
   try {
     result = JSON.parse(text) as ActionResult;
   } catch {
-    throw new Error(`Sign-in failed (${res.status}): ${text.slice(0, 200)}`);
+    throw new Error(NO_SIGN_IN);
   }
   const data = (result.data ? devalue(result.data) : {}) as { userId?: unknown; error?: unknown } | null;
   if (result.type === "success" && typeof data?.userId === "string") return { userId: data.userId };
-  return {
-    error: typeof data?.error === "string" ? data.error : `Could not sign in (${result.type} ${result.status ?? res.status}).`,
-  };
+  return { error: typeof data?.error === "string" ? data.error : NO_SIGN_IN };
 }
 
 export class Session {
@@ -189,10 +197,8 @@ export class Session {
   vault: Vault | null = null;
   pin: Pin = { pinned: false, full: false };
   rates: Rate[] = [];
-  broken: string[] = [];
   #docs = new Map<string, Put>();
   #revs = new Map<string, number>();
-  #states = new Map<string, State>();
   #store: Store | null = null;
   #ledger: Ledger | null = null;
 
@@ -216,18 +222,14 @@ export class Session {
     } else if (this.pin.pinned) {
       throw new Error(
         mode === "standard"
-          ? `The server says encryption is off for ${this.email}, but it was on when this computer last saw it. Nothing was read or written. If you turned it off yourself, run once with OKANE_ACCEPT_STANDARD=1.`
-          : `Encryption is being turned off for ${this.email}. Finish it in the browser first; nothing was read or written.`,
+          ? "Encryption was on and now it’s off. Nothing was read or saved. If you turned it off yourself, run once with OKANE_ACCEPT_STANDARD=1."
+          : "Encryption is being turned off. Finish it in the browser first.",
       );
     }
   }
 
   get(id: string): Put | null {
     return this.#docs.get(id) ?? null;
-  }
-
-  state(id: string): State | null {
-    return this.#states.get(id) ?? null;
   }
 
   get store(): Store {
@@ -251,12 +253,11 @@ export class Session {
   async load() {
     const [list, rates] = await Promise.all([this.api.docs.list(), this.api.rates.list()]);
     this.observe(list.mode);
-    if (list.docs.some((d) => d.body === "sealed") && !this.vault) throw new Error("Documents are sealed but the vault is locked.");
+    if (list.docs.some((d) => d.body === "sealed") && !this.vault) throw new Locked();
     const ctx = this.ctx();
     this.#docs.clear();
     this.#revs.clear();
-    this.#states.clear();
-    this.broken = [];
+    let missing = 0;
     for (let i = 0; i < list.docs.length; i += 250) {
       const part = list.docs.slice(i, i + 250);
       const out = await Promise.allSettled(part.map((w) => decode(w, ctx)));
@@ -265,26 +266,22 @@ export class Session {
         if (r.status === "fulfilled") {
           this.#docs.set(w.id, r.value);
           this.#revs.set(w.id, w.rev);
-          this.#states.set(w.id, w.body);
         } else if (r.reason instanceof ReloadRequired) throw r.reason;
-        else this.broken.push(w.id);
+        else missing++;
       });
     }
-    if (this.broken.length) process.stderr.write(`warning: ${this.broken.length} document(s) could not be read and are left out\n`);
+    if (this.vault && missing && missing === list.docs.length) throw new Error("Your data couldn’t be opened with this sign-in. Sign in again.");
+    if (missing) process.stderr.write(`${count(missing, "item")} couldn’t be read and ${missing === 1 ? "is" : "are"} missing\n`);
     this.rates = rates.rates;
     this.#dirty();
   }
 
-  async reloadRates() {
+  async refreshRates() {
+    const { added } = await this.api.rates.refresh();
     this.rates = (await this.api.rates.list()).rates;
     this.#dirty();
+    return added;
   }
-
-  refreshRates = async () => {
-    const r = await this.api.rates.refresh();
-    await this.reloadRates();
-    return r.added;
-  };
 
   change(plan: Plan): Change {
     return planChange(plan, (id) => this.get(id)?.createdAt);
@@ -292,25 +289,35 @@ export class Session {
 
   commitPlan: Commit = (plan) => this.commit(this.change(plan));
 
-  summary(plan: Plan): string {
-    const by = new Map<Kind, { created: number; changed: number }>();
-    for (const p of plan.puts) {
-      const s = by.get(p.kind) ?? { created: 0, changed: 0 };
-      if (this.#docs.has(p.id)) s.changed++;
-      else s.created++;
-      by.set(p.kind, s);
+  #within(ids: string[]): Set<string> {
+    const kids = new Map<string, string[]>();
+    for (const d of this.#docs.values()) {
+      for (const link of [d.parentId, d.refId]) if (link) kids.set(link, [...(kids.get(link) ?? []), d.id]);
     }
-    const parts = ORDER.filter((k) => by.has(k)).map((k) => {
-      const s = by.get(k)!;
-      return `${k} ${[s.created ? `${s.created} new` : "", s.changed ? `${s.changed} changed` : ""].filter(Boolean).join(" + ")}`;
-    });
-    const dels = new Map<Kind, number>();
-    for (const id of new Set(plan.deletes)) {
-      const k = this.#docs.get(id)?.kind;
-      if (k) dels.set(k, (dels.get(k) ?? 0) + 1);
+    const all = new Set<string>();
+    const stack = ids.filter((id) => this.#revs.has(id));
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (all.has(id)) continue;
+      all.add(id);
+      stack.push(...(kids.get(id) ?? []));
     }
-    for (const k of ORDER) if (dels.has(k)) parts.push(`${k} ${dels.get(k)} deleted`);
-    return parts.length ? parts.join(", ") : "nothing to write";
+    return all;
+  }
+
+  would(plan: Plan): string {
+    const words = (verb: string, kinds: Kind[]) => {
+      const parts = NAMED.map((k) => [k, kinds.filter((x) => x === k).length] as const).filter(([, n]) => n);
+      return parts.length ? [`${verb} ${listed(parts.map(([k, n]) => count(n, k)))}`] : [];
+    };
+    const kept = new Set(plan.puts.map((p) => p.id));
+    const gone = [...this.#within(plan.deletes)].filter((id) => !kept.has(id)).map((id) => this.#docs.get(id)!.kind);
+    const all = [
+      ...words("add", plan.puts.filter((p) => !this.#docs.has(p.id)).map((p) => p.kind)),
+      ...words("change", plan.puts.filter((p) => this.#docs.has(p.id)).map((p) => p.kind)),
+      ...words("delete", gone),
+    ];
+    return `Would ${listed(all) || "change nothing"}. Nothing saved.`;
   }
 
   async commit(c: Change): Promise<Record<string, number>> {
@@ -350,54 +357,40 @@ export class Session {
           deletes: b.deletes.map((id) => ({ id, rev: this.#revs.get(id)! })),
         }));
       } catch (e) {
-        if (e instanceof Conflict) throw new Error(`${e.ids.length || "Some"} document(s) changed somewhere else meanwhile. Nothing more was written; run the script again.`);
+        if (e instanceof Conflict) throw new Error("Your data was changed on another device. Nothing more was saved. Try again.");
         throw e;
       }
-      this.#apply(b.puts.map(([p]) => p), b.deletes, revs, state);
+      this.#apply(b.puts.map(([p]) => p), b.deletes, revs);
       Object.assign(all, revs);
     }
     return all;
   }
 
-  #apply(puts: Put[], deletes: string[], revs: Record<string, number>, state: State) {
+  #apply(puts: Put[], deletes: string[], revs: Record<string, number>) {
     const at = new Date().toISOString();
     for (const p of puts) {
       const prev = this.#docs.get(p.id);
       this.#docs.set(p.id, { ...p, body: (HEAVY.includes(p.kind) ? null : p.body) as never, createdAt: prev?.createdAt ?? p.createdAt, updatedAt: at });
       if (revs[p.id] != null) this.#revs.set(p.id, revs[p.id]);
-      this.#states.set(p.id, state);
     }
-    if (deletes.length) {
-      const kids = new Map<string, string[]>();
-      for (const d of this.#docs.values()) {
-        for (const link of [d.parentId, d.refId]) if (link) kids.set(link, [...(kids.get(link) ?? []), d.id]);
-      }
-      const stack = [...deletes];
-      while (stack.length) {
-        const id = stack.pop()!;
-        if (!this.#docs.delete(id) && !this.#revs.has(id)) continue;
-        this.#revs.delete(id);
-        this.#states.delete(id);
-        stack.push(...(kids.get(id) ?? []));
-      }
+    for (const id of this.#within(deletes)) {
+      this.#docs.delete(id);
+      this.#revs.delete(id);
     }
     this.#dirty();
   }
 }
 
-export async function signIn(email: string, opts: { base?: string; password?: string; quiet?: boolean } = {}): Promise<Session> {
-  const base = opts.base ?? baseUrl();
+export async function signIn(email: string, opts: { base: string; password: string }): Promise<Session> {
+  const { base } = opts;
   const address = email.trim().toLowerCase();
   const jar = new Map<string, string>();
   const f = jarFetch(base, jar);
   const api = createApi({ base, fetch: f });
-  const log = opts.quiet ? () => {} : (line: string) => process.stderr.write(`${line}\n`);
 
-  const password = opts.password ?? (await askPassword(address));
   const pre = await api.vault.prelogin(address);
   assertKdfFloor(pre.kdf);
-  log(`signing in to ${base} as ${address}…`);
-  const master = await deriveMaster(password, fromB64u(pre.salt), pre.kdf);
+  const master = await deriveMaster(opts.password, fromB64u(pre.salt), pre.kdf);
   let login: Awaited<ReturnType<typeof deriveLogin>>;
   try {
     login = await deriveLogin(master);
@@ -407,28 +400,26 @@ export async function signIn(email: string, opts: { base?: string; password?: st
 
   const r = await loginForm(f, base, address, login.authKey);
   if ("error" in r) throw new Error(r.error);
-  if (!jar.size) throw new Error("Signed in, but the server set no session cookie.");
+  if (!jar.size) throw new Error(NO_SIGN_IN);
 
   const s = new Session({ api, base, email: address, userId: r.userId });
-  await unlock(s, log, async (info) => {
-    if (!info.wrappedPassword) throw new Error(`Encryption is ${info.mode} but the server has no wrapped key.`);
+  await unlock(s, async (info) => {
+    if (!info.wrappedPassword) throw new Error(NO_SIGN_IN);
     try {
       return await unwrapSecret(info.wrappedPassword, login.passwordKek);
     } catch {
-      throw new Error("Password is incorrect.");
+      throw new Error("Wrong password");
     }
   });
   return s;
 }
-
-export class SignedOut extends Error {}
 
 function bearerFetch(base: string, token: string): typeof fetch {
   const f = async (input: string | URL | Request, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${token}`);
     headers.set("origin", base);
-    return fetch(input, { ...init, headers, redirect: "manual" });
+    return send(input, { ...init, headers, redirect: "manual" });
   };
   return f as typeof fetch;
 }
@@ -442,31 +433,28 @@ export async function tokenLogout(base: string, token: string) {
   return res.ok || res.status === 401;
 }
 
-export async function tokenSession(opts: { base: string; token: string; secret?: string | null; quiet?: boolean; again: string }): Promise<Session> {
+export async function tokenSession(opts: { base: string; token: string; secret?: string | null; again: string }): Promise<Session> {
   const { base, token } = opts;
-  const log = opts.quiet ? () => {} : (line: string) => process.stderr.write(`${line}\n`);
   const f = bearerFetch(base, token);
   const res = await f(`${base}/api/cli/me`, { headers: { accept: "application/json" } });
-  if (res.status === 401) throw new SignedOut(`This sign-in has expired or was signed out. ${opts.again}`);
-  if (!res.ok) throw new Error(`Cannot reach ${base} (${res.status}).`);
+  if (res.status === 401) throw new Error(`Your sign-in has expired. ${opts.again}`);
+  if (!res.ok) throw new Error(`${base} didn’t answer. Try again later.`);
   const me = (await res.json()) as { id: string; email: string };
   const s = new Session({ api: createApi({ base, fetch: f }), base, email: me.email, userId: me.id });
-  await unlock(s, log, async () => {
-    if (!opts.secret) throw new SignedOut(`Encryption was turned on after this sign-in. ${opts.again}`);
+  await unlock(s, async () => {
+    if (!opts.secret) throw new Error(`Encryption was turned on. ${opts.again}`);
     return fromB64u(opts.secret);
-  }, opts.again);
+  });
   return s;
 }
 
-async function unlock(s: Session, log: (line: string) => void, secretFor: (info: VaultInfo) => Promise<Uint8Array>, again?: string) {
-  const { base, email: address } = s;
-  s.pin = readPin(base, address);
+async function unlock(s: Session, secretFor: (info: VaultInfo) => Promise<Uint8Array>) {
+  s.pin = readPin(s.base, s.email);
   const info = await s.api.vault.get();
   assertKdfFloor(info.kdf);
   if (info.mode === "standard" && s.pin.pinned && process.env.OKANE_ACCEPT_STANDARD === "1") {
-    writePin(base, address, null);
+    writePin(s.base, s.email, null);
     s.pin = { pinned: false, full: false };
-    log(`accepted: encryption is off for ${address}`);
   }
   s.observe(info.mode);
   if (info.mode !== "standard") {
@@ -477,24 +465,5 @@ async function unlock(s: Session, log: (line: string) => void, secretFor: (info:
       wipe(secret);
     }
   }
-  try {
-    await s.load();
-  } catch (e) {
-    if (again && info.mode !== "standard" && /cannot decrypt/.test(e instanceof Error ? e.message : "")) {
-      throw new SignedOut(`The saved key no longer opens your data; encryption may have been reset. ${again}`);
-    }
-    throw e;
-  }
-  log(`${info.mode === "standard" ? "standard" : `${info.mode}, unlocked`}: ${s.ledger.accounts.length} accounts, ${s.ledger.txs.length} transactions`);
-}
-
-export function cancellable() {
-  const ctl = new AbortController();
-  const onInt = () => {
-    if (ctl.signal.aborted) process.exit(130);
-    console.error("\ncancelling… (Ctrl-C again to quit now)");
-    ctl.abort();
-  };
-  process.on("SIGINT", onInt);
-  return { signal: ctl.signal, abort: () => ctl.abort(), dispose: () => process.off("SIGINT", onInt) };
+  await s.load();
 }

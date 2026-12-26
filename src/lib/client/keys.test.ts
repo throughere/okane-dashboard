@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { plugin } from "bun";
 import { compileModule } from "svelte/compiler";
+import type { Vault } from "#lib/crypto/index.ts";
 import type { Api, Mode } from "./api.ts";
 
 plugin({
@@ -91,6 +92,31 @@ describe("keys pin", () => {
     k.observe("standard");
     expect(k.downgrade).toBe(true);
     expect(() => k.acceptStandard()).not.toThrow();
+    expect(k.downgrade).toBe(false);
+  });
+
+  test("accepting that encryption is off closes the vault, so saving works without a reload", async () => {
+    const i = fresh();
+    const k = await open(i, "encrypted");
+    await k.unlockWithKeys({} as Vault);
+    k.observe("standard");
+    expect(k.downgrade).toBe(true);
+    expect(k.vault).not.toBeNull();
+    k.acceptStandard();
+    expect(k.vault).toBeNull();
+    expect(k.downgrade).toBe(false);
+  });
+
+  test("another tab of this browser turning encryption off closes the vault here", async () => {
+    const j = fresh();
+    const k = await open(j, "encrypted");
+    await k.unlockWithKeys({} as Vault);
+    const other = await open(j, "encrypted");
+    other.observe("decrypting");
+    other.approveDecrypt();
+    other.observe("standard");
+    k.observe("standard");
+    expect(k.vault).toBeNull();
     expect(k.downgrade).toBe(false);
   });
 

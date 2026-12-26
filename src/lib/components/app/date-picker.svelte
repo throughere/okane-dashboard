@@ -9,7 +9,7 @@
   let {
     value = $bindable(""),
     name,
-    placeholder = "Pick a date",
+    placeholder = "Choose",
     class: klass = "",
     id,
     onchange,
@@ -23,15 +23,22 @@
   } = $props();
 
   let open = $state(false);
+  let box = $state<HTMLElement | null>(null);
   const parsed = $derived.by(() => {
     try { return value ? parseDate(value) : undefined; } catch { return undefined; }
   });
   const label = $derived(parsed ? showDay(parsed.toString()) : "");
 
+  function focusDay(e: Event) {
+    e.preventDefault();
+    if (matchMedia("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => box?.querySelector<HTMLElement>('[data-bits-day][tabindex="0"]')?.focus({ preventScroll: true }));
+  }
+
   function pick(d: DateValue | undefined) {
+    open = false;
     if (!d) return;
     value = d.toString();
-    open = false;
     onchange?.(value);
   }
 </script>
@@ -41,14 +48,14 @@
   <Popover.Trigger
     {id}
     class={cn(
-      "border-input dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring/50 flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border bg-transparent px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-3",
+      "border-input dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring flex h-8 w-full min-w-0 items-center gap-2 rounded-md border bg-transparent px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-1",
       klass,
     )}
   >
     <CalendarIcon class="text-muted-foreground size-4 shrink-0" />
     <span class={cn("num truncate", !label && "text-muted-foreground")}>{label || placeholder}</span>
   </Popover.Trigger>
-  <Popover.Content class="w-auto p-0" align="start">
-    <Calendar type="single" value={parsed} onValueChange={pick} locale="en-GB" weekStartsOn={1} captionLayout="dropdown" initialFocus />
+  <Popover.Content bind:ref={box} class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto overscroll-contain p-0" align="start" onOpenAutoFocus={focusDay}>
+    <Calendar type="single" value={parsed} onValueChange={pick} locale="en-GB" weekStartsOn={1} captionLayout="dropdown" class="max-sm:[--cell-size:--spacing(10)] pointer-coarse:sm:[--cell-size:--spacing(9)]" />
   </Popover.Content>
 </Popover.Root>

@@ -76,6 +76,8 @@ export function ruleOrder(rules: Rule[]) {
   return rules.slice().sort((a, b) => a.body.priority - b.body.priority || Date.parse(a.body.createdAt) - Date.parse(b.body.createdAt) || byCreated(a, b));
 }
 
+export const ruleName = ({ body: b }: Rule) => b.name || b.setCategory || b.setDescription || "Left out";
+
 export const ruleRow = (r: Rule) =>
   ({
     id: r.id,
@@ -154,7 +156,7 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
       at,
       amount,
       currency: b.currency,
-      description: e?.description ?? rule?.description ?? b.description,
+      description: (e?.description ?? rule?.description ?? b.description) || null,
       category,
       categoryKey: category ?? "",
       groupKey: cat?.group?.body.name ?? "",

@@ -31,6 +31,8 @@ describe.each(["Europe/Prague", "Europe/Kyiv", "America/New_York"])("on a device
       expect(shown(instant("2025-07-01T00:20"))).toBe("2025-07-01 00:20");
       expect(shown(instant("2025-07-01"))).toBe("2025-07-01 00:00");
       expect(instant("2025-07-01T10:00:00Z").toISOString()).toBe("2025-07-01T10:00:00.000Z");
-      expect(() => instant("2025-07-01T25:00")).toThrow("Not a valid date");
+      expect(() => instant("2025-07-01T25:00")).toThrow("Enter a time like 09:30");
+      expect(() => instant("2025-07-01T24:00")).toThrow("Enter a time like 09:30");
+      expect(() => instant("2025-13-01T10:00")).toThrow("Enter a date");
     }));
 });

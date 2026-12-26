@@ -4,7 +4,7 @@ import { checklist, needsWelcome, onboardingOf } from "./onboarding.ts";
 import type { Docs, Store } from "./model.ts";
 import type { Put } from "#lib/client/codec.ts";
 import {
-  dismissChecklist, ensureCashConnection, ensureDefaultDashboard, ensureSettings, keepStandard, markAccountsReviewed, markWelcomeSeen,
+  createConnection, dismissChecklist, ensureCashConnection, ensureDefaultDashboard, ensureSettings, keepStandard, markAccountsReviewed, markWelcomeSeen,
   merge, put, resetOnboarding, type Change,
 } from "#lib/client/commands/index.ts";
 
@@ -58,6 +58,15 @@ describe("onboarding", () => {
     expect(step(s, "encryption", true)).toBe(true);
     s = apply(s, keepStandard(buildLedger(s)));
     expect(step(s, "encryption")).toBe(true);
+    expect(markAccountsReviewed(buildLedger(s)).puts).toHaveLength(0);
+    const bank = put("connection", { provider: "otp", label: "Salary", lastSyncedAt: null });
+    const card = put("account", { title: "Card", type: "CARD", currency: 980, externalId: "card" }, { parentId: bank.id });
+    const coffee = put("transaction", {
+      externalId: "t1", date: "2026-01-01T10:00:00.000Z", amount: -100, currency: 980, originalAmount: null, originalCurrency: null,
+      description: "Coffee", mcc: null, category: null, status: "booked", commission: null, edit: null,
+    }, { parentId: card.id });
+    s = apply(s, { puts: [bank, card, coffee], deletes: [] });
+    expect([step(s, "bank"), step(s, "accounts")]).toEqual([true, false]);
     s = apply(s, markAccountsReviewed(buildLedger(s)));
     expect(step(s, "accounts")).toBe(true);
     expect(markAccountsReviewed(buildLedger(s)).puts).toHaveLength(0);
@@ -65,6 +74,13 @@ describe("onboarding", () => {
     const w = s.docs.widget![0];
     s = apply(s, { puts: [{ ...w, kind: "widget", body: { ...w.body, updatedAt: new Date().toISOString() } } as Put], deletes: [] });
     expect(step(s, "widget")).toBe(true);
+  });
+
+  test("the first step adds a bank, then leads to it", () => {
+    const href = (s: Store) => checklist(buildLedger(s), false).steps[0].href;
+    const cash = apply(empty, ensureCashConnection(buildLedger(empty)));
+    expect(href(cash)).toBe("/connections#new");
+    expect(href(apply(cash, createConnection(buildLedger(cash), { provider: "monobank" })))).toBe("/connections");
   });
 
   test("welcome, dismiss and reset", () => {

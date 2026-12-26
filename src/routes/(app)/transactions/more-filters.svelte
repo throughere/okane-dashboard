@@ -4,13 +4,13 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { currencyAlpha } from "#lib/currency.ts";
   import { MARKS, type Mark } from "#lib/engine/index.ts";
-  import { plainNumber, set, type Found, type TxPage } from "./filters.svelte.ts";
+  import { typedAmount, set, type Found, type TxPage } from "./filters.svelte.ts";
 
   let { data, found }: { data: TxPage; found: Found } = $props();
 
   const uid = $props.id();
-  const min = new Draft(() => String(data.filter.min ?? ""), set.min, plainNumber);
-  const max = new Draft(() => String(data.filter.max ?? ""), set.max, plainNumber);
+  const min = new Draft(() => String(data.filter.min ?? ""), (v) => set.min(v, found.show), typedAmount);
+  const max = new Draft(() => String(data.filter.max ?? ""), (v) => set.max(v, found.show), typedAmount);
   const toggle = (m: Mark) => set.marks(data.filter.marks.includes(m) ? data.filter.marks.filter((x) => x !== m) : [...data.filter.marks, m]);
 </script>
 
@@ -27,7 +27,7 @@
   <legend class="mb-1 text-sm font-medium">Show only</legend>
   {#each MARKS as m (m.value)}
     {@const n = found.counts.marks.get(m.value) ?? 0}
-    <label class="hover:bg-muted -mx-2 flex cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-[0.9375rem]" for="{uid}-{m.value}">
+    <label class="hover:bg-muted -mx-2 flex cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-[0.9375rem] max-sm:py-2" for="{uid}-{m.value}">
       <Checkbox id="{uid}-{m.value}" checked={data.filter.marks.includes(m.value)} onCheckedChange={() => toggle(m.value)} />
       {m.label}
       <span class="num text-muted-foreground ml-auto text-xs {n ? '' : 'opacity-50'}">{n.toLocaleString("en-GB")}</span>

@@ -1,7 +1,7 @@
 import type { TxEdit } from "#lib/engine/model.ts";
-import { STATUSES } from "#lib/engine/transactions.ts";
+import { isCashEntry, STATUSES } from "#lib/engine/transactions.ts";
 import type { Ledger } from "#lib/engine/ledger.ts";
-import { change, fail, instant, ledgerOf, none, parseAmount, patch, put, same, text, uuid, type Change, type Source } from "./util.ts";
+import { change, fail, instant, ledgerOf, newId, none, parseAmount, patch, put, same, text, uuid, type Change, type Source } from "./util.ts";
 
 export type OverrideInput = {
   id: unknown;
@@ -45,13 +45,14 @@ export function saveOverride(s: Source, input: OverrideInput): Change {
     locked: b.edit?.category != null,
   };
 
-  const amount = values.amount ? parseAmount(values.amount, b.currency) : null;
+  const amount = input.amount === undefined ? null : parseAmount(values.amount, b.currency);
+  if (amount === 0 && t.amount) fail("Enter an amount", "amount");
   if (values.status && values.status !== base.status && !STATUSES.includes(values.status)) fail("Unknown status");
 
   const changed: Record<keyof TxEdit, unknown> = {
     date: minute(date) !== minute(new Date(base.date)) ? date.toISOString() : null,
     amount: amount != null && amount !== base.amount ? amount : null,
-    description: values.description && squash(values.description) !== squash(base.description) ? values.description : null,
+    description: (values.description || isCashEntry(t)) && squash(values.description) !== squash(base.description) ? values.description : null,
     category: base.locked || values.category !== (base.category ?? "") ? values.category : null,
     status: values.status && values.status !== base.status ? values.status : null,
     note: values.note || null,
@@ -72,28 +73,30 @@ export function setCategory(s: Source, input: { id: unknown; category: unknown }
 
 export function clearOverride(s: Source, input: { id: unknown }): Change {
   const t = txOf(ledgerOf(s), uuid(input.id));
-  if (t.doc.body.edit == null) return none("Reverted to imported values");
-  return change([patch("transaction", t.doc, { edit: null })], [], "Reverted to imported values");
+  if (t.doc.body.edit == null) return none("Edits undone");
+  return change([patch("transaction", t.doc, { edit: null })], [], "Edits undone");
 }
 
 export function createManualTransaction(
   s: Source,
-  input: { accountId: unknown; date: unknown; amount: unknown; description?: unknown; category?: unknown },
+  input: { id?: string; accountId: unknown; date: unknown; amount: unknown; description?: unknown; category?: unknown },
 ): Change {
   const l = ledgerOf(s);
-  if (!text(input.accountId)) fail("Choose an account");
-  if (!text(input.amount)) fail("Amount is required");
+  if (!text(input.accountId)) fail("Choose an account", "account");
+  if (!text(input.amount)) fail("Enter an amount", "amount");
   const accountId = uuid(input.accountId);
   const date = instant(input.date);
   const a = l.accountById.get(accountId);
   if (!a?.manual) fail("Choose one of your cash accounts");
-  const externalId = `manual:${crypto.randomUUID()}`;
+  const amount = parseAmount(text(input.amount), a!.body.currency);
+  if (!amount) fail("Enter an amount", "amount");
+  const id = input.id ?? newId();
   const t = put(
     "transaction",
     {
-      externalId,
+      externalId: `manual:${id}`,
       date: date.toISOString(),
-      amount: parseAmount(text(input.amount), a!.body.currency),
+      amount,
       currency: a!.body.currency,
       originalAmount: null,
       originalCurrency: null,
@@ -104,7 +107,14 @@ export function createManualTransaction(
       commission: null,
       edit: null,
     },
-    { parentId: a!.id },
+    { id, parentId: a!.id },
   );
-  return change([t], [], "Added", t.id);
+  return change([t], [], "Added", id);
+}
+
+export function deleteManualTransaction(s: Source, input: { id: unknown }): Change {
+  const t = ledgerOf(s).txById.get(uuid(input.id));
+  if (!t) return none("Deleted");
+  if (!isCashEntry(t)) fail("Only cash entries can be deleted");
+  return change([], [t.id], "Deleted");
 }

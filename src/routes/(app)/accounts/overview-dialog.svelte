@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { count } from "#lib/count.ts";
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
   import { showDay } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import ChevronIcon from "@lucide/svelte/icons/chevron-down";
@@ -8,14 +10,15 @@
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import Money from "#lib/components/app/money.svelte";
   import PeriodPicker, { type Pick } from "#lib/components/app/period-picker.svelte";
+  import Popup from "#lib/components/app/popup.svelte";
   import Segmented from "#lib/components/app/segmented.svelte";
   import BarChart from "#lib/components/charts/bar-chart.svelte";
   import LineChart from "#lib/components/charts/line-chart.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { formatMoney } from "#lib/currency.ts";
-  import { pages } from "#lib/engine/index.ts";
-  import { counted, transactionsHref, type Entry, type Period, type Shown, type Side, type View } from "./account.ts";
+  import { NO_CATEGORY, pages } from "#lib/engine/index.ts";
+  import { transactionsHref, type Entry, type Period, type Shown, type Side, type View } from "./account.ts";
 
   let {
     title,
@@ -24,6 +27,7 @@
     shown,
     own = null,
     period,
+    allTime,
     show,
     currencies,
     view = $bindable(),
@@ -39,6 +43,7 @@
     shown: Shown;
     own?: { opening: string | null; net: string | null } | null;
     period: Period;
+    allTime: boolean;
     show: number;
     currencies: number[];
     view: View;
@@ -62,21 +67,22 @@
     transactions: "No transactions",
   };
   const touch = new MediaQuery("(pointer: coarse)");
-  const small = new MediaQuery("(max-width: 639px)");
+  const small = new IsMobile(640);
   const height = $derived(small.current ? 220 : 340);
 
+  let open = $state(true);
   let content = $state<HTMLElement | null>(null);
 
   const details = $derived(pages.accountDetails(db.ledger, accountId, shown.currency, period));
   const side = $derived(view === "income" || view === "expense" ? view : null);
-  const count = $derived(side ? details[side].transactions : shown.transactions);
+  const moves = $derived(side ? details[side].transactions : shown.transactions);
   const latest = $derived(side ? details[side].latest : details.latest);
   const money = (v: number) => formatMoney(v, shown.currency);
 
   const rows = $derived.by(() => {
     const all = period.steps.map((s, i) => ({ ...s, ...shown.steps[i], value: Math.abs(shown.steps[i][view]) }));
     if (view === "balance") all.forEach((r) => (r.value = r.balance));
-    const used = period.key === "all" ? all.findIndex((r) => r.transactions || r.balance) : 0;
+    const used = allTime ? all.findIndex((r) => r.transactions || r.balance) : 0;
     return all.slice(Math.max(0, used));
   });
   const byKey = $derived(new Map(rows.map((r) => [r.key, r])));
@@ -105,10 +111,10 @@
     const top = from.categories.length > most ? from.categories.slice(0, most - 1) : from.categories;
     const rest = from.categories.slice(top.length);
     return [
-      ...top.map((c) => ({ ...c, label: c.name ?? "Uncategorised", share: c.value / total, category: c.name ?? "__none" as string | null })),
+      ...top.map((c) => ({ ...c, label: c.name ?? "Uncategorised", share: c.value / total, category: c.name ?? NO_CATEGORY as string | null })),
       ...(rest.length
         ? [{
-            icon: null, color: null, label: `${rest.length} more`, category: null,
+            icon: null, color: null, name: null, label: `${rest.length} more`, category: null,
             value: rest.reduce((sum, c) => sum + c.value, 0),
             transactions: rest.reduce((sum, c) => sum + c.transactions, 0),
             share: rest.reduce((sum, c) => sum + c.value, 0) / total,
@@ -163,161 +169,157 @@
   </div>
 {/snippet}
 
-<Dialog.Root open onOpenChange={(o) => !o && onclose()}>
-  <Dialog.Content
-    bind:ref={content}
-    class="flex h-dvh max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-h-[calc(100dvh-2rem)] sm:max-w-[min(64rem,calc(100%-2rem))] sm:rounded-xs {shown.transactions ? 'sm:h-[58rem]' : 'sm:h-fit'}"
-    onOpenAutoFocus={(e) => {
-      e.preventDefault();
-      content?.focus();
-    }}
-  >
-    <Dialog.Header class="flex-row flex-wrap items-center gap-x-6 gap-y-3 border-b py-3.5 pr-12 pl-5">
-      <div class="flex min-w-0 flex-1 basis-56 items-center gap-3">
-        {@render logo?.()}
-        <div class="grid min-w-0">
-          <Dialog.Title class="truncate text-lg leading-7">{title}</Dialog.Title>
-          <Dialog.Description class="truncate text-xs">{about}</Dialog.Description>
-        </div>
-      </div>
-      <div class="flex min-w-0 items-center gap-2">
-        <PeriodPicker phoneButton value={period.key} from={period.from ?? ""} to={period.to ?? ""} label={period.label} onpick={onperiod} />
-        <CurrencyPicker value={String(show)} pinned={currencies} class="w-28 shrink-0" onchange={oncurrency} />
-      </div>
-    </Dialog.Header>
+{#snippet all()}
+  <Button href={transactionsHref(accountId, period, view)}>Show {count(moves, "transaction")}</Button>
+{/snippet}
 
-    <div class="@container min-h-0 flex-1 overflow-y-auto">
-      <div class="grid grid-cols-[minmax(0,1fr)] @3xl:min-h-full @3xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <section class="grid grid-cols-[minmax(0,1fr)] content-start gap-4 p-5">
-          <Segmented size="fit" items={VIEWS} bind:value={view} />
-          <div class="grid gap-1">
-            <span class="text-muted-foreground text-xs">
-              {view === "balance" ? (period.until ? `Balance on ${showDay(period.until)}` : "Balance now") : VIEWS.find((v) => v.value === view)?.label}
-            </span>
-            <span class="flex flex-wrap items-baseline gap-x-3">
-              {#if view === "transactions"}
-                <span class="num text-2xl font-semibold tracking-[-0.02em]">{shown.transactions.toLocaleString("en-GB")}</span>
-              {:else}
-                <Money value={view === "balance" ? shown.net : shown[view]} currency={shown.currency} tone={view === "balance" ? "plain" : "auto"} size="lg" />
-              {/if}
-              {#if view === "balance" && own?.net}<span class="num text-muted-foreground text-sm">{own.net}</span>{/if}
-              {#if side && count}<span class="num text-muted-foreground text-sm">{counted(count, "transaction")}</span>{/if}
-              {#if view === "transactions" && count}
-                <span class="num text-muted-foreground text-sm">{details.income.transactions.toLocaleString("en-GB")} in · {details.expense.transactions.toLocaleString("en-GB")} out</span>
-              {/if}
-            </span>
-          </div>
-          {#if !rows.some((r) => r.value)}
-            <p class="text-muted-foreground grid place-items-center text-sm" style="height: {height}px">{EMPTY[view]}</p>
-          {:else if view === "balance"}
-            <LineChart {rows} currency={shown.currency} {height} endLabel={false} {hrefFor} {notes} />
+{#snippet pickers()}
+  <div class="flex min-w-0 items-center gap-2">
+    <PeriodPicker phoneButton value={period.key} from={period.from ?? ""} to={period.to ?? ""} label={period.label} onpick={onperiod} />
+    <CurrencyPicker value={String(show)} pinned={currencies} class="w-20 shrink-0" onchange={oncurrency} />
+  </div>
+{/snippet}
+
+{#snippet heading()}
+  <div class="flex items-center gap-6">
+    <div class="grid min-w-0 flex-1 gap-0.5">
+      <Dialog.Title class="truncate leading-snug">{title}</Dialog.Title>
+      <Dialog.Description class="truncate text-xs">{about}</Dialog.Description>
+    </div>
+    {#if !small.current}{@render pickers()}{/if}
+  </div>
+{/snippet}
+
+<Popup bind:open bind:ref={content} {title} lead={logo} {heading} size="xl" flush start={edit} footer={moves ? all : undefined} onclosed={onclose}
+  class="max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-[min(64rem,calc(100%-var(--sides)))] {shown.transactions ? (details.latest.length < 10 ? 'sm:h-[58rem]' : 'sm:h-[80rem]') : ''}"
+  bodyClass="@container"
+  onOpenAutoFocus={(e) => {
+    e.preventDefault();
+    content?.focus();
+  }}>
+  <div class="grid grid-cols-[minmax(0,1fr)] @3xl:min-h-full @3xl:grid-cols-[minmax(0,1fr)_24rem]">
+    <section class="grid grid-cols-[minmax(0,1fr)] content-start gap-4 p-5">
+      {#if small.current}{@render pickers()}{/if}
+      <Segmented label="Show" size="fit" items={VIEWS} bind:value={view} />
+      <div class="grid gap-1">
+        <span class="text-muted-foreground text-xs">
+          {view === "balance" ? (period.until ? `Balance on ${showDay(period.until)}` : "Balance now") : VIEWS.find((v) => v.value === view)?.label}
+        </span>
+        <span class="flex flex-wrap items-baseline gap-x-3">
+          {#if view === "transactions"}
+            <span class="num text-2xl font-semibold tracking-[-0.02em]">{shown.transactions.toLocaleString("en-GB")}</span>
           {:else}
-            <BarChart {rows} currency={shown.currency} {height} mode="net" isCount={view === "transactions"} {hrefFor} {notes}
-              hue={side ? `var(--viz-${side})` : "var(--series-1)"} partialLast={rows.at(-1)?.to === db.ledger.today} />
+            <Money value={view === "balance" ? shown.net : shown[view]} currency={shown.currency} tone={view === "balance" ? "plain" : "auto"} size="lg" />
           {/if}
-        </section>
-
-        <div class="divide-y border-t text-[0.9375rem] @3xl:border-t-0 @3xl:border-l">
-          <dl class="py-1.5">
-            {@render amount("Opening balance", shown.opening, "plain", own?.opening)}
-            {@render amount("Money in", shown.income, "auto")}
-            {@render amount("Money out", shown.expense, "auto")}
-            {@render amount("Closing balance", shown.net, "plain", own?.net, true)}
-          </dl>
-          <dl class="py-1.5">
-            {@render plain("Transactions", shown.transactions.toLocaleString("en-GB"))}
-            {#if details.first && details.last}
-              {@render plain("First transaction", showDay(details.first))}
-              {@render plain("Last transaction", showDay(details.last))}
-            {:else}
-              {@render plain("Last used", shown.lastAt ? showDay(shown.lastAt) : "—")}
-            {/if}
-          </dl>
-          {#if details.highest && details.lowest && details.highest.value !== details.lowest.value}
-            <dl class="py-1.5">
-              {@render dated("Highest balance", details.highest)}
-              {@render dated("Lowest balance", details.lowest)}
-            </dl>
+          {#if view === "balance" && own?.net}<span class="num text-muted-foreground text-sm">{own.net}</span>{/if}
+          {#if side && moves}<span class="num text-muted-foreground text-sm">{count(moves, "transaction")}</span>{/if}
+          {#if view === "transactions" && moves}
+            <span class="num text-muted-foreground text-sm">{details.income.transactions.toLocaleString("en-GB")} in · {details.expense.transactions.toLocaleString("en-GB")} out</span>
           {/if}
-          {#if details.income.biggest || details.expense.biggest}
-            <dl class="py-1.5">
-              {#if details.income.biggest}{@render biggest("Biggest money in", details.income.biggest)}{/if}
-              {#if details.expense.biggest}{@render biggest("Biggest money out", details.expense.biggest)}{/if}
-            </dl>
-          {/if}
-          {#if details.pace && (shown.income || shown.expense)}
-            <dl class="py-1.5">
-              {@render amount(`Money in per ${details.pace.every}`, Math.round(shown.income / details.pace.count), "auto")}
-              {@render amount(`Money out per ${details.pace.every}`, Math.round(shown.expense / details.pace.count), "auto")}
-            </dl>
-          {/if}
-        </div>
-
-        {#if latest.length}
-          <section class="border-t pb-3">
-            {#each breakdown as b (b.side)}
-              <h3 class="th px-5 pt-4 pb-1 font-medium">{b.title}</h3>
-              <ul class={LIST}>
-                {#each b.list as c (c.category)}
-                  <li class="contents">
-                    <svelte:element this={c.category ? "a" : "button"} class="{ROW} {LINK}" {...(c.category
-                      ? { href: transactionsHref(accountId, period, b.side, c.category) }
-                      : { type: "button", title: "Show every category", onclick: () => (unfolded[b.side] = true) })}>
-                      {#if c.category}
-                        <CategoryBadge name={c.label} icon={c.icon} color={c.color} bare />
-                      {:else}
-                        <span class="text-muted-foreground bg-muted grid size-6 place-items-center rounded-md"><ChevronIcon class="size-4" /></span>
-                      {/if}
-                      <span class="grid min-w-0 gap-1.5">
-                        <span class="flex min-w-0 items-baseline gap-2">
-                          <span class="truncate text-[0.9375rem] leading-5">{c.label}</span>
-                          <span class="num text-muted-foreground shrink-0 text-xs">{c.transactions.toLocaleString("en-GB")}</span>
-                        </span>
-                        <span class="bg-muted block h-1.5 rounded-full">
-                          <span class="block h-full min-w-[3px] rounded-full" style="width: {c.share * 100}%; background: {c.category ? `var(--viz-${b.side})` : 'var(--viz-neutral)'}"></span>
-                        </span>
-                      </span>
-                      <span class="grid text-right whitespace-nowrap">
-                        <Money value={c.value} currency={shown.currency} class="leading-5" />
-                        <span class="num text-muted-foreground text-xs">{percent(c.share)}</span>
-                      </span>
-                    </svelte:element>
-                  </li>
-                {/each}
-              </ul>
-            {/each}
-          </section>
-
-          <section class="border-t pb-3 @3xl:border-l">
-            <h3 class="th px-5 pt-4 pb-1 font-medium">Latest {side === "income" ? "money in" : side === "expense" ? "money out" : "transactions"}</h3>
-            <ul class={LIST}>
-              {#each latest as e (e.id)}
-                <li class="contents">
-                  <a href={transactionsHref(accountId, { from: e.day, to: e.day }, view)} class="{ROW} {LINK}">
-                    <CategoryBadge name={e.category} icon={e.icon} color={e.color} bare />
-                    <span class="grid min-w-0">
-                      <span class="truncate text-[0.9375rem] leading-5">{e.payee ?? e.category ?? "No payee"}</span>
-                      <span class="num text-muted-foreground truncate text-xs">{showDay(e.day)} · {accountId ? (e.category ?? "Uncategorised") : e.account}</span>
-                    </span>
-                    <span class="grid text-right whitespace-nowrap">
-                      <Money value={e.value} currency={e.currency} class="leading-5 {e.moved ? '' : 'opacity-50'}" />
-                      {#if !e.moved}<span class="text-muted-foreground text-xs">Not counted</span>
-                      {:else if e.own}<span class="num text-muted-foreground text-xs">{formatMoney(e.own.value, e.own.currency)}</span>{/if}
-                    </span>
-                  </a>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
+        </span>
       </div>
+      {#if !rows.some((r) => r.value)}
+        <p class="text-muted-foreground grid place-items-center text-sm" style="height: {height}px">{EMPTY[view]}</p>
+      {:else if view === "balance"}
+        <LineChart {rows} currency={shown.currency} {height} endLabel={false} {hrefFor} {notes} />
+      {:else}
+        <BarChart {rows} currency={shown.currency} {height} mode="net" isCount={view === "transactions"} {hrefFor} {notes}
+          hue={side ? `var(--viz-${side})` : "var(--series-1)"} partialLast={rows.at(-1)?.to === db.ledger.today} />
+      {/if}
+    </section>
+
+    <div class="divide-y border-t text-[0.9375rem] @3xl:border-t-0 @3xl:border-l">
+      <dl class="py-1.5">
+        {#if !allTime}{@render amount("Opening balance", shown.opening, "plain", own?.opening)}{/if}
+        {@render amount("Money in", shown.income, "auto")}
+        {@render amount("Money out", shown.expense, "auto")}
+        {@render amount(allTime ? "Balance" : "Closing balance", shown.net, "plain", own?.net, true)}
+      </dl>
+      <dl class="py-1.5">
+        {@render plain("Transactions", shown.transactions.toLocaleString("en-GB"))}
+        {#if details.first && details.last}
+          {@render plain("First used", showDay(details.first))}
+          {@render plain("Last used", showDay(details.last))}
+        {:else}
+          {@render plain("Last used", shown.lastAt ? showDay(shown.lastAt) : "—")}
+        {/if}
+      </dl>
+      {#if details.highest && details.lowest && details.highest.value !== details.lowest.value}
+        <dl class="py-1.5">
+          {@render dated("Highest balance", details.highest)}
+          {@render dated("Lowest balance", details.lowest)}
+        </dl>
+      {/if}
+      {#if details.income.biggest || details.expense.biggest}
+        <dl class="py-1.5">
+          {#if details.income.biggest}{@render biggest("Biggest money in", details.income.biggest)}{/if}
+          {#if details.expense.biggest}{@render biggest("Biggest money out", details.expense.biggest)}{/if}
+        </dl>
+      {/if}
+      {#if details.pace && (shown.income || shown.expense)}
+        <dl class="py-1.5">
+          {@render amount(`Money in per ${details.pace.every}`, Math.round(shown.income / details.pace.count), "auto")}
+          {@render amount(`Money out per ${details.pace.every}`, Math.round(shown.expense / details.pace.count), "auto")}
+        </dl>
+      {/if}
     </div>
 
-    <footer class="flex flex-wrap items-center gap-2 border-t px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      {@render edit?.()}
-      {#if count}
-        <Button class="max-sm:order-first max-sm:w-full sm:ml-auto" href={transactionsHref(accountId, period, view)}>Show {counted(count, "transaction")}</Button>
-      {/if}
-    </footer>
-  </Dialog.Content>
-</Dialog.Root>
+    {#if latest.length}
+      <section class="border-t pb-3">
+        {#each breakdown as b (b.side)}
+          <h3 class="th px-5 pt-4 pb-1 font-medium">{b.title}</h3>
+          <ul class={LIST}>
+            {#each b.list as c (c.category)}
+              <li class="contents">
+                <svelte:element this={c.category ? "a" : "button"} class="{ROW} {LINK}" {...(c.category
+                  ? { href: transactionsHref(accountId, period, b.side, c.category) }
+                  : { type: "button", onclick: () => (unfolded[b.side] = true) })}>
+                  {#if c.category}
+                    <CategoryBadge name={c.name} icon={c.icon} color={c.color} bare />
+                  {:else}
+                    <span class="text-muted-foreground bg-muted grid size-6 place-items-center rounded-md"><ChevronIcon class="size-4" /></span>
+                  {/if}
+                  <span class="grid min-w-0 gap-1.5">
+                    <span class="flex min-w-0 items-baseline gap-2">
+                      <span class="truncate text-[0.9375rem] leading-5">{c.label}</span>
+                      <span class="num text-muted-foreground shrink-0 text-xs">{c.transactions.toLocaleString("en-GB")}</span>
+                    </span>
+                    <span class="bg-muted block h-1.5 rounded-full">
+                      <span class="block h-full min-w-[3px] rounded-full" style="width: {c.share * 100}%; background: {c.category ? `var(--viz-${b.side})` : 'var(--viz-neutral)'}"></span>
+                    </span>
+                  </span>
+                  <span class="grid text-right whitespace-nowrap">
+                    <Money value={c.value} currency={shown.currency} class="leading-5" />
+                    <span class="num text-muted-foreground text-xs">{percent(c.share)}</span>
+                  </span>
+                </svelte:element>
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      </section>
+
+      <section class="border-t pb-3 @3xl:border-l">
+        <h3 class="th px-5 pt-4 pb-1 font-medium">Latest {side === "income" ? "money in" : side === "expense" ? "money out" : "transactions"}</h3>
+        <ul class={LIST}>
+          {#each latest as e (e.id)}
+            <li class="contents">
+              <a href={transactionsHref(accountId, { from: e.day, to: e.day }, view)} class="{ROW} {LINK}">
+                <CategoryBadge name={e.category} icon={e.icon} color={e.color} bare />
+                <span class="grid min-w-0">
+                  <span class="truncate text-[0.9375rem] leading-5">{e.payee ?? e.category ?? "No payee"}</span>
+                  <span class="num text-muted-foreground truncate text-xs">{showDay(e.day)} · {accountId ? (e.category ?? "Uncategorised") : e.account}</span>
+                </span>
+                <span class="grid text-right whitespace-nowrap">
+                  <Money value={e.value} currency={e.currency} class="leading-5 {e.moved ? '' : 'opacity-50'}" />
+                  {#if !e.moved}<span class="text-muted-foreground text-xs">Left out</span>
+                  {:else if e.own}<span class="num text-muted-foreground text-xs">{formatMoney(e.own.value, e.own.currency)}</span>{/if}
+                </span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+  </div>
+</Popup>

@@ -1,11 +1,19 @@
 <script lang="ts">
+  import { count } from "#lib/count.ts";
   import { BANK_LOGOS } from "#lib/bank-logos.ts";
   import { showDay } from "#lib/client/dates.svelte.ts";
   import { localTime } from "#lib/time.ts";
   import {
+    CellStyleModule,
+    ClientSideRowModelModule,
+    ColumnApiModule,
+    ColumnAutoSizeModule,
     createGrid,
     ModuleRegistry,
-    AllCommunityModule,
+    PinnedRowModule,
+    RenderApiModule,
+    RowApiModule,
+    ScrollApiModule,
     themeQuartz,
     type CellClassParams,
     type ColDef,
@@ -17,12 +25,15 @@
     type IHeaderGroupParams,
   } from "ag-grid-community";
   import { untrack } from "svelte";
+  import { on } from "svelte/events";
+  import { snapshot } from "$app/navigation";
   import { Draft } from "#lib/client/draft.svelte.ts";
   import { formatMoney } from "#lib/currency.ts";
+  import { roomFor } from "#lib/fit-columns.ts";
   import { categoryColor } from "#lib/category-look.ts";
   import type { Column as ColumnId, FoundRow, Sort, TxFilter } from "#lib/engine/index.ts";
 
-  ModuleRegistry.registerModules([AllCommunityModule]);
+  ModuleRegistry.registerModules([CellStyleModule, ClientSideRowModelModule, ColumnApiModule, ColumnAutoSizeModule, PinnedRowModule, RenderApiModule, RowApiModule, ScrollApiModule]);
 
   type Total = { id: "total"; transactions: number; skipped: number; missing: number; income: number; expense: number; own: { currency: number; income: number; expense: number }[] };
   type Line = FoundRow | Total;
@@ -57,7 +68,6 @@
 
   let host: HTMLDivElement;
   let width = $state(0);
-  const compact = $derived(width > 0 && width < 900);
   let api: GridApi<Line> | undefined;
 
   const isTotal = (r: Line | undefined): r is Total => r?.id === "total";
@@ -66,19 +76,38 @@
   const tint = (v: number) => (v > 0 ? "okane-in" : v < 0 ? "okane-out" : "okane-muted");
   const tag = (text: string, kind = "") => `<span class="okane-tag" data-s="${kind}">${text}</span>`;
 
+  const amounts = $derived.by(() => {
+    const ends = new Map<number, [number, number]>();
+    for (const { currency, amount } of rows) {
+      const [low, high] = ends.get(currency) ?? [0, 0];
+      ends.set(currency, [Math.min(low, amount), Math.max(high, amount)]);
+    }
+    return [...[...ends].flatMap(([currency, both]) => both.map((v) => formatMoney(v, currency))), formatMoney(totals.income + totals.expense, show)];
+  });
+  const room = (narrow: boolean): Record<ColumnId, number> => {
+    const [income, expense] = [totals.income, totals.expense].map((v) => formatMoney(v, show));
+    return narrow
+      ? { date: 128, description: 136, category: roomFor([income], 170), account: roomFor([expense], 150), amount: roomFor(amounts, 144) }
+      : { date: 176, description: 170, category: roomFor([`In ${income}`], 190), account: roomFor([`Out ${expense}`], 190), amount: roomFor(amounts, 168) };
+  };
+  const compact = $derived(width > 0 && Object.values(room(false)).reduce((a, b) => a + b) > width);
+  const sizes = $derived(JSON.stringify(room(compact)));
+
   const n = (v: number) => v.toLocaleString("en-GB");
   const sum = (v: number, own: (o: Total["own"][number]) => number, label = "") => {
-    const exact = totals.own.filter((o) => own(o)).map((o) => formatMoney(own(o), o.currency)).join("  ");
+    const exact = totals.own.filter((o) => own(o)).map((o) => formatMoney(own(o), o.currency)).join("\n");
     return `<span class="okane-num ${tint(v)}" title="${exact}">${label && !compact ? `<span class="okane-label">${label}</span>` : ""}${formatMoney(v, show)}</span>`;
   };
-  const counted = () =>
-    `${n(totals.transactions)} transaction${totals.transactions === 1 ? "" : "s"}` +
-    (totals.skipped ? ` · ${n(totals.skipped)} not counted` : "") +
-    (totals.missing ? ` · ${n(totals.missing)} without an exchange rate` : "");
+  const counted = () => {
+    const all = count(totals.transactions, "transaction");
+    const skipped = totals.skipped ? `&nbsp;· ${n(totals.skipped)} left out` : "";
+    const missing = totals.missing ? `&nbsp;· ${n(totals.missing)} without an exchange rate` : "";
+    return `<span class="okane-count" title="${all}${skipped}${missing}"><span>${all}</span><span>${skipped}</span><span data-missing>${missing}</span></span>`;
+  };
 
   const TOTAL: Record<ColumnId, () => string> = {
     date: () => "Total",
-    description: () => `<span class="okane-label">${counted()}</span>`,
+    description: counted,
     category: () => sum(totals.income, (o) => o.income, "In"),
     account: () => sum(totals.expense, (o) => o.expense, "Out"),
     amount: () => sum(totals.income + totals.expense, (o) => o.income + o.expense),
@@ -96,7 +125,6 @@
     {
       colId: "date",
       headerName: "Date",
-      width: 168,
       cellClass: "okane-first",
       headerClass: "okane-first",
       cellRenderer: ({ data }: Cell) => {
@@ -109,7 +137,6 @@
       headerName: "Payee",
       sortingOrder: ["asc", "desc"],
       flex: 1.7,
-      minWidth: 200,
       cellRenderer: ({ data }: Cell) => {
         const text = data.description ? esc(data.description) : `<span class="okane-muted">No payee</span>`;
         const note = data.note ? `<span class="okane-muted okane-note">${esc(data.note)}</span>` : "";
@@ -119,7 +146,8 @@
           data.excluded ? tag("Left out") : "",
           data.edited ? tag("Edited") : "",
         ].join("");
-        return `<span class="okane-payee"><span class="okane-name">${text}</span>${note}${tags}</span>`;
+        const whole = [data.description, data.note].filter((x) => x != null).map(esc).join("\n");
+        return `<span class="okane-payee" title="${whole}"><span class="okane-name">${text}</span>${note}${tags}</span>`;
       },
     },
     {
@@ -127,14 +155,13 @@
       headerName: "Category",
       sortingOrder: ["asc", "desc"],
       flex: 1,
-      minWidth: 190,
       cellClass: "okane-pick",
       cellRenderer: ({ data }: Cell) => {
         if (!data.category) return `<span class="okane-muted">Uncategorised</span>`;
         const look = looks[data.category];
         const hue = categoryColor(look?.color);
         const icon = look?.icon ? `<span class="okane-pill-icon">${esc(look.icon)}</span>` : "";
-        return `<span class="okane-pill"${hue ? ` style="--c: ${hue}"` : ""}>${icon}${esc(data.category)}</span>`;
+        return `<span class="okane-pill" title="${esc(data.category)}"${hue ? ` style="--c: ${hue}"` : ""}>${icon}${esc(data.category)}</span>`;
       },
     },
     {
@@ -142,7 +169,6 @@
       headerName: "Account",
       sortingOrder: ["asc", "desc"],
       flex: 1,
-      minWidth: 170,
       cellRenderer: ({ data }: Cell) => {
         const logo = BANK_LOGOS[data.provider];
         const tile = logo ? `<span class="bank-logo okane-bank" style="${logo.style}" title="${esc(data.connection)}"><img src="${logo.src}" alt="" /></span>` : "";
@@ -152,7 +178,6 @@
     {
       colId: "amount",
       headerName: "Amount",
-      width: 168,
       pinned: "right",
       type: "rightAligned",
       headerClass: "ag-right-aligned-header okane-last",
@@ -166,23 +191,66 @@
   ) as Record<ColumnId, Draft>;
   const boxes: Partial<Record<ColumnId, HTMLInputElement>> = {};
 
+  function focusAt(index: number, reveal = true, column?: string) {
+    const count = api?.getDisplayedRowCount();
+    if (!api || !count) return false;
+    const row = Math.min(index, count - 1);
+    if (reveal) api.ensureIndexVisible(row);
+    api.setFocusedCell(row, column ?? api.getFocusedCell()?.column ?? "description");
+    return true;
+  }
+  const enterRows = (column?: string) => focusAt(api?.getFocusedCell()?.rowIndex ?? 0, true, column);
+  const nowhere = () => !document.activeElement || document.activeElement === document.body || document.activeElement.id === "main";
+
+  export function focusRow(id: string) {
+    if (nowhere()) focusAt(api?.getRowNode(id)?.rowIndex ?? api?.getFocusedCell()?.rowIndex ?? 0, false);
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !nowhere() || !/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End)$/.test(e.key) || !enterRows()) return;
+    e.preventDefault();
+    if (!e.key.startsWith("Arrow")) document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, bubbles: true }));
+  }
+
+  function onheaderkey(e: KeyboardEvent) {
+    const cell = e.target as HTMLElement, column = cell.getAttribute("col-id") as ColumnId;
+    if (!cell.matches(".ag-header-cell") || (e.key !== "Tab" && e.key !== "ArrowUp")) return;
+    if (e.key === "ArrowUp" || e.shiftKey) boxes[column]?.focus();
+    else if (!enterRows(column)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function press(data: Line | undefined, column: string, target: EventTarget | null) {
+    if (!data || isTotal(data)) return;
+    const cell = (target as Element | null)?.closest<HTMLElement>(".ag-cell");
+    if (column === "category" && cell) oncategory(data, cell);
+    else onopen(data);
+  }
+
   class SearchBox implements IHeaderGroupComp {
     #gui = document.createElement("label");
     init({ colId, name }: IHeaderGroupParams & { colId: ColumnId; name: string }) {
       const input = document.createElement("input");
       input.placeholder = "Search";
+      input.dataset.slot = "input";
       input.autocomplete = "off";
       input.setAttribute("aria-label", `Search ${name.toLowerCase()}`);
       input.value = drafts[colId].text;
       input.oninput = () => drafts[colId].type(input.value, input.value ? 200 : 0);
-      input.onkeydown = (e) => e.stopPropagation();
       const clear = document.createElement("button");
       clear.type = "button";
-      clear.textContent = "×";
-      clear.setAttribute("aria-label", `Clear the ${name.toLowerCase()} search`);
+      clear.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>`;
+      clear.setAttribute("aria-label", `Clear ${name.toLowerCase()} search`);
       clear.onclick = () => {
         drafts[colId].type("", 0);
         input.focus();
+      };
+      this.#gui.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Tab") for (const row of host.querySelectorAll(".ag-header-row")) row.removeAttribute("tabindex");
+        const past = e.key === "Tab" && !e.shiftKey && colId === "amount" && (e.target === clear || !input.value);
+        if ((past || e.key === "ArrowDown") && enterRows()) e.preventDefault();
       };
       this.#gui.className = `okane-search okane-search-${colId}`;
       this.#gui.append(input, clear);
@@ -193,15 +261,7 @@
     }
   }
 
-  const NARROW: Partial<Record<ColumnId, Partial<Column>>> = {
-    date: { width: 124 },
-    description: { minWidth: 136 },
-    category: { minWidth: 145 },
-    account: { minWidth: 140 },
-    amount: { width: 144 },
-  };
-
-  const defs = (narrow: boolean): ColGroupDef<Line>[] =>
+  const defs = (px: Record<ColumnId, number>): ColGroupDef<Line>[] =>
     columns.map((c) => ({
       groupId: `search-${c.colId}`,
       headerGroupComponent: SearchBox,
@@ -209,7 +269,7 @@
       suppressStickyLabel: true,
       children: [{
         ...c,
-        ...(narrow ? NARROW[c.colId] : {}),
+        [c.flex ? "minWidth" : "width"]: px[c.colId],
         cellRenderer: (p: Cell) => (isTotal(p.data) ? TOTAL[c.colId]() : (c.cellRenderer as (p: Cell) => string)(p)),
       }],
     }));
@@ -244,14 +304,24 @@
 
   const options: GridOptions<Line> = {
     theme,
-    columnDefs: defs(false),
     groupHeaderHeight: 40,
-    suppressHeaderFocus: true,
     suppressNoRowsOverlay: true,
     defaultColDef: {
       sortable: true, resizable: true, filter: false, suppressHeaderFilterButton: true, suppressMovable: true,
       comparator: () => 0,
       sortingOrder: ["desc", "asc"],
+      suppressNavigable: ({ data }) => isTotal(data),
+      suppressKeyboardEvent: ({ event }) => {
+        if (event.key !== "Tab" || !event.shiftKey) return false;
+        event.preventDefault();
+        boxes.amount?.focus();
+        return true;
+      },
+    },
+    tabToNextCell: () => false,
+    focusGridInnerElement: ({ fromBottom }) => {
+      if (!fromBottom || !enterRows()) boxes[fromBottom ? "amount" : "date"]?.focus();
+      return true;
     },
     onSortChanged: (e) => {
       const s = e.api.getColumnState().find((c) => c.sort);
@@ -260,31 +330,34 @@
     },
     animateRows: false,
     enableCellTextSelection: true,
-    suppressCellFocus: true,
     getRowId: ({ data }) => data.id,
     getRowHeight: ({ data }) => (isTotal(data) ? 44 : 40),
     onGridSizeChanged: (e) => (width = e.clientWidth),
     onBodyScroll: () => onscroll?.(),
     onCellClicked: (e) => {
-      if (!e.data || isTotal(e.data) || getSelection()?.toString()) return;
-      const cell = (e.event?.target as Element | null)?.closest<HTMLElement>(".ag-cell");
-      if (e.column.getColId() === "category" && cell) oncategory(e.data, cell);
-      else onopen(e.data);
+      if (!getSelection()?.toString()) press(e.data, e.column.getColId(), e.event?.target ?? null);
+    },
+    onCellKeyDown: (e) => {
+      if ((e.event as KeyboardEvent).key === "Enter" && "column" in e) press(e.data, e.column.getColId(), e.event!.target);
     },
   };
 
   $effect(() => {
     api = untrack(() => createGrid(host, options));
-    return () => api?.destroy();
+    const off = on(host, "keydown", onheaderkey, { capture: true });
+    return () => {
+      off();
+      api?.destroy();
+    };
   });
 
   $effect(() => {
-    const narrow = compact;
-    untrack(() => api?.setGridOption("columnDefs", defs(narrow)));
+    const px = JSON.parse(sizes);
+    untrack(() => api?.setGridOption("columnDefs", defs(px)));
   });
   const order = $derived(`${sort.by}:${sort.dir}`);
   $effect(() => {
-    void compact;
+    void sizes;
     const [colId, dir] = order.split(":") as [ColumnId, Sort["dir"]];
     api?.applyColumnState({ state: [{ colId, sort: dir }], defaultState: { sort: null } });
   });
@@ -311,7 +384,16 @@
       if (api && rows.length) api.ensureIndexVisible(0, "top");
     });
   });
+  snapshot({
+    id: "transactions-table",
+    capture: () => Math.round((api?.getVerticalPixelRange().top ?? 0) / 40),
+    restore: (row) => {
+      if (row > 0 && row < rows.length) api?.ensureIndexVisible(row, "top");
+    },
+  });
 </script>
+
+<svelte:window {onkeydown} />
 
 <div bind:this={host} class="okane-grid h-full w-full"></div>
 
@@ -326,8 +408,28 @@
     padding-right: 1rem;
     border-right-color: transparent;
   }
+  .okane-grid :global(.ag-cell.okane-first) {
+    padding-left: calc(1rem - 1px);
+  }
+  .okane-grid :global(.ag-cell.okane-last) {
+    padding-right: calc(1rem - 1px);
+  }
+  .okane-grid :global(.ag-right-aligned-header .ag-sort-indicator-container) {
+    margin-right: 0.375rem;
+  }
   .okane-grid :global(.ag-header-cell:hover .ag-header-cell-resize::after) {
     background: var(--border);
+  }
+  .okane-grid :global(.ag-cell.ag-cell-focus:focus) {
+    border-color: transparent;
+    border-left-color: transparent;
+  }
+  .okane-grid :global(.ag-cell:focus-visible),
+  .okane-grid :global(.ag-header-cell:focus-visible) {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+  .okane-grid :global(.ag-scrollbar-invisible > .ag-body-vertical-scroll-start-spacer) {
+    visibility: hidden;
   }
   .okane-grid :global(.okane-pick:hover) {
     background: var(--accent);
@@ -358,6 +460,7 @@
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
+    container-type: inline-size;
   }
   .okane-grid :global(.okane-name),
   .okane-grid :global(.okane-note) {
@@ -367,13 +470,15 @@
   .okane-grid :global(.okane-name) {
     flex: 0 1 auto;
   }
-  .okane-grid :global(.okane-name:has(+ .okane-note)) {
-    flex-shrink: 0;
-    max-width: 70%;
-  }
   .okane-grid :global(.okane-note) {
-    flex: 0 1 auto;
+    flex: 0 1000 auto;
+    min-width: 3rem;
     font-size: 14px;
+  }
+  @container (max-width: 14rem) {
+    .okane-grid :global(.okane-note) {
+      display: none;
+    }
   }
   .okane-grid :global(.okane-tag) {
     flex-shrink: 0;
@@ -399,11 +504,11 @@
     cursor: text;
   }
   .okane-grid :global(.okane-search button) {
+    display: grid;
     flex-shrink: 0;
+    place-items: center;
     width: 2rem;
     color: var(--muted-foreground);
-    font-size: 18px;
-    font-weight: 400;
     cursor: pointer;
   }
   .okane-grid :global(.okane-search button:hover) {
@@ -412,7 +517,7 @@
   .okane-grid :global(.okane-search input:placeholder-shown + button) {
     display: none;
   }
-  .okane-grid :global(.ag-body-vertical-scroll-start-spacer) {
+  .okane-grid :global(.ag-body-vertical-scroll:not(.ag-scrollbar-invisible) .ag-body-vertical-scroll-start-spacer) {
     background: linear-gradient(var(--border), var(--border)) 0 40px / 100% 1px no-repeat;
   }
   .okane-grid :global(.okane-search input) {
@@ -433,7 +538,7 @@
     text-align: right;
   }
   .okane-grid :global(.okane-search input::placeholder) {
-    color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+    color: var(--muted-foreground);
   }
   .okane-grid :global(.okane-search:hover) {
     background: color-mix(in oklab, var(--muted) 50%, transparent);
@@ -449,8 +554,27 @@
     background: color-mix(in oklab, var(--muted) 50%, var(--card));
     font-weight: 600;
   }
+  .okane-grid :global(.ag-row-pinned .ag-cell) {
+    line-height: 42px;
+  }
   .okane-grid :global(.ag-row-pinned .okane-pick:hover) {
     background: none;
+  }
+  .okane-grid :global(.okane-count) {
+    display: flex;
+    flex-wrap: wrap;
+    height: 42px;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
+  .okane-grid :global(.okane-count > span) {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .okane-grid :global(.okane-count > span[data-missing]) {
+    flex: 1 1 3rem;
   }
   .okane-grid :global(.okane-label) {
     margin-right: 0.5rem;

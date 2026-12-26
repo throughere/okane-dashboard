@@ -6,6 +6,12 @@
 
   let { value, email }: { value: string; email: string } = $props();
 
+  const halves = $derived.by(() => {
+    const groups = value.split("-");
+    const mid = Math.ceil(groups.length / 2);
+    return [`${groups.slice(0, mid).join("-")}-`, groups.slice(mid).join("-")];
+  });
+
   let copied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -38,16 +44,16 @@
   }
 </script>
 
-<div class="grid max-w-xl gap-3 rounded-lg border p-4">
-  <code class="font-mono text-[1.0625rem] leading-relaxed tracking-wide break-all select-all">
-    {value}
+<div class="bg-muted/50 grid justify-items-center gap-3 rounded-xs border p-4">
+  <code class="text-center font-mono text-[0.9375rem] leading-relaxed tracking-wide select-all sm:text-[1.0625rem]">
+    {#each halves as half, i (i)}{#if i}<wbr />{/if}<span class="whitespace-nowrap">{half}</span>{/each}
   </code>
-  <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={copy}>
+  <div class="flex flex-wrap justify-center gap-2">
+    <Button variant="outline" size="sm" class="touch:h-9" onclick={copy}>
       {#if copied}<CheckIcon />Copied{:else}<CopyIcon />Copy{/if}
     </Button>
-    <Button variant="outline" size="sm" onclick={download}>
-      <DownloadIcon />Download as text
+    <Button variant="outline" size="sm" class="touch:h-9" onclick={download}>
+      <DownloadIcon />Download
     </Button>
   </div>
 </div>

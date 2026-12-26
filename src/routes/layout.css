@@ -4,6 +4,11 @@
 @import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant touch {
+  @media (max-width: 639px), (pointer: coarse) {
+    @slot;
+  }
+}
 
 :root {
   --background: oklch(0.975 0.003 265);
@@ -23,7 +28,7 @@
   --destructive: oklch(0.577 0.215 27);
   --border: oklch(0.912 0.005 265);
   --input: oklch(0.89 0.006 265);
-  --ring: oklch(0.65 0.03 265);
+  --ring: oklch(0.58 0.03 265);
   --brand: oklch(0.78 0.14 80);
   --brand-foreground: oklch(0.25 0.05 80);
   --chart-1: oklch(0.646 0.222 41.116);
@@ -31,7 +36,7 @@
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.5rem;
+  --radius: 0.375rem;
   --sidebar: oklch(0.962 0.004 265);
   --sidebar-foreground: oklch(0.3 0.012 265);
   --sidebar-primary: oklch(0.24 0.012 265);
@@ -39,7 +44,7 @@
   --sidebar-accent: oklch(0.925 0.006 265);
   --sidebar-accent-foreground: oklch(0.18 0.01 265);
   --sidebar-border: oklch(0.905 0.005 265);
-  --sidebar-ring: oklch(0.65 0.03 265);
+  --sidebar-ring: oklch(0.58 0.03 265);
 }
 
 .dark {
@@ -60,7 +65,7 @@
   --destructive: oklch(0.68 0.19 22);
   --border: oklch(1 0 0 / 8.5%);
   --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.55 0.03 265);
+  --ring: oklch(0.62 0.03 265);
   --brand: oklch(0.8 0.13 80);
   --brand-foreground: oklch(0.22 0.04 80);
   --chart-1: oklch(0.488 0.243 264.376);
@@ -75,7 +80,7 @@
   --sidebar-accent: oklch(0.23 0.009 265);
   --sidebar-accent-foreground: oklch(0.97 0.004 265);
   --sidebar-border: oklch(1 0 0 / 7%);
-  --sidebar-ring: oklch(0.55 0.03 265);
+  --sidebar-ring: oklch(0.62 0.03 265);
 }
 
 @theme inline {
@@ -126,13 +131,13 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.75);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --radius-3xl: calc(var(--radius) * 1.75);
+  --radius-4xl: calc(var(--radius) * 2);
 }
 
 :root {
@@ -142,8 +147,8 @@
   --series-4: #eda100;
   --series-5: #e87ba4;
   --series-6: #008300;
-  --viz-income: oklch(0.58 0.14 150);
-  --viz-expense: oklch(0.56 0.17 25);
+  --viz-income: oklch(0.52 0.14 150);
+  --viz-expense: oklch(0.53 0.18 25);
   --viz-neutral: oklch(0.72 0.01 265);
   --viz-grid: oklch(0.93 0.004 265);
   --viz-axis: oklch(0.55 0.012 265);
@@ -164,24 +169,60 @@
 }
 
 @layer base {
+  :root {
+    --sides: calc(2 * max(1rem, env(safe-area-inset-left), env(safe-area-inset-right)));
+  }
   .num,
   [data-num] {
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   html {
+    color-scheme: light;
     @apply font-sans;
     font-feature-settings: "cv11", "ss01";
   }
 }
 
+@layer base {
+  html.dark {
+    color-scheme: dark;
+  }
+}
+
 @layer utilities {
+  .topbar :is([data-slot="button"], [data-slot="popover-trigger"], [data-slot="dialog-trigger"], [data-slot="select-trigger"], [data-slot="input"]) {
+    height: 2rem;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  @media (pointer: coarse) {
+    .topbar :is([data-slot="button"], [data-slot="popover-trigger"], [data-slot="dialog-trigger"], [data-slot="select-trigger"], [data-slot="input"]) {
+      height: 2.25rem;
+    }
+    :is(input, textarea):is([data-slot="input"], [data-slot="textarea"], [data-slot="command-input"]) {
+      font-size: 1rem !important;
+    }
+  }
+  @media (max-width: 639px), (pointer: coarse) {
+    [data-slot="dialog-content"] :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="popover-trigger"], [data-slot="filter-button"], [data-popup-footer] [data-slot="button"]) {
+      min-height: 2.5rem;
+    }
+    .touch-size :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="button"]) {
+      min-height: 2.5rem;
+    }
+  }
+  [data-slot="sidebar-container"][data-side="left"] {
+    margin-left: env(safe-area-inset-left);
+  }
   .scrollbar-none {
     scrollbar-width: none;
   }
@@ -239,22 +280,50 @@
     text-align: left;
     white-space: nowrap;
   }
-  .eyebrow {
-    font-size: 0.8125rem;
-    line-height: 1.125rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
 }
 
 :root {
   --pending: oklch(0.8 0.13 80);
 }
 
+:where(a, button):not([class*="outline-"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="checkbox"])[aria-invalid="true"]:focus-visible {
+  border-color: var(--destructive);
+  box-shadow: 0 0 0 1px var(--destructive);
+}
+
+:where(a:not([class*="rounded"])):focus-visible {
+  border-radius: 0.25rem;
+}
+
 [data-slot="dropdown-menu-content"],
 [data-slot="dropdown-menu-sub-content"],
 [data-slot="popover-content"] {
   outline: none;
+}
+
+div:not(:has(> :not(script))) + #starting {
+  display: block !important;
+  animation: starting 1ms 0.4s both;
+}
+
+@keyframes starting {
+  from {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

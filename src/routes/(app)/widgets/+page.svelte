@@ -2,170 +2,145 @@
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
   import WidgetBody from "#lib/components/app/widget-body.svelte";
+  import { saysPeriod } from "#lib/components/app/widget-card.svelte";
+  import WidgetMenu, { type WidgetAction } from "#lib/components/app/widget-menu.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
+  import NoRates from "#lib/components/app/no-rates.svelte";
+  import Panel from "#lib/components/app/panel.svelte";
+  import SearchField from "#lib/components/app/search-field.svelte";
+  import Confirm from "#lib/components/app/confirm.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import MoreIcon from "@lucide/svelte/icons/ellipsis";
-  import PencilIcon from "@lucide/svelte/icons/pencil";
-  import CopyIcon from "@lucide/svelte/icons/copy";
-  import TrashIcon from "@lucide/svelte/icons/trash-2";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchIcon from "@lucide/svelte/icons/search";
   import LibraryIcon from "@lucide/svelte/icons/library-big";
-  import LayoutIcon from "@lucide/svelte/icons/layout-dashboard";
-  import { chartLabel, chartWidth } from "#lib/catalog.ts";
   import { topSlices } from "#lib/components/charts/chart-utils.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { Action } from "#lib/client/action.svelte.ts";
-  import { addTo, deleteWidget, duplicateWidget } from "#lib/client/commands/index.ts";
+  import { deleteWidget, duplicateWidget, placeWidget } from "#lib/client/commands/index.ts";
   import { pages } from "#lib/engine/index.ts";
+  import { hasWords } from "#lib/fold.ts";
+
+  type Widget = ReturnType<typeof pages.widgets>["widgets"][number];
 
   const view = $derived(pages.widgets(db.ledger));
-  const act = new Action();
+  let act = new Action(true);
+  const run: Action["run"] = (fn, said) => (act.pending ? (act = new Action(true)) : act).run(fn, said);
 
   let search = $state("");
-  function previewRows<R extends { key: string; label: string; value: number; income: number; expense: number; count: number; prev?: number }>(rows: R[]): R[] {
-    if (rows.length <= 6) return rows;
-    const { top, rest } = topSlices(rows, 5);
-    const sum = (f: (r: R) => number) => rest.reduce((a, r) => a + f(r), 0);
-    return [
-      ...top,
-      {
-        ...rest[0],
-        key: "__other",
-        label: `Other (${rest.length})`,
-        value: sum((r) => r.value),
-        income: sum((r) => r.income),
-        expense: sum((r) => r.expense),
-        count: sum((r) => r.count),
-        prev: rest.some((r) => r.prev != null) ? sum((r) => r.prev ?? 0) : undefined,
-      },
-    ];
+  const visible = $derived(view.widgets.filter((w) => hasWords(`${w.name} ${w.summary} ${boardsOf(w)}`, search)));
+  const numbers = $derived(visible.filter((w) => w.config.chart === "stat"));
+  const charts = $derived(visible.filter((w) => w.config.chart !== "stat"));
+
+  function preview(w: Widget): Widget["data"] {
+    const rows = w.data.rows;
+    const most = w.config.chart === "ranked" ? 7 : w.config.chart === "table" ? 5 : rows.length;
+    if (rows.length <= most) return w.data;
+    const { top, rest } = topSlices(rows, most - 1);
+    const sum = (f: (r: (typeof rows)[number]) => number) => rest.reduce((a, r) => a + f(r), 0);
+    const other = {
+      key: "__other",
+      label: `Other (${rest.reduce((n, r) => n + (r.key === "__other" ? Number(/\d+/.exec(r.label)) : 1), 0)})`,
+      value: sum((r) => r.value),
+      income: sum((r) => r.income),
+      expense: sum((r) => r.expense),
+      count: sum((r) => r.count),
+      prev: rest.some((r) => r.prev != null) ? sum((r) => r.prev ?? 0) : undefined,
+    };
+    return { ...w.data, rows: [...top, other] };
   }
 
-  const visible = $derived(
-    view.widgets.filter((w) => !search.trim() || `${w.name} ${w.summary}`.toLowerCase().includes(search.trim().toLowerCase())),
-  );
+  const newHref = $derived(hashHref("/r/new", { on: view.boards[0]?.id ?? "" }));
+  const editHref = (w: Widget) => hashHref(`/r/${w.id}`, { on: w.on[0]?.id ?? view.boards[0]?.id ?? "" });
+  const boardsOf = (w: Widget) => w.on.map((d) => d.name).join(", ");
+  const about = (w: Widget) => {
+    const own = (w.config.range.mode !== "inherit" || !!w.config.offset) && !saysPeriod(w.name, w.data.rangeLabel);
+    return `${boardsOf(w) || "Not on a dashboard"}${own ? ` · ${w.data.rangeLabel}` : ""}`;
+  };
 
+  let doomed = $state.raw<Widget | null>(null);
+  let deleting = $state(false);
 
-  let deleting = $state<(typeof view.widgets)[number] | null>(null);
-  const editHref = (w: (typeof view.widgets)[number]) => hashHref(`/r/${w.id}`, { on: w.on[0]?.id ?? view.boards[0]?.id ?? "" });
+  function onaction(w: Widget, a: WidgetAction, f: { dashboardId?: string } = {}) {
+    if (a === "delete") {
+      doomed = w;
+      deleting = true;
+    } else if (a === "duplicate") run((l) => duplicateWidget(l, { widgetId: w.id }));
+    else run((l) => placeWidget(l, { widgetId: w.id, dashboardId: f.dashboardId }), `Added to ${view.boards.find((b) => b.id === f.dashboardId)?.name}`);
+  }
+
+  function remove() {
+    const widgetId = doomed!.id;
+    deleting = false;
+    run((l) => deleteWidget(l, { widgetId }));
+  }
 </script>
 
 <svelte:head><title>Widgets · Okane</title></svelte:head>
 
-<PageChrome
-  title="Widgets"
-  figures={[{ label: "In the library", value: String(view.widgets.length) }]}
-  help={{
-    title: "Widget library",
-    body: [
-      "Every chart and number you have made, on a dashboard or not.",
-      "Editing a widget changes it on every dashboard. Duplicate it to make a variation.",
-    ],
-  }}
->
+<PageChrome title="Widgets" fillControls help={{ title: "Widgets", body: ["Editing a widget changes it on every dashboard."] }}>
   {#snippet controls()}
-    <div class="relative w-40 shrink-0 md:w-56">
-      <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-      <Input bind:value={search} placeholder="Find a widget" class="h-8 pl-8" />
-    </div>
+    <SearchField bind:value={search} label="Search widgets" />
+    {#if view.widgets.length}<span class="text-muted-foreground px-1 text-sm whitespace-nowrap">{view.rangeLabel}</span>{/if}
   {/snippet}
   {#snippet actions()}
-    <Button href={hashHref("/r/new", { on: view.boards[0]?.id ?? "" })} size="sm" class="h-8 gap-1.5"><PlusIcon class="size-4" /> Widget</Button>
+    <Button href={newHref} class="gap-1.5"><PlusIcon class="size-4" />Widget</Button>
   {/snippet}
 </PageChrome>
 
-{#if act.error}
-  <p class="text-destructive mb-4 text-sm" role="alert">{act.error}</p>
-{:else if act.success}
-  <p class="text-muted-foreground mb-4 text-sm" role="status">{act.success}</p>
-{/if}
+{#snippet card(w: Widget)}
+  <section class="bg-card hover:border-foreground/20 has-[h2_a:focus-visible]:ring-ring @container relative has-[h2_a:focus-visible]:ring-2 flex min-w-0 flex-col rounded-xs border" data-card={w.id}>
+    <header class="grid min-w-0 content-start gap-1 px-4 pt-3 pr-12 pb-3 {w.config.chart === 'stat' ? 'max-sm:max-h-[5.75rem] max-sm:flex-1' : ''}">
+      <h2 class="truncate max-sm:line-clamp-2 max-sm:wrap-anywhere max-sm:whitespace-normal {w.config.chart === 'stat' ? 'text-muted-foreground text-[0.9375rem] font-medium' : 'text-sm leading-5 font-semibold tracking-[-0.01em]'}" title={w.name}>
+        <a href={editHref(w)} class="outline-none after:absolute after:inset-0">{w.name}</a>
+      </h2>
+      <p class="text-muted-foreground truncate text-xs max-sm:text-[0.8125rem]" title={about(w)}>{about(w)}</p>
+    </header>
+    <div class="absolute top-2 right-2 z-10 pointer-coarse:top-0.5 pointer-coarse:right-0">
+      <WidgetMenu
+        name={w.name}
+        editHref={editHref(w)}
+        boards={view.boards}
+        on={w.on.map((b) => b.id)}
+        class="pointer-coarse:size-11"
+        onaction={(a, f) => onaction(w, a, f)}
+      />
+    </div>
+    <div class="pointer-events-none flex min-h-0 flex-col px-4 pb-4 {w.config.chart === 'stat' ? '' : 'flex-1'} [&_[data-chart]]:[--plot-min:11rem]" inert>
+      <WidgetBody data={preview(w)} chart={w.config.chart} metric={w.config.metric} group={w.config.group} groupLabel={view.groupLabels[w.config.group]} valueLabel={view.metricLabels[w.config.metric]} single={!!w.config.display?.single} cumulative={!!w.config.cumulative} changeInline={false} />
+    </div>
+  </section>
+{/snippet}
 
-{#if !view.widgets.length}
-  <div class="bg-card rounded-xs border">
-    <EmptyState icon={LibraryIcon} title="No widgets yet" body="Every chart or number you build is kept here, ready for any dashboard.">
-      {#snippet action()}<Button href={hashHref("/r/new", { on: view.boards[0]?.id ?? "" })} class="gap-1.5"><PlusIcon class="size-4" />Build a widget</Button>{/snippet}
-    </EmptyState>
-  </div>
-{:else}
-  <div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-    {#each visible as w (w.id)}
-      <section class="bg-card group/panel flex min-w-0 flex-col rounded-xs border">
-        <header class="flex items-start gap-3 px-4 pt-3.5 pb-2">
-          <div class="grid min-w-0 flex-1 gap-0.5">
-            <a href={editHref(w)} class="truncate text-[0.9375rem] font-semibold hover:underline">{w.name}</a>
-            <p class="text-muted-foreground truncate text-xs">{chartLabel(w.config.chart)} · {w.summary} · {w.data.rangeLabel}</p>
-          </div>
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button {...props} variant="ghost" size="icon" class="text-muted-foreground -mr-1.5 size-7" aria-label="Menu for {w.name}">
-                  <MoreIcon class="size-4" />
-                </Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" class="w-52">
-              <DropdownMenu.Item>
-                {#snippet child({ props })}<a href={editHref(w)} {...props}><PencilIcon />Edit</a>{/snippet}
-              </DropdownMenu.Item>
-              <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger><LayoutIcon class="text-muted-foreground size-4" />Add to dashboard</DropdownMenu.SubTrigger>
-                <DropdownMenu.SubContent class="w-48">
-                  {#each view.boards as b (b.id)}
-                    <DropdownMenu.Item disabled={w.on.some((o) => o.id === b.id)} onSelect={() => act.run((l) => addTo(l, { widgetId: w.id, dashboardId: b.id, w: chartWidth(w.config.chart) }))}>
-                      {b.name}{#if w.on.some((o) => o.id === b.id)}<span class="text-muted-foreground ml-auto text-xs">already</span>{/if}
-                    </DropdownMenu.Item>
-                  {/each}
-                </DropdownMenu.SubContent>
-              </DropdownMenu.Sub>
-              <DropdownMenu.Item onSelect={() => act.run((l) => duplicateWidget(l, { widgetId: w.id }))}><CopyIcon />Duplicate</DropdownMenu.Item>
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item variant="destructive" onSelect={() => (deleting = w)}><TrashIcon />Delete everywhere</DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-        </header>
+{#if view.widgets.some((w) => w.data.missingRates)}<NoRates class="mb-4 max-sm:text-xs" />{/if}
 
-        <div class="@container pointer-events-none flex-1 px-4 pb-4" aria-hidden="true">
-          <WidgetBody
-            data={{ ...w.data, rows: ["ranked", "table"].includes(w.config.chart) ? previewRows(w.data.rows) : w.data.rows }}
-            chart={w.config.chart}
-            metric={w.config.metric}
-            group={w.config.group}
-            single={!!w.config.display?.single}
-            height={170}
-          />
-        </div>
-
-        <footer class="text-muted-foreground flex min-h-11 flex-wrap items-center gap-1.5 border-t px-4 py-2 text-xs">
-          {#if w.on.length}
-            {#each w.on as d (d.id)}
-              <a href="/d/{d.id}" class="bg-muted hover:text-foreground inline-flex h-6 items-center gap-1 rounded-md px-2"><LayoutIcon class="size-3" />{d.name}</a>
-            {/each}
-          {:else}
-            <span>Not on any dashboard</span>
-          {/if}
-        </footer>
-      </section>
-    {/each}
-  </div>
-{/if}
-
-<Dialog.Root open={!!deleting} onOpenChange={(o) => !o && (deleting = null)}>
-  <Dialog.Content class="sm:max-w-sm">
-    {#if deleting}
-      <Dialog.Header>
-        <Dialog.Title>Delete “{deleting.name}”?</Dialog.Title>
-        <Dialog.Description>
-          {deleting.on.length ? `It disappears from ${deleting.on.map((d) => d.name).join(", ")} too.` : "It isn’t on any dashboard."}
-        </Dialog.Description>
-      </Dialog.Header>
-      <Dialog.Footer>
-        <Button variant="ghost" onclick={() => (deleting = null)}>Cancel</Button>
-        <Button variant="destructive" onclick={() => { const id = deleting!.id; deleting = null; act.run((l) => deleteWidget(l, { widgetId: id })); }}>Delete</Button>
-      </Dialog.Footer>
+{#if !visible.length}
+  <Panel class="flex-1" bodyClass="flex">
+    {#if view.widgets.length}
+      <EmptyState icon={SearchIcon} title="Nothing found" />
+    {:else}
+      <EmptyState icon={LibraryIcon} title="No widgets yet">
+        {#snippet action()}<Button href={newHref} class="gap-1.5"><PlusIcon class="size-4" />Widget</Button>{/snippet}
+      </EmptyState>
     {/if}
-  </Dialog.Content>
-</Dialog.Root>
+  </Panel>
+{:else}
+  <div class="@container flex flex-1 flex-col gap-4 max-sm:gap-3 max-sm:[zoom:0.85]">
+    {#if numbers.length}
+      <div class="grid grid-cols-2 gap-4 max-sm:gap-3 @4xl:grid-cols-4">
+        {#each numbers as w (w.id)}{@render card(w)}{/each}
+      </div>
+    {/if}
+    {#if charts.length}
+      <div class="grid flex-1 gap-4 max-sm:gap-3 @xl:grid-cols-2 @min-[80rem]:grid-cols-3">
+        {#each charts as w (w.id)}{@render card(w)}{/each}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<Confirm
+  bind:open={deleting}
+  title="Delete “{doomed?.name}”?"
+  body={doomed?.on.length ? `Also removed from ${boardsOf(doomed)}.` : undefined}
+  onconfirm={remove}
+/>

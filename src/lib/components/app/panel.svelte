@@ -24,7 +24,7 @@
 <section class={cn("bg-card group/panel flex min-w-0 flex-col rounded-xs border", klass)}>
   {#if title || actions || meta}
     <header class="relative flex h-11 shrink-0 items-center gap-2 border-b px-4">
-      {#if title}<h2 class="truncate text-[0.9375rem] font-semibold">{title}</h2>{/if}
+      {#if title}<h2 class="truncate text-sm font-semibold tracking-[-0.01em]">{title}</h2>{/if}
       {#if meta}<div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">{@render meta()}</div>{/if}
       {#if actions}<div class="ml-auto flex shrink-0 items-center gap-1">{@render actions()}</div>{/if}
     </header>

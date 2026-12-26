@@ -46,10 +46,6 @@ export const auth = betterAuth({
         input: false,
       },
     },
-    changeEmail: {
-      enabled: true,
-      updateEmailWithoutVerification: true,
-    },
     deleteUser: {
       enabled: true,
     },

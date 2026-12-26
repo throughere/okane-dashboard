@@ -2,7 +2,7 @@ import type { Bodies, Doc, Store } from "#lib/engine/model.ts";
 import type { Tx } from "#lib/engine/ledger.ts";
 import { pgStamp } from "#lib/engine/clock.ts";
 import { currencyAlpha } from "#lib/currency.ts";
-import { ensureAccount, type Account, type Transaction } from "./accounts.ts";
+import { ensureAccount, sameName, type Account, type Transaction } from "./accounts.ts";
 import { Draft, iso, type Plan } from "./plan.ts";
 import { OWN_IN, OWN_OUT } from "./mirrors.ts";
 import { countRows, ledgerRows, type PreviewCounts, type PreviewRow, type PreviewStatus } from "./preview.ts";
@@ -27,7 +27,7 @@ export const statementFormat = (provider: string) => BANKS[provider]?.format ?? 
 
 export async function readStatements(provider: string, file: FileInput): Promise<Statement[]> {
   const bank = BANKS[provider];
-  if (!bank) throw new Error("This connection has no statements to import");
+  if (!bank) throw new Error("Choose a bank");
   return bank.parse(file);
 }
 
@@ -98,6 +98,7 @@ export async function planImport(
   const { provider } = conn.body;
 
   const fresh = new Map<string, AccountDraft>();
+  const named = new Set<string>();
   let renamed = 0;
   for (const a of opts.accounts ?? []) {
     const stored = draft.get("account", a.id);
@@ -105,6 +106,7 @@ export async function planImport(
     if (!stored) fresh.set(a.id, a);
     else if (title && stored.parentId === connectionId && title !== (stored.body.title ?? stored.body.externalId)) {
       draft.put("account", { id: a.id, parentId: connectionId, refId: stored.refId, ext: stored.ext, body: { ...stored.body, title } });
+      named.add(a.id);
       renamed++;
     }
   }
@@ -118,18 +120,24 @@ export async function planImport(
     let group = groups.get(key);
     if (!group && "accountId" in target && !planned) {
       const account = draft.get("account", target.accountId);
-      if (!account || account.parentId !== connectionId) throw new Error("Choose an account of this connection");
+      if (!account || account.parentId !== connectionId) throw new Error("Choose an account");
       group = { account, isNew: false, statements: [] };
     } else if (!group) {
-      if (!title) throw new Error("Name the new account");
+      if (!title) throw new Error("Enter a name");
       const externalId = `${provider}-${crypto.randomUUID().slice(0, 8)}`;
       group = { account: ensureAccount(draft, connectionId, { externalId, type: "CARD", title, currency: planned?.currency ?? currency }, planned?.id), isNew: true, statements: [] };
+      named.add(group.account.id);
     }
     if (group.account.body.currency !== currency) {
-      throw new Error(`The statement is in ${currencyAlpha(currency)}, but this account is in ${currencyAlpha(group.account.body.currency)}`);
+      throw new Error(`This statement is in ${currencyAlpha(currency)}. Choose another account.`);
     }
     group.statements.push(statement);
     groups.set(key, group);
+  }
+
+  const own = draft.children("account", connectionId);
+  for (const { id, body: { title } } of own) {
+    if (named.has(id) && own.some((o) => o.id !== id && sameName(o.body.title ?? o.body.externalId, title!))) throw new Error(`“${title}” already exists`);
   }
 
   const accounts: AccountPreview[] = [];

@@ -28,7 +28,6 @@ export function listPlacements(l: Ledger, dashboardId: string) {
         config: parseConfig(w.body.config),
         w: p.body.w,
         sort: p.body.sort,
-        shared: l.placements.filter((x) => x.refId === w.id).length,
       };
     });
 }
@@ -85,8 +84,8 @@ export const SEED: { name: string; w: number; config: Partial<ReportConfig> }[] 
   },
   { name: "Spending by category", w: 6, config: { group: "category", metric: "out", chart: "ranked", limit: 10 } },
   { name: "Spending by payee", w: 6, config: { group: "description", metric: "out", chart: "ranked", limit: 10 } },
-  { name: "By account", w: 6, config: { group: "account", metric: "net", chart: "ranked", limit: null } },
-  { name: "By bank", w: 6, config: { group: "provider", metric: "net", chart: "ranked", limit: null } },
+  { name: "Net by account", w: 6, config: { group: "account", metric: "net", chart: "ranked", limit: null } },
+  { name: "Net by bank", w: 6, config: { group: "provider", metric: "net", chart: "ranked", limit: null } },
 ];
 
 export function seedBoard(now: string = new Date().toISOString()) {

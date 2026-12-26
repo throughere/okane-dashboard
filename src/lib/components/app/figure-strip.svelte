@@ -1,32 +1,21 @@
 <script lang="ts">
   import type { Figure } from "./page-chrome.svelte.ts";
 
-  let {
-    figures,
-    size = "bar",
-  }: { figures: Figure[]; size?: "bar" | "page" } = $props();
+  let { figures }: { figures: Figure[] } = $props();
 
+  const lead = $derived(figures.length % 3);
   const tone = (t: Figure["tone"]) =>
     t === "income" ? "text-[var(--viz-income)]" : t === "expense" ? "text-[var(--viz-expense)]" : "text-foreground";
 </script>
 
-{#if size === "bar"}
-  <dl class="hidden items-stretch min-[1600px]:flex">
-    {#each figures as f (f.label)}
-      <div class="flex flex-col items-end justify-center gap-0.5 border-l px-4 first:border-l-0">
-        <dt class="text-muted-foreground text-[0.8125rem] leading-3.5 whitespace-nowrap">{f.label}</dt>
-        <dd class="num text-sm leading-4.5 font-semibold whitespace-nowrap {tone(f.tone)}">{f.value}</dd>
-      </div>
-    {/each}
-  </dl>
-{:else}
-  <dl class="bg-card grid rounded-xs border sm:grid-flow-col sm:auto-cols-fr sm:divide-x">
-    {#each figures as f (f.label)}
-      <div class="grid gap-1 p-4">
-        <dt class="text-muted-foreground text-xs">{f.label}</dt>
-        <dd class="num text-2xl leading-none font-semibold tracking-[-0.02em] {tone(f.tone)}">{f.value}</dd>
-        {#if f.hint}<dd class="text-muted-foreground text-xs">{f.hint}</dd>{/if}
-      </div>
-    {/each}
-  </dl>
-{/if}
+<div class="@container">
+<dl class="bg-card flex flex-wrap overflow-hidden rounded-xs border">
+  {#each figures as f, i (f.label)}
+    <div class="-mt-px -ml-px grid min-w-min grow basis-2/5 content-start gap-1 border-t border-l p-3 @xl:p-4 @min-[52rem]:basis-0 {i === 0 && figures.length % 2 ? '@max-xl:basis-full' : ''} {i >= lead ? '@xl:basis-[30%]' : lead === 1 ? '@xl:basis-full' : ''}">
+      <dt class="text-muted-foreground text-xs">{f.label}</dt>
+      <dd class="num text-xl leading-none font-semibold tracking-[-0.02em] @xl:text-2xl @xl:leading-none {tone(f.tone)}">{f.value}</dd>
+      {#if f.hint}<dd class="text-muted-foreground text-xs">{f.hint}</dd>{/if}
+    </div>
+  {/each}
+</dl>
+</div>
