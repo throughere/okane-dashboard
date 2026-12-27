@@ -43,7 +43,12 @@ export type Search = Pick<URLSearchParams, "get" | "has" | "getAll" | "keys">;
 const searchOf = (p: Params) => p.search ?? new URLSearchParams();
 
 export const currencyChoices = (l: Ledger, ...also: number[]) =>
-  displayChoices([l.currency], [...l.accounts.map((a) => a.body.currency), ...l.assets.map((a) => a.body.currency), ...also]);
+  displayChoices(l.second == null ? [l.currency] : [l.currency, l.second], [...l.accounts.map((a) => a.body.currency), ...l.assets.map((a) => a.body.currency), ...also]);
+
+function withSecond<S extends number | null, T extends { missingRates: boolean }>(l: Ledger, show: S, page: (show: NoInfer<S> | number) => T) {
+  const second = show == null || l.second == null || l.second === show ? null : page(l.second);
+  return { ...page(show), second: second?.missingRates ? null : second };
+}
 
 export function layout(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
@@ -74,48 +79,50 @@ export function accounts(s: Source, p: Params = {}) {
   const convert = converter(l.fx);
   const sums = accountTotals(l);
   const { steps, by, until } = accountFlows(l, { from, to });
-  const list = l.accounts
-    .map((a) => {
-      const t = sums.get(a.id);
-      const own = { net: t?.net ?? 0, income: t?.income ?? 0, expense: t?.expense ?? 0 };
-      const flow = by.get(a.id)!;
-      const known = Object.values(own).every((v) => v === 0) || convert(1, a.body.currency, show, null) != null;
-      const inShown = (v: number) => (known && v ? convert(v, a.body.currency, show, null)! : v);
-      const opening = inShown(flow.opening), net = inShown(flow.balance);
-      return {
-        id: a.id,
-        externalId: a.body.externalId,
-        title: a.body.title,
-        type: a.body.type,
-        currency: a.body.currency,
-        provider: a.provider,
-        connectionId: a.connection.id,
-        connectionLabel: a.connection.body.label,
-        transactions: t?.transactions ?? 0,
-        ...own,
-        shown: {
-          currency: known ? show : a.body.currency,
-          opening,
-          net,
-          own: { opening: flow.opening, net: flow.balance },
-          lastAt: flow.lastAt == null ? null : pgStamp(flow.lastAt),
-          transactions: flow.transactions,
-          ...toAdd(net - opening, inShown(flow.income), inShown(flow.expense)),
-          steps: flow.steps.map((x) => ({ transactions: x.transactions, income: inShown(x.income), expense: inShown(x.expense), balance: inShown(x.balance) })),
-        },
-        firstAt: t?.firstAt == null ? null : pgStamp(t.firstAt),
-        lastAt: t?.lastAt == null ? null : pgStamp(t.lastAt),
-        isCash: a.provider === MANUAL_PROVIDER,
-      };
-    })
-    .sort((a, b) => b.transactions - a.transactions || (a.title ?? "").localeCompare(b.title ?? ""));
+  const pageIn = (show: number) => {
+    const accounts = l.accounts
+      .map((a) => {
+        const t = sums.get(a.id);
+        const own = { net: t?.net ?? 0, income: t?.income ?? 0, expense: t?.expense ?? 0 };
+        const flow = by.get(a.id)!;
+        const known = Object.values(own).every((v) => v === 0) || convert(1, a.body.currency, show, null) != null;
+        const inShown = (v: number) => (known && v ? convert(v, a.body.currency, show, null)! : v);
+        const opening = inShown(flow.opening), net = inShown(flow.balance);
+        return {
+          id: a.id,
+          externalId: a.body.externalId,
+          title: a.body.title,
+          type: a.body.type,
+          currency: a.body.currency,
+          provider: a.provider,
+          connectionId: a.connection.id,
+          connectionLabel: a.connection.body.label,
+          transactions: t?.transactions ?? 0,
+          ...own,
+          shown: {
+            currency: known ? show : a.body.currency,
+            opening,
+            net,
+            own: { opening: flow.opening, net: flow.balance },
+            lastAt: flow.lastAt == null ? null : pgStamp(flow.lastAt),
+            transactions: flow.transactions,
+            ...toAdd(net - opening, inShown(flow.income), inShown(flow.expense)),
+            steps: flow.steps.map((x) => ({ transactions: x.transactions, income: inShown(x.income), expense: inShown(x.expense), balance: inShown(x.balance) })),
+          },
+          firstAt: t?.firstAt == null ? null : pgStamp(t.firstAt),
+          lastAt: t?.lastAt == null ? null : pgStamp(t.lastAt),
+          isCash: a.provider === MANUAL_PROVIDER,
+        };
+      })
+      .sort((a, b) => b.transactions - a.transactions || (a.title ?? "").localeCompare(b.title ?? ""));
+    return { accounts, missingRates: accounts.some((a) => a.shown.currency !== show) };
+  };
   return {
     show,
+    ...withSecond(l, show, pageIn),
     period: { key: rangeKey(range), from, to, until, label, steps },
     currencies: currencyChoices(l, show),
-    missingRates: list.some((a) => a.shown.currency !== show),
     cashConnectionId: cashConnection(l)?.id ?? null,
-    accounts: list,
   };
 }
 
@@ -167,15 +174,14 @@ export function things(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const asked = Number(searchOf(p).get("c"));
   const show = isDisplayCurrency(asked) ? asked : l.currency;
-  const { items, missingRates } = listAssets(l, show);
-  return { show, items, purchases: purchaseOptions(l), missingRates, currencies: currencyChoices(l, show) };
+  return { show, ...withSecond(l, show, (to) => listAssets(l, to)), purchases: purchaseOptions(l), currencies: currencyChoices(l, show) };
 }
 
 export function regular(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const asked = Number(searchOf(p).get("c"));
   const show = isDisplayCurrency(asked) ? asked : l.currency;
-  return { show, ...listRegular(l, show), currencies: currencyChoices(l, show) };
+  return { show, ...withSecond(l, show, (to) => listRegular(l, to)), currencies: currencyChoices(l, show) };
 }
 
 export function rateUnit(rate: number | null | undefined): number {
@@ -195,7 +201,7 @@ export function rates(s: Source, p: Params = {}) {
   const q = searchOf(p);
   const asked = (key: string) => [Number(q.get(key))].find(isDisplayCurrency);
   const base = asked("to") ?? l.currency;
-  const quote = [asked("c"), USD, EUR].find((c) => c && c !== base)!;
+  const quote = [asked("c"), l.second, USD, EUR].find((c) => c && c !== base)!;
   const raw = q.get("p") ?? "";
   const period: Period = Object.hasOwn(PERIODS, raw) ? (raw as Period) : "1y";
   const months = PERIODS[period];
@@ -306,22 +312,26 @@ export function connections(s: Source, p: Params = {}) {
   for (const t of l.txs) {
     if (t.status === "pending") for (const id of [t.account.id, t.account.connection.id]) pending.set(id, (pending.get(id) ?? 0) + 1);
   }
-  let missingRates = false;
-  const figures = new Map(l.accounts.map((a) => {
-    const { currency, externalId, lastSyncedAt } = a.body;
-    const t = totals.get(a.id) ?? { transactions: 0, income: 0, expense: 0, net: 0, firstAt: null, lastAt: null, importedAt: null };
-    const known = show != null && ((!t.income && !t.expense) || convert(1, currency, show, null) != null);
-    if (show != null && !known) missingRates = true;
-    const inShown = (v: number) => (known && v ? convert(v, currency, show, null)! : v);
-    return [a.id, {
-      ...t,
-      currency: known ? show : currency,
-      ...toAdd(inShown(t.net), inShown(t.income), inShown(t.expense)),
-      net: inShown(t.net),
-      own: known && show !== currency && t.net ? { currency, net: t.net } : null,
-      importedAt: isMirror(externalId) ? null : newest(lastSyncedAt, t.importedAt),
-    }];
-  }));
+  const figuresIn = (show: number | null) => {
+    let missingRates = false;
+    const figures = new Map(l.accounts.map((a) => {
+      const { currency, externalId, lastSyncedAt } = a.body;
+      const t = totals.get(a.id) ?? { transactions: 0, income: 0, expense: 0, net: 0, firstAt: null, lastAt: null, importedAt: null };
+      const known = show != null && ((!t.income && !t.expense) || convert(1, currency, show, null) != null);
+      if (show != null && !known) missingRates = true;
+      const inShown = (v: number) => (known && v ? convert(v, currency, show, null)! : v);
+      return [a.id, {
+        ...t,
+        currency: known ? show : currency,
+        ...toAdd(inShown(t.net), inShown(t.income), inShown(t.expense)),
+        net: inShown(t.net),
+        own: known && show !== currency && t.net ? { currency, net: t.net } : null,
+        importedAt: isMirror(externalId) ? null : newest(lastSyncedAt, t.importedAt),
+      }];
+    }));
+    return { figures, missingRates };
+  };
+  const { figures, missingRates, second } = withSecond(l, show, figuresIn);
   const list = l.connections
     .map((c) => {
       const accounts = l.accounts.filter((a) => a.connection.id === c.id);
@@ -349,7 +359,7 @@ export function connections(s: Source, p: Params = {}) {
     missingRates,
     providers: PROVIDERS,
     connections: list,
-    total: { ...total, importedAt: list.reduce((at, c) => newest(at, c.importedAt), total.importedAt) },
+    total: { ...total, second: second && sumUp([...second.figures.values()], l.currency).money[0], importedAt: list.reduce((at, c) => newest(at, c.importedAt), total.importedAt) },
   };
 }
 

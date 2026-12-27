@@ -14,6 +14,7 @@
   import Field from "#lib/components/app/field.svelte";
   import NoRates from "#lib/components/app/no-rates.svelte";
   import Popup from "#lib/components/app/popup.svelte";
+  import SecondTotal from "#lib/components/app/second-total.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import PeriodPicker, { type Pick } from "#lib/components/app/period-picker.svelte";
   import { SERIES } from "#lib/components/charts/chart-utils.ts";
@@ -116,26 +117,28 @@
       .sort((a, b) => b.transactions - a.transactions);
   });
 
-  const summary = $derived.by<Shown>(() => {
-    const known = data.accounts.map((a) => a.shown).filter((s) => s.currency === data.show);
+  function sumUp(accounts: Account[], currency: number): Shown {
+    const known = accounts.map((a) => a.shown).filter((s) => s.currency === currency);
     const sum = (of: (s: Shown) => number) => known.reduce((n, s) => n + of(s), 0);
     return {
-      currency: data.show,
-      transactions: data.accounts.reduce((n, a) => n + a.shown.transactions, 0),
+      currency,
+      transactions: accounts.reduce((n, a) => n + a.shown.transactions, 0),
       income: sum((s) => s.income),
       expense: sum((s) => s.expense),
       net: sum((s) => s.net),
       opening: sum((s) => s.opening),
       own: { opening: 0, net: 0 },
-      lastAt: data.accounts.reduce<string | null>((last, { shown: { lastAt } }) => (lastAt && (!last || lastAt > last) ? lastAt : last), null),
+      lastAt: accounts.reduce<string | null>((last, { shown: { lastAt } }) => (lastAt && (!last || lastAt > last) ? lastAt : last), null),
       steps: data.period.steps.map((_, i) => ({
-        transactions: data.accounts.reduce((n, a) => n + a.shown.steps[i].transactions, 0),
+        transactions: accounts.reduce((n, a) => n + a.shown.steps[i].transactions, 0),
         income: sum((s) => s.steps[i].income),
         expense: sum((s) => s.steps[i].expense),
         balance: sum((s) => s.steps[i].balance),
       })),
     };
-  });
+  }
+  const summary = $derived(sumUp(data.accounts, data.show));
+  const second = $derived(data.second && sumUp(data.second.accounts, db.ledger.second!));
   const owed = $derived(-sumShown(data.accounts.filter((a) => worth(a) < 0)));
   const holdings = $derived.by(() => {
     const held = data.accounts.filter((a) => worth(a) > 0).sort((a, b) => worth(b) - worth(a));
@@ -160,7 +163,7 @@
   const written = (what: Sum, round: boolean) =>
     [...data.accounts, null].flatMap((a) => {
       const shown = a?.shown ?? summary, own = a && (what === "opening" || what === "net") ? ownAmount(a, what, round) : null;
-      return [formatMoney(shown[what], shown.currency, round), ...(own ? [own] : [])];
+      return [formatMoney(shown[what], shown.currency, round), ...(own ? [own] : []), ...(!a && second ? [formatMoney(second[what], second.currency, round)] : [])];
     });
   const room = (k: Column | "name", round: boolean) => {
     if (k === "name") return 195;
@@ -211,6 +214,7 @@
         <Money value={summary.net} currency={data.show} tone="plain" size="lg" {whole} class="leading-7" />
         {#if owed && owed !== -summary.net}<span class="num text-muted-foreground text-xs">{formatMoney(owed, data.show, whole)} owed</span>{/if}
       </span>
+      {#if second}<SecondTotal value={second.net} currency={second.currency} {whole} class="text-sm!" />{/if}
     </div>
     {#if holdings.length}
       <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 lg:border-l lg:pl-6">
@@ -251,6 +255,7 @@
   <button type="button" class="text-right {FILL}" onclick={() => chart(null, view)}>
     <Money value={summary[what]} currency={data.show} tone={view === "balance" ? "plain" : "auto"} {whole} class="block" />
     {@render also(what)}
+    {#if second}<SecondTotal value={second[what]} currency={second.currency} {whole} />{/if}
   </button>
 {/snippet}
 
@@ -399,7 +404,7 @@
       <div class="bg-card sticky bottom-0 mt-auto pb-[env(safe-area-inset-bottom)] text-[0.9375rem] font-semibold">
         <button type="button" class="bg-muted/50 active:bg-muted {FOCUS} flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 border-t px-4 py-1 text-left md:px-6" onclick={() => chart(null, "balance")}>
           <span class="min-w-0 truncate">Total <span class="text-muted-foreground num ml-2 font-normal">{count(data.accounts.length, "account")}</span></span>
-          <span class="text-right whitespace-nowrap"><Money value={summary.net} currency={data.show} tone="plain" {whole} class="block" />{@render also("net")}</span>
+          <span class="text-right whitespace-nowrap"><Money value={summary.net} currency={data.show} tone="plain" {whole} class="block" />{@render also("net")}{#if second}<SecondTotal value={second.net} currency={second.currency} {whole} />{/if}</span>
         </button>
       </div>
     {/if}

@@ -176,7 +176,8 @@ Change (add --dry to see what would change, without saving)
   widgets remove <widget> --on <dashboard>
                          off this dashboard, it stays in widgets
   widgets delete <widget> --yes
-  settings set --currency EUR --date-format DD.MM.YYYY
+  settings set --currency EUR --second-currency USD
+      --date-format DD.MM.YYYY
 
 Filters for tx and summary
       --from 2026-12-01 --to 2026-12-31 --search <text in payee>
@@ -713,7 +714,7 @@ const RULE = {
   payee: { type: "string" }, "left-out": { type: "string" }, priority: { type: "string" }, on: { type: "string" },
 } as const;
 
-const SETTINGS = { currency: { type: "string" }, "date-format": { type: "string" } } as const;
+const SETTINGS = { currency: { type: "string" }, "second-currency": { type: "string" }, "date-format": { type: "string" } } as const;
 
 const COMMANDS: Record<string, Command> = {
   overview: {
@@ -1447,17 +1448,19 @@ const COMMANDS: Record<string, Command> = {
 
   settings: {
     run: ({ s }) => {
-      const json = { currency: currencyAlpha(s.ledger.currency), dateFormat: s.ledger.dateFormat };
-      return { json, text: details([["Main currency", json.currency], ["Date format", json.dateFormat]]) };
+      const { currency, second } = s.ledger;
+      const json = { currency: currencyAlpha(currency), secondCurrency: second == null ? null : currencyAlpha(second), dateFormat: s.ledger.dateFormat };
+      return { json, text: details([["Main currency", json.currency], ["Second currency", json.secondCurrency], ["Date format", json.dateFormat]]) };
     },
   },
   "settings set": {
     writes: true, options: SETTINGS,
     run: async ({ s, values, dry }) => {
       changes(SETTINGS, values);
-      const { currency, "date-format": dateFormat } = values;
+      const { currency, "second-currency": second, "date-format": dateFormat } = values;
       return said(await write(s, setSettings(s.ledger, {
         currency: currency === undefined ? undefined : displayCurrency(currency),
+        secondCurrency: second === undefined ? undefined : second.trim() ? displayCurrency(second) : null,
         dateFormat: oneOf(DATE_FORMATS, dateFormat, "date-format"),
       }), dry));
     },

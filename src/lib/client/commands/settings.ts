@@ -3,7 +3,7 @@ import { isDateFormat } from "#lib/dates.ts";
 import type { Ledger } from "#lib/engine/ledger.ts";
 import type { Bodies } from "#lib/engine/model.ts";
 import { onboardingOf } from "#lib/engine/onboarding.ts";
-import { change, currency, fail, ledgerOf, patch, put, type Change, type Put, type Source } from "./util.ts";
+import { change, currency, fail, ledgerOf, patch, put, text, type Change, type Put, type Source } from "./util.ts";
 
 type Chosen = Partial<Omit<Bodies["settings"], "onboarding">>;
 
@@ -19,17 +19,21 @@ export const keepCurrency = (l: Ledger): Put[] => (isChosen(l) ? [] : [save(l, {
 
 export const ownCurrency = (l: Ledger, code: number) => (code === l.currency ? null : code);
 
+function rated(code: unknown): number {
+  const cur = currency(code);
+  return isDisplayCurrency(cur) ? cur : fail("There are no exchange rates for this currency", "currency");
+}
+
 export function setSettings(s: Source, input: { [K in keyof Chosen]?: unknown }): Change {
   const l = ledgerOf(s);
   const chosen: Chosen = {};
   const puts: Put[] = [];
   if (input.currency !== undefined) {
-    const cur = currency(input.currency);
-    if (!isDisplayCurrency(cur)) fail("There are no exchange rates for this currency", "currency");
-    chosen.currency = cur;
+    const cur = (chosen.currency = rated(input.currency));
     const unused = l.txs.length ? [] : l.accounts.filter((a) => a.manual && a.body.currency === l.currency);
     puts.push(...followers(l), ...unused.map((a) => patch("account", a, { currency: cur })));
   }
+  if (input.secondCurrency !== undefined) chosen.secondCurrency = text(input.secondCurrency) ? rated(input.secondCurrency) : null;
   if (input.dateFormat !== undefined) chosen.dateFormat = isDateFormat(input.dateFormat) ? input.dateFormat : fail("Choose one of the date formats");
   return change([save(l, chosen), ...puts], [], "Saved");
 }

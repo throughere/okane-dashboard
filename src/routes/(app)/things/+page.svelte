@@ -12,6 +12,7 @@
   import { keepPlace } from "#lib/client/place.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import ColumnSearch from "#lib/components/app/column-search.svelte";
+  import SecondTotal from "#lib/components/app/second-total.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
   import Money from "#lib/components/app/money.svelte";
@@ -56,6 +57,7 @@
   );
   const all = $derived(sumThings(data.items));
   const total = $derived(sumThings(visible));
+  const second = $derived(data.second && sumThings(data.second.items.filter((i) => visible.some((v) => v.id === i.id))));
   const sums = $derived((["price", "current", "used", "left", "sold"] as const).filter((k) => (k !== "left" && k !== "sold") || all[k].count));
   const columns = $derived<Column[]>(["name", "bought", ...sums]);
 
@@ -126,6 +128,7 @@
     <td class="{one ? 'py-1' : 'py-0 leading-5'} text-right whitespace-nowrap last:pr-4">
       {#if s[k].count}
         <Money value={s[k].amount} currency={data.show} tone={TONE[k]} whole={fit.whole} class="block {one?.soldShown != null && k === 'price' ? 'text-muted-foreground!' : ''}" />
+        {#if !one && second}<SecondTotal value={second[k].amount} currency={db.ledger.second!} whole={fit.whole} />{/if}
         <span class="num text-muted-foreground block text-xs font-normal empty:hidden {one ? '' : 'leading-tight'}">{@render detail(k, s, one)}</span>
       {/if}
     </td>
@@ -201,9 +204,12 @@
       <div class="bg-card flex border-t px-4 py-2.5 md:px-6"><div class="{LINES} max-sm:flex-1 sm:ml-auto sm:w-80">{@render lines(figured, total, null)}</div></div>
     {/if}
     <div class="bg-card sticky bottom-0 pb-[env(safe-area-inset-bottom)] font-semibold">
-      <div class="bg-muted/50 flex h-11 items-center justify-between gap-3 border-t px-4 md:px-6">
+      <div class="bg-muted/50 flex min-h-11 items-center justify-between gap-3 border-t px-4 py-1 md:px-6">
         <span class="min-w-0 truncate">Total <span class="text-muted-foreground num ml-2 font-normal">{count(visible.length, "thing")}</span></span>
-        <Money value={total.price.amount} currency={data.show} tone="plain" class="whitespace-nowrap" />
+        <span class="text-right whitespace-nowrap">
+          <Money value={total.price.amount} currency={data.show} tone="plain" class="block" />
+          {#if second}<SecondTotal value={second.price.amount} currency={db.ledger.second!} />{/if}
+        </span>
       </div>
     </div>
   {/if}
@@ -242,6 +248,7 @@
             <dt class="text-muted-foreground">{LABEL[k]}</dt>
             <dd class="text-right leading-5">
               <Money value={total[k].amount} currency={data.show} tone={TONE[k]} class="block font-semibold" />
+              {#if second}<SecondTotal value={second[k].amount} currency={db.ledger.second!} />{/if}
               <span class="num text-muted-foreground block text-xs empty:hidden">{@render detail(k, total, null)}</span>
             </dd>
           </div>

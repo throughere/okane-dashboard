@@ -11,6 +11,7 @@
   import BankLogo from "#lib/components/app/bank-logo.svelte";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
   import ColumnSearch from "#lib/components/app/column-search.svelte";
+  import SecondTotal from "#lib/components/app/second-total.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
   import Money from "#lib/components/app/money.svelte";
@@ -81,6 +82,7 @@
     }),
   );
   const sum = $derived(total(visible));
+  const second = $derived(data.second && total(data.second.items.filter((r) => visible.some((v) => v.id === r.id))));
 
   const setCurrency = (code: string) => {
     const p = hash.copy();
@@ -106,6 +108,11 @@
 
 {#snippet actions()}
   <Button size="sm" class="gap-1.5" onclick={() => (adding = true)}><PlusIcon class="size-4" /> Payment</Button>
+{/snippet}
+
+{#snippet summed(k: "month" | "year", whole = false)}
+  <Money value={sum[k]} currency={data.show} {whole} class="block" />
+  {#if second}<SecondTotal value={second[k]} currency={db.ledger.second!} {whole} />{/if}
 {/snippet}
 
 {#snippet widths()}
@@ -179,8 +186,8 @@
               <th scope="row" class="pl-4 text-left font-semibold">Total</th>
               <td class="num text-muted-foreground font-normal">{count(visible.length, "payment")}</td>
               <td></td><td></td><td></td><td></td>
-              <td class="text-right whitespace-nowrap"><Money value={sum.month} currency={data.show} whole={fit.whole} /></td>
-              <td class="pr-4 text-right whitespace-nowrap"><Money value={sum.year} currency={data.show} whole={fit.whole} /></td>
+              <td class="py-1 text-right whitespace-nowrap">{@render summed("month", fit.whole)}</td>
+              <td class="py-1 pr-4 text-right whitespace-nowrap">{@render summed("year", fit.whole)}</td>
             </tr>
           </tfoot>
         </table>

@@ -258,6 +258,7 @@ export type WidgetData = {
   totals: Totals | null;
   compare: Totals | null;
   currency: number;
+  second?: { currency: number; totals: Totals };
   rangeLabel: string;
   missingRates: boolean;
 };
@@ -360,6 +361,13 @@ function previousWholeWindow(from: string | null, to: string | null, mode: "prev
 }
 
 export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec, boardCurrency: number = l.currency): WidgetData {
+  const data = report(l, saved, inherited, boardCurrency), second = l.second;
+  if (saved.chart !== "stat" || saved.metric === "count" || second == null || second === data.currency) return data;
+  const { totals, missingRates } = report(l, { ...saved, display: { ...saved.display, currency: second } }, inherited, second);
+  return totals && !missingRates ? { ...data, second: { currency: second, totals } } : data;
+}
+
+function report(l: Ledger, saved: ReportConfig, inherited: RangeSpec | undefined, boardCurrency: number): WidgetData {
   const today = l.today;
   const currency = shownCurrency(saved, boardCurrency);
   const config = { ...saved, display: { ...saved.display, currency } };

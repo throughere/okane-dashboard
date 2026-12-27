@@ -35,7 +35,9 @@
 
   ModuleRegistry.registerModules([CellStyleModule, ClientSideRowModelModule, ColumnApiModule, ColumnAutoSizeModule, PinnedRowModule, RenderApiModule, RowApiModule, ScrollApiModule]);
 
-  type Total = { id: "total"; transactions: number; skipped: number; missing: number; income: number; expense: number; own: { currency: number; income: number; expense: number }[] };
+  type Sums = { income: number; expense: number };
+  type InCurrency = Sums & { currency: number };
+  type Total = Sums & { id: "total"; transactions: number; skipped: number; missing: number; own: InCurrency[]; second: InCurrency | null };
   type Line = ListRow | Total;
 
   let {
@@ -99,10 +101,13 @@
     return JSON.stringify({ ...px, date: Math.min(roomFor(ranges, px.date), px.date + spare) });
   });
 
+  const foot = $derived(totals.second ? 52 : 42);
   const n = (v: number) => v.toLocaleString("en-GB");
-  const sum = (v: number, own: (o: Total["own"][number]) => number, label = "") => {
-    const exact = totals.own.filter((o) => own(o)).map((o) => formatMoney(own(o), o.currency)).join("\n");
-    return `<span class="okane-num ${tint(v)}" title="${exact}">${label && !compact ? `<span class="okane-label">${label}</span>` : ""}${formatMoney(v, show)}</span>`;
+  const sum = (of: (s: Sums) => number, label = "") => {
+    const v = of(totals), { second } = totals;
+    const exact = totals.own.filter((o) => of(o)).map((o) => formatMoney(of(o), o.currency)).join("\n");
+    const main = `<span class="okane-num ${tint(v)}" title="${exact}">${label && !compact ? `<span class="okane-label">${label}</span>` : ""}${formatMoney(v, show)}</span>`;
+    return second ? `<span class="okane-two">${main}<span class="okane-num okane-second">${formatMoney(of(second), second.currency)}</span></span>` : main;
   };
   const counted = () => {
     const all = count(totals.transactions, "transaction");
@@ -114,9 +119,9 @@
   const TOTAL: Record<ColumnId, () => string> = {
     date: () => "Total",
     description: counted,
-    category: () => sum(totals.income, (o) => o.income, "In"),
-    account: () => sum(totals.expense, (o) => o.expense, "Out"),
-    amount: () => sum(totals.income + totals.expense, (o) => o.income + o.expense),
+    category: () => sum((s) => s.income, "In"),
+    account: () => sum((s) => s.expense, "Out"),
+    amount: () => sum((s) => s.income + s.expense),
   };
 
   type Cell = ICellRendererParams<Line, string | null> & { data: ListRow };
@@ -346,7 +351,7 @@
     animateRows: false,
     enableCellTextSelection: true,
     getRowId: ({ data }) => data.id,
-    getRowHeight: ({ data }) => (isTotal(data) ? 43 : 40),
+    getRowHeight: ({ data }) => (isTotal(data) ? foot + 1 : 40),
     onGridSizeChanged: (e) => (width = e.clientWidth),
     onBodyScroll: () => onscroll?.(),
     onCellClicked: (e) => {
@@ -411,7 +416,7 @@
 
 <svelte:window {onkeydown} />
 
-<div bind:this={host} class="okane-grid h-full w-full"></div>
+<div bind:this={host} class="okane-grid h-full w-full" style:--foot="{foot}px"></div>
 
 <style>
   .okane-grid :global(.ag-row) {
@@ -589,7 +594,7 @@
     font-weight: 600;
   }
   .okane-grid :global(.ag-row-pinned .ag-cell) {
-    line-height: 42px;
+    line-height: var(--foot);
   }
   .okane-grid :global(.ag-row-pinned .okane-pick:hover) {
     background: none;
@@ -597,7 +602,7 @@
   .okane-grid :global(.okane-count) {
     display: flex;
     flex-wrap: wrap;
-    height: 42px;
+    height: var(--foot);
     overflow: hidden;
     color: var(--muted-foreground);
     font-weight: 400;
@@ -609,6 +614,19 @@
   }
   .okane-grid :global(.okane-count > span[data-missing]) {
     flex: 1 1 3rem;
+  }
+  .okane-grid :global(.okane-two) {
+    display: inline-grid;
+    align-content: center;
+    justify-items: end;
+    height: var(--foot);
+    line-height: 1.2;
+    vertical-align: top;
+  }
+  .okane-grid :global(.okane-second) {
+    color: var(--muted-foreground);
+    font-size: 13px;
+    font-weight: 400;
   }
   .okane-grid :global(.okane-label) {
     margin-right: 0.5rem;

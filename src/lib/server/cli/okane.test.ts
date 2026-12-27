@@ -287,13 +287,13 @@ describe("changes", () => {
 
   test("date format", async () => {
     await okane("settings", "set", "--date-format", "dd.mm.yyyy");
-    expect(await json("settings")).toEqual({ currency: "UAH", dateFormat: "DD.MM.YYYY" });
+    expect(await json("settings")).toEqual({ currency: "UAH", secondCurrency: null, dateFormat: "DD.MM.YYYY" });
     expect(await refused("settings", "set", "--date-format", "YY")).toStartWith("--date-format can be YYYY.MM.DD");
     await okane("dashboards", "add", "Trips");
     await okane("dashboards", "set", "Trips", "--currency", "USD");
     await okane("dashboards", "add", "Home");
-    await okane("settings", "set", "--currency", "eur");
-    expect(await json("settings")).toEqual({ currency: "EUR", dateFormat: "DD.MM.YYYY" });
+    await okane("settings", "set", "--currency", "eur", "--second-currency", "czk");
+    expect(await json("settings")).toEqual({ currency: "EUR", secondCurrency: "CZK", dateFormat: "DD.MM.YYYY" });
     expect((await json("dashboards")).map((d: { currency: string }) => d.currency)).toEqual(["USD", "EUR"]);
     expect((await json("overview")).currency).toBe("EUR");
     expect(await refused("settings", "set", "--currency", "AMD")).toBe("No exchange rates for AMD");

@@ -10,6 +10,7 @@
     importedAt: string | null;
     money: { currency: number; income: number; expense: number; net: number }[];
     own?: { currency: number; net: number } | null;
+    second?: { currency: number; income: number; expense: number; net: number } | null;
   };
 
   type Sum = "income" | "expense" | "net";
@@ -21,6 +22,7 @@
     const written = (what: Sum, whole: boolean) =>
       [...rows, total].flatMap((f) => [
         ...f.money.map((m) => formatMoney(m[what], m.currency, whole)),
+        ...(f.second ? [formatMoney(f.second[what], f.second.currency, whole)] : []),
         ...(f.own && what === "net" ? [formatMoney(f.own.net, f.own.currency, whole)] : []),
       ]);
     const fit = fitColumns(width, GROUPS, 3, (k, whole) => {
@@ -38,6 +40,7 @@
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import Money from "#lib/components/app/money.svelte";
+  import SecondTotal from "#lib/components/app/second-total.svelte";
   import { showDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { fileDrop } from "./file-drop.svelte.ts";
 
@@ -99,7 +102,8 @@
   {:else}
     <span class="text-muted-foreground font-normal">—</span>
   {/each}
-  {#if k === "net" && f.own}<span class="num text-muted-foreground block text-xs leading-tight font-normal">{formatMoney(f.own.net, f.own.currency, fit.whole)}</span>{/if}
+  {#if k === "net" && f.own}<SecondTotal value={f.own.net} currency={f.own.currency} whole={fit.whole} />{/if}
+  {#if f.second}<SecondTotal value={f.second[k]} currency={f.second.currency} whole={fit.whole} />{/if}
 {/snippet}
 
 {#snippet figures(f: Figures, link: string | undefined, pending: boolean)}

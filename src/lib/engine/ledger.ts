@@ -67,6 +67,7 @@ export type Ledger = {
   settings: Settings | null;
   dateFormat: DateFormat;
   currency: number;
+  second: number | null;
 };
 
 export type LedgerOptions = { computed?: Map<string, Computed>; before?: Ledger | null };
@@ -115,6 +116,7 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
   const widgets = sorted(d.widget);
   const settings = sorted(d.settings)[0] ?? null;
   const chosen = settings?.body.dateFormat;
+  const currency = mainCurrency(d, settings?.body.currency), second = settings?.body.secondCurrency;
   const rest = {
     docs: d,
     rates: store.rates,
@@ -129,7 +131,8 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
     photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
     settings,
     dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
-    currency: mainCurrency(d, settings?.body.currency),
+    currency,
+    second: second != null && second !== currency && isDisplayCurrency(second) ? second : null,
   };
   const { before } = opts;
   if (before && before.rates === store.rates && SHAPES.every((k) => before.docs[k] === d[k])) return { ...before, ...rest };
