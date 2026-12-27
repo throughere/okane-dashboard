@@ -9,6 +9,7 @@
   import Money from "#lib/components/app/money.svelte";
   import { formatMoney } from "#lib/currency.ts";
   import type { ListRow } from "#lib/engine/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import type { Found } from "./filters.svelte.ts";
 
   let {
@@ -78,7 +79,7 @@
 <div class="bg-card sticky bottom-0 mt-auto">
   <div class="bg-muted/50 num border-t px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-[0.9375rem] md:px-6">
     <div class="flex items-center gap-4 whitespace-nowrap max-[24rem]:gap-2">
-      <span class="min-w-0 truncate font-semibold">Total <span class="text-muted-foreground ml-2 font-normal">{count(t.transactions, "transaction")}{#if t.skipped}<span class="max-sm:hidden">{` · ${t.skipped.toLocaleString("en-GB")} left out`}</span>{/if}</span></span>
+      <span class="min-w-0 truncate font-semibold">Total <span class="text-muted-foreground ml-2 font-normal">{count(t.transactions, "transaction")}{#if t.skipped}<span class="max-sm:hidden">{` · ${formatNumber(t.skipped)} left out`}</span>{/if}</span></span>
       <span class="flex h-6 min-w-0 flex-1 flex-wrap justify-end overflow-hidden">
         <span class="h-6 w-px"></span>
         {#if t.income && t.expense}
@@ -93,6 +94,6 @@
         {#if t.second}<SecondTotal value={t.second.income + t.second.expense} currency={t.second.currency} />{/if}
       </span>
     </div>
-    {#if t.missing}<div class="text-muted-foreground text-xs">{t.missing.toLocaleString("en-GB")} without an exchange rate</div>{/if}
+    {#if t.missing}<div class="text-muted-foreground text-xs">{formatNumber(t.missing)} without an exchange rate</div>{/if}
   </div>
 </div>

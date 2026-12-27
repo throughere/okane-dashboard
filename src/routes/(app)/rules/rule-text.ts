@@ -1,4 +1,5 @@
 import { PROVIDER_LABELS, type rules } from "#lib/engine/pages.ts";
+import { swapPoint } from "#lib/numbers.ts";
 
 export type RulesPage = ReturnType<typeof rules>;
 export type Rule = RulesPage["rules"][number];
@@ -8,7 +9,7 @@ function conditionText(data: RulesPage, c: Condition): { what: string; value: st
   if (c.field === "direction") return { what: c.op === "not_equals" ? "Not" : "", value: c.value === "in" ? "Money in" : "Money out" };
   const field = data.fields.find((f) => f.id === c.field)?.label.replace(" (MCC)", "") ?? c.field;
   const op = data.ops.find((o) => o.id === c.op)?.label ?? c.op;
-  const value = c.field === "provider" ? (PROVIDER_LABELS[c.value] ?? c.value) : c.field === "amount" ? c.value.replace(/^-/, "−") : c.value;
+  const value = c.field === "provider" ? (PROVIDER_LABELS[c.value] ?? c.value) : c.field === "amount" ? swapPoint(c.value).replace(/^-/, "−") : c.value;
   return { what: `${field} ${op}`, value };
 }
 

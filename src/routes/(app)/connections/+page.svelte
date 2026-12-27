@@ -25,7 +25,8 @@
   import { Action } from "#lib/client/action.svelte.ts";
   import { commitPlan } from "#lib/client/plan.ts";
   import { createConnection, ensureCashConnection, newConnectionName, newId } from "#lib/client/commands/index.ts";
-  import { pendingMirrorChanges, PROVIDERS, statementFormat, type Plan } from "#lib/bank/index.ts";
+  import { banksFor, pendingMirrorChanges, statementFormat, type Plan } from "#lib/bank/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import ConnectionEditor, { plain, type Connection } from "./connection-editor.svelte";
   import { fileDrop } from "./file-drop.svelte.ts";
   import FiguresTable, { fitFigures } from "./figures-table.svelte";
@@ -51,7 +52,8 @@
   let editingId = $state<string | null>(null);
   const editing = $derived(data.connections.find((c) => c.id === editingId) ?? null);
   let adding = $state(false);
-  let provider = $state<string>(PROVIDERS[0].id);
+  const banks = $derived(banksFor(db.ledger.country));
+  let provider = $state("");
   let label = $state("");
   let newConnection = newId();
 
@@ -81,6 +83,7 @@
     act.reset();
     newConnection = newId();
     label = "";
+    provider = db.ledger.country ? banks[0].id : "";
     adding = true;
   }
 
@@ -111,7 +114,7 @@
   {#if waiting !== 0 || db.ledger.accounts.some((a) => isMirror(a.body.externalId))}
     <Button size="sm" variant="outline" class="gap-1.5" title={waiting ? `${count(waiting, "change")} to approve` : undefined} disabled={act.pending} onclick={openMirrors}>
       <LayersIcon class="size-4" />Update jars and bonds
-      {#if waiting}<span class="bg-primary text-primary-foreground num -mr-1 rounded-full px-1.5 text-xs leading-5">{waiting.toLocaleString("en-GB")}</span>{/if}
+      {#if waiting}<span class="bg-primary text-primary-foreground num -mr-1 rounded-full px-1.5 text-xs leading-5">{formatNumber(waiting)}</span>{/if}
     </Button>
   {/if}
 {/snippet}
@@ -142,7 +145,7 @@
       {#if fileDrop.over === c.id}
         <span class="truncate text-xs font-medium">Drop to import</span>
       {:else if narrow}
-        <span class="text-muted-foreground num truncate text-xs">{c.transactions.toLocaleString("en-GB")}{c.transactions === 1 ? " transaction" : " transactions"}</span>
+        <span class="text-muted-foreground num truncate text-xs">{formatNumber(c.transactions)}{c.transactions === 1 ? " transaction" : " transactions"}</span>
       {:else if c.accounts.length}
         <span class="text-muted-foreground truncate text-xs">{count(c.accounts.length, "account")}</span>
       {/if}
@@ -177,10 +180,10 @@
 
 <Popup bind:open={adding} title="New connection" error={act.error} busy={act.pending} onsubmit={create}>
   <Field label="Bank" for="n-provider">
-    <AppSelect id="n-provider" bind:value={provider} options={PROVIDERS.map((p) => ({ value: p.id, label: p.label, bank: p.id }))} />
+    <AppSelect id="n-provider" bind:value={provider} options={banks.map((p) => ({ value: p.id, label: p.label, bank: p.id }))} />
   </Field>
   <Field label="Name" for="n-label">
-    <Input id="n-label" bind:value={label} placeholder={newConnectionName(db.ledger, provider)} autocomplete="off" oninput={() => act.reset()} />
+    <Input id="n-label" bind:value={label} placeholder={provider && newConnectionName(db.ledger, provider)} autocomplete="off" oninput={() => act.reset()} />
   </Field>
   {#snippet footer()}
     <Button variant="ghost" disabled={act.pending} onclick={() => (adding = false)}>Cancel</Button>

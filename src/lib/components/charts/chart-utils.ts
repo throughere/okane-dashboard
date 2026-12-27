@@ -1,4 +1,5 @@
 import { formatMoney, fromMinor } from "#lib/currency.ts";
+import { formatNumber, localised } from "#lib/numbers.ts";
 
 export const SERIES = [
   "var(--series-1)",
@@ -121,7 +122,7 @@ function compact(value: number, digits: (n: number, unit: string) => number): st
     i--;
     n = at();
   }
-  return `${value < 0 && Number(n) ? "−" : ""}${UNITS[i][1] || !Number(n) ? Number(n) : n}${UNITS[i][1]}`;
+  return localised(`${value < 0 && Number(n) ? "−" : ""}${UNITS[i][1] || !Number(n) ? Number(n) : n}${UNITS[i][1]}`);
 }
 
 function withSymbol(text: string, currency: number): string {
@@ -136,7 +137,7 @@ export const compactMoney = (minor: number, currency: number, digits = 1) =>
 
 export function moneyText(currency: number, isCount = false, minus = false, plain = false) {
   const real = (v: number) => (minus && v ? -v : v);
-  const full = (v: number) => (isCount ? v.toLocaleString("en-GB") : formatMoney(real(v), currency));
+  const full = (v: number) => (isCount ? formatNumber(v) : formatMoney(real(v), currency));
   const short = (v: number) => (isCount ? compactCount(v) : compactMoney(real(v), currency));
   const ink = (v: number) => (isCount || plain || !v ? undefined : real(v) > 0 ? "var(--viz-income)" : "var(--viz-expense)");
   return { full, short, figure: (v: number) => ({ value: full(v), short: short(v), ink: ink(v) }) };

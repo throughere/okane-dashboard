@@ -26,6 +26,7 @@
   import TransactionsGrid from "#lib/components/transactions-grid.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { bankHref, bundleDaily, NO_CATEGORY, pages, type ListRow } from "#lib/engine/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import CashDialog from "./cash-dialog.svelte";
   import FilterBar from "./filter-bar.svelte";
   import PhoneFilters from "./phone-filters.svelte";
@@ -142,7 +143,7 @@
   </Button>
   {#if uncategorised && !filtered}
     <Button variant="outline" size="sm" class="shrink-0 gap-1.5" aria-label="Categorise {uncategorised}" onclick={() => (categorising = true)}>
-      <TagsIcon class="size-3.5 min-[24rem]:max-sm:hidden" /> <span class="max-[24rem]:hidden">Categorise</span><span class="bg-muted num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs">{uncategorised.toLocaleString("en-GB")}</span>
+      <TagsIcon class="size-3.5 min-[24rem]:max-sm:hidden" /> <span class="max-[24rem]:hidden">Categorise</span><span class="bg-muted num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs">{formatNumber(uncategorised)}</span>
     </Button>
   {/if}
   {#if active && !data.drill}

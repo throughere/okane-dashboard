@@ -1,8 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { data as db } from "#lib/client/store.svelte.ts";
   import BarRow from "#lib/components/app/bar-row.svelte";
   import WidgetBody from "#lib/components/app/widget-body.svelte";
   import HeatmapChart from "#lib/components/charts/heatmap-chart.svelte";
+  import { weekPlace } from "#lib/dates.ts";
   import type { ReportConfig, WidgetData } from "#lib/engine/widgets.ts";
 
   let { config, data }: { config: ReportConfig; data: WidgetData } = $props();
@@ -41,7 +43,7 @@
   function lastWeeks(all: Row[]): Row[] {
     const last = all.reduce((a, r) => (r.key > a ? r.key : a), "");
     const from = new Date(`${last}T00:00:00Z`);
-    from.setUTCDate(from.getUTCDate() - ((from.getUTCDay() + 6) % 7) - (weeks - 1) * 7);
+    from.setUTCDate(from.getUTCDate() - weekPlace(from.getUTCDay(), db.weekStart) - (weeks - 1) * 7);
     const first = from.toISOString().slice(0, 10);
     const start: Row = { key: first, label: "", value: 0, income: 0, expense: 0, count: 0 };
     return [...(all.some((r) => r.key === first) ? [] : [start]), ...all.filter((r) => r.key >= first)];

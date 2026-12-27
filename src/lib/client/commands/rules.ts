@@ -3,6 +3,7 @@ import { adds, after, compileConditions, conditionProblem, ruleRunner, type Cand
 import { ruleOrder, ruleRow, type Ledger, type Rule, type Tx } from "#lib/engine/ledger.ts";
 import type { Bodies } from "#lib/engine/model.ts";
 import { change, fail, int, ledgerOf, none, now, patch, put, text, uuid, type Change, type Source } from "./util.ts";
+import { formatNumber } from "#lib/numbers.ts";
 
 export type RuleInput = {
   name: unknown;
@@ -102,7 +103,7 @@ export function deleteRule(s: Source, input: { id: unknown }): Change {
 export function applyRules(s: Source): Change {
   const l = ledgerOf(s);
   const { matched, total } = matchedWith(l, l.rules);
-  return none(`Rules match ${matched.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} transactions`);
+  return none(`Rules match ${formatNumber(matched)} of ${formatNumber(total)} transactions`);
 }
 
 type Preview = Pick<RuleInput, "conditions" | "match" | "priority" | "setCategory" | "setDescription" | "setExcluded"> & { id?: string };

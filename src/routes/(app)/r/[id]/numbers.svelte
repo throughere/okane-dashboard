@@ -3,6 +3,7 @@
   import { HOLDERS } from "#lib/drill.ts";
   import { pickMetric } from "#lib/stat.ts";
   import type { ReportConfig, WidgetData } from "#lib/engine/widgets.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let {
     data,
@@ -30,13 +31,13 @@
 </script>
 
 {#snippet amounts(r: { count: number; income: number; expense: number; value: number }, plain: "auto" | "plain")}
-  {#if !isCount}<td class="num {cell} @max-[26rem]:hidden">{r.count.toLocaleString("en-GB")}</td>{/if}
+  {#if !isCount}<td class="num {cell} @max-[26rem]:hidden">{formatNumber(r.count)}</td>{/if}
   {#if flows}
     <td class="{cell} @max-2xl:hidden"><Money value={r.income} currency={data.currency} /></td>
     <td class="{cell} @max-2xl:hidden"><Money value={r.expense} currency={data.currency} /></td>
   {/if}
   <td class="{cell} pr-4">
-    {#if isCount}<span class="num">{r.value.toLocaleString("en-GB")}</span>{:else}<Money value={r.value} currency={data.currency} tone={plain} />{/if}
+    {#if isCount}<span class="num">{formatNumber(r.value)}</span>{:else}<Money value={r.value} currency={data.currency} tone={plain} />{/if}
   </td>
 {/snippet}
 

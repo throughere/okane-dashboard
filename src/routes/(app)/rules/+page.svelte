@@ -24,6 +24,7 @@
   import { NO_CATEGORY, pages } from "#lib/engine/index.ts";
   import { hasWords } from "#lib/fold.ts";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import RulePopup from "./rule-popup.svelte";
   import { thenText, whenParts, whenText, type Rule } from "./rule-text.ts";
 
@@ -108,7 +109,7 @@
   <Segmented label="Show" items={views} bind:value={view} onchange={() => kept.clear()} />
   {#if data.unmatched}
     <a href="/transactions#category={NO_CATEGORY}" class="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[0.9375rem] max-sm:hidden">
-      {data.unmatched.toLocaleString("en-GB")} uncategorised <ArrowRightIcon class="size-3.5" />
+      {formatNumber(data.unmatched)} uncategorised <ArrowRightIcon class="size-3.5" />
     </a>
   {/if}
 {/snippet}
@@ -119,7 +120,7 @@
 
 {#snippet amount(r: Rule, cls: string)}
   {#if r.matched}
-    <a href={drillHref({ label: r.name, rule: r.id, counted: true })} title="Show these transactions" class="{cls} focus-visible:ring-ring -mr-1 rounded-sm px-1 outline-none underline-offset-4 hover:underline focus-visible:ring-2">{r.matched.toLocaleString("en-GB")}</a>
+    <a href={drillHref({ label: r.name, rule: r.id, counted: true })} title="Show these transactions" class="{cls} focus-visible:ring-ring -mr-1 rounded-sm px-1 outline-none underline-offset-4 hover:underline focus-visible:ring-2">{formatNumber(r.matched)}</a>
   {:else}
     <span class="{cls} text-muted-foreground">0</span>
   {/if}
@@ -168,7 +169,7 @@
     <div class="bg-card sticky bottom-0 mt-auto pb-[env(safe-area-inset-bottom)] text-[0.9375rem] font-semibold">
       <div class="bg-muted/50 num flex h-11 items-center justify-between border-t px-4 md:px-6">
         <span>Total <span class="text-muted-foreground ml-2 font-normal">{count(visible.length, "rule")}</span></span>
-        <span>{matched.toLocaleString("en-GB")}</span>
+        <span>{formatNumber(matched)}</span>
       </div>
     </div>
   </div>
@@ -220,7 +221,7 @@
             <td class="{CELL} {ordered ? 'col-span-3' : 'col-span-2'}"><span class="w-[3.75rem] shrink-0 text-center">Total</span></td>
             <td class="{CELL} text-muted-foreground font-normal">{count(visible.length, "rule")}</td>
             <td></td>
-            <td class="{CELL} justify-end pr-4">{matched.toLocaleString("en-GB")}</td>
+            <td class="{CELL} justify-end pr-4">{formatNumber(matched)}</td>
           </tr>
         </tfoot>
       </table>

@@ -3,6 +3,7 @@
   import Money from "./money.svelte";
   import { formatMoney } from "#lib/currency.ts";
   import { compactCount, compactMoney, percent } from "#lib/components/charts/chart-utils.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let {
     label,
@@ -57,7 +58,7 @@
     {#if value}<span class="block h-full min-w-1 rounded-full" style="width: {of(value)}%; background: {fill}"></span>{/if}
     {#if prev}
       <span class="bg-foreground/55 absolute -top-1 -bottom-1 w-[2px] -translate-x-1/2 rounded-full" style="left: {of(prev)}%"
-        title="{versus()}: {isCount ? prev.toLocaleString('en-GB') : formatMoney(prev, currency)}"></span>
+        title="{versus()}: {isCount ? formatNumber(prev) : formatMoney(prev, currency)}"></span>
     {/if}
   </span>
   {#if side}
@@ -66,7 +67,7 @@
     </span>
   {/if}
   <span class="text-right text-[0.9375rem]">
-    {#if isCount}<span class="num">{small ? compactCount(value) : value.toLocaleString("en-GB")}</span>{:else}<Money {value} {currency} {tone} text={small ? compactMoney(value, currency) : undefined} />{/if}
+    {#if isCount}<span class="num">{small ? compactCount(value) : formatNumber(value)}</span>{:else}<Money {value} {currency} {tone} text={small ? compactMoney(value, currency) : undefined} />{/if}
   </span>
 {/snippet}
 

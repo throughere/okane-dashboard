@@ -14,6 +14,7 @@
   import { localDay } from "#lib/time.ts";
   import { accountOf, belongsTo, planImport, previewStatements, sameName, type AccountDraft, type ImportPlan, type PreviewCounts, type PreviewStatus, type Statement } from "#lib/bank/index.ts";
   import type { Tx } from "#lib/engine/ledger.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import PreviewDialog, { FOCUS, showPreview } from "./preview-dialog.svelte";
   import PreviewTable from "./preview-table.svelte";
 
@@ -80,7 +81,6 @@
   let opened = $state<number | null>(null);
   const openFile = $derived(opened != null && !picks[opened] ? opened : null);
 
-  const number = (n: number) => n.toLocaleString("en-GB");
   const lookOf = (category: string | null) => db.ledger.categoryByName.get(category ?? "")?.body;
 
   const filesOf = (id: string) => picks.filter((p) => p === id).length;
@@ -275,7 +275,7 @@
     if (busy) return "Importing…";
     if (!plan || !changes || waiting.length) return "Import";
     const add = plan.added ? `Import ${count(plan.added, "transaction")}` : "";
-    if (plan.removed) return add ? `${add}, delete ${number(plan.removed)}` : `Delete ${count(plan.removed, "transaction")}`;
+    if (plan.removed) return add ? `${add}, delete ${formatNumber(plan.removed)}` : `Delete ${count(plan.removed, "transaction")}`;
     return add || "Save account names";
   });
 </script>

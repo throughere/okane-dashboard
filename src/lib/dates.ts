@@ -20,3 +20,19 @@ export function formatRange(from: string, to: string, format: DateFormat): strin
   const yearFirst = format.startsWith("YYYY");
   return `${formatDate(from, yearFirst ? format : bare)} – ${formatDate(to, yearFirst ? bare : format)}`;
 }
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export const WEEK_STARTS = [1, 0, 6] as const;
+
+export type WeekStart = (typeof WEEK_STARTS)[number];
+
+export const DEFAULT_WEEK_START: WeekStart = 1;
+
+export const isWeekStart = (v: unknown): v is WeekStart => WEEK_STARTS.includes(v as WeekStart);
+
+export const weekdayName = (day: number) => WEEKDAYS[day % 7];
+
+export const shortWeekday = (day: number) => weekdayName(day).slice(0, 3);
+
+export const weekPlace = (day: number, start: WeekStart) => (day - start + 7) % 7;

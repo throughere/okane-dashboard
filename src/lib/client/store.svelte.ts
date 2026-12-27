@@ -4,6 +4,7 @@ import { api as defaultApi, Conflict, NotFound, ReloadRequired, type Api, type M
 import { decode, encode, HEAVY, metaOf, openBody, writeState, type Put } from "./codec.ts";
 import { keys as defaultKeys, type Keys } from "./keys.svelte.ts";
 import type { Change } from "./commands/util.ts";
+import { useNumberFormat } from "#lib/numbers.ts";
 import { localDay } from "#lib/time.ts";
 
 export const ORDER: Kind[] = [
@@ -64,6 +65,8 @@ export class DataStore {
   #built: Ledger | null = null;
   ledger: Ledger = $derived.by(() => (this.#built = buildLedger(this.store, { before: this.#built })));
   dateFormat = $derived(this.ledger.dateFormat);
+  numberFormat = $derived(this.ledger.numberFormat);
+  weekStart = $derived(this.ledger.weekStart);
 
   #api: Api;
   #keys: Keys;
@@ -365,3 +368,5 @@ export class DataStore {
 }
 
 export const data = new DataStore();
+
+useNumberFormat(() => data.numberFormat);

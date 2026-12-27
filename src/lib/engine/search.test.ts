@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createConnection, put, setCategory, type Change } from "#lib/client/commands/index.ts";
 import type { Put } from "#lib/client/codec.ts";
+import { DEFAULT_NUMBER_FORMAT, useNumberFormat } from "#lib/numbers.ts";
 import { buildLedger } from "./ledger.ts";
 import type { Docs } from "./model.ts";
 import { searchTransactions, transactionRows, transactions } from "./pages.ts";
@@ -92,6 +93,15 @@ test("the amount search knows figures and currencies, and nothing else", () => {
   for (const text of ["₴5 000", "5000 uah", "+5,000.00", "₴5.000,00", "5000,0"]) expect([text, by(text)]).toEqual([text, ["Employer"]]);
   for (const text of ["?!", ">20", "abc 1", "1.3.0", "5000 eur"]) expect([text, by(text)]).toEqual([text, []]);
   expect(by("+")).toEqual(["Employer"]);
+});
+
+test("the amount search finds figures the way they are shown", () => {
+  useNumberFormat(() => "1.234,56");
+  try {
+    for (const text of ["5.000", "5.000,00", "5000,0", "₴5 000"]) expect([text, names(new URLSearchParams({ qm: text }).toString())]).toEqual([text, ["Employer"]]);
+  } finally {
+    useNumberFormat(() => DEFAULT_NUMBER_FORMAT);
+  }
 });
 
 test("amounts are compared in the shown currency and marks add up", () => {

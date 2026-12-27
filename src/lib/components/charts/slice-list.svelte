@@ -1,6 +1,7 @@
 <script lang="ts">
   import Money from "#lib/components/app/money.svelte";
   import { formatMoney } from "#lib/currency.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import { compactCount, compactMoney, percent, sliceColour, widest, type Slice } from "./chart-utils.ts";
 
   let {
@@ -23,7 +24,7 @@
 
   let W = $state(0);
 
-  const amount = (s: Slice) => (isCount ? s.size.toLocaleString("en-GB") : formatMoney(s.value, currency));
+  const amount = (s: Slice) => (isCount ? formatNumber(s.size) : formatMoney(s.value, currency));
   const columns = $derived(W >= 860 && slices.length > 3 ? 2 : 1);
   const room = $derived((W - (columns - 1) * 48) / columns - 20 - widest(slices.map(amount), 15) - 10);
   const shares = $derived(room - 48 >= Math.max(72, Math.min(120, widest(slices.map((s) => s.label), 15) + 2)));

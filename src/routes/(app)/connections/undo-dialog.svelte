@@ -6,6 +6,7 @@
   import { showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { planUndo, type Plan } from "#lib/bank/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import NothingDialog from "./nothing-dialog.svelte";
   import PreviewDialog, { FOCUS, showPreview } from "./preview-dialog.svelte";
   import PreviewTable, { STATUS } from "./preview-table.svelte";
@@ -64,7 +65,7 @@
                 <button type="button" aria-pressed={current} title={a.title} onclick={() => select(a.id)}
                   class="{FOCUS} grid min-h-13 w-full content-center px-3 py-1.5 text-left leading-5">
                   <span class="truncate font-medium">{a.title}</span>
-                  <span class="text-xs font-medium {STATUS.missing.text}">{a.after == null ? `Deleted with its ${count(a.rows.length, "transaction")}` : `${a.rows.length.toLocaleString("en-GB")} deleted`}</span>
+                  <span class="text-xs font-medium {STATUS.missing.text}">{a.after == null ? `Deleted with its ${count(a.rows.length, "transaction")}` : `${formatNumber(a.rows.length)} deleted`}</span>
                 </button>
               </td>
               <td class="num text-muted-foreground pl-3 text-right whitespace-nowrap max-sm:hidden xl:max-2xl:hidden">{formatMoney(a.before, a.currency)}</td>

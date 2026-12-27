@@ -1,11 +1,12 @@
 import { page } from "$app/state";
-import { plainNumber } from "#lib/currency.ts";
+import { typedNumber } from "#lib/currency.ts";
 import { filtersKey } from "#lib/client/filters-key.ts";
 import { gotoHash, hash } from "#lib/client/hash-params.svelte.ts";
 import type { Pick } from "#lib/components/app/period-picker.svelte";
 import { FIND_KEYS, MARKS, NO_CATEGORY, type Column, type pages } from "#lib/engine/index.ts";
 import { data as db } from "#lib/client/store.svelte.ts";
 import { parseDrill } from "#lib/drill.ts";
+import { formatNumber } from "#lib/numbers.ts";
 
 export type TxPage = ReturnType<typeof pages.transactions>;
 export type Found = ReturnType<typeof pages.searchTransactions>;
@@ -79,11 +80,11 @@ export const set = {
 };
 
 export const typedAmount = (v: string) => {
-  const n = plainNumber(v).replace(/^[-−]/, "");
+  const n = typedNumber(v).replace(/^[-−]/, "");
   return /^\d+(\.\d*)?$|^\.\d+$/.test(n) ? String(Number(n)) : "";
 };
 
-const short = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+const short = (n: number) => formatNumber(n, { maximumFractionDigits: 2 });
 
 export function moreLabel({ filter: f }: TxPage) {
   const amount = f.min != null && f.max != null ? `${short(Math.min(f.min, f.max))} – ${short(Math.max(f.min, f.max))}` : f.min != null ? `From ${short(f.min)}` : f.max != null ? `Up to ${short(f.max)}` : null;

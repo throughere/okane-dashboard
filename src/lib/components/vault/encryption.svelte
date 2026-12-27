@@ -25,6 +25,7 @@
   import { FormError, passwordRule } from "./form-error.svelte.ts";
   import { derive, vaultInfo } from "./session.ts";
   import { saved } from "#lib/client/saved.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import { GOAL, saveRecovery, startOpening, startSealing, unwrap, type Login } from "./switch.ts";
   import { migration } from "./migration.svelte.ts";
   import RecoveryKey from "./recovery-key.svelte";
@@ -65,7 +66,6 @@
   const confirmed = $derived(confirm.trim().toUpperCase() === lastGroup);
   const left = $derived(mode === "encrypting" ? migration.left("sealed") : mode === "decrypting" ? migration.left("readable") : 0);
   const pct = $derived(migration.total ? Math.min(100, Math.round((migration.done / migration.total) * 100)) : 0);
-  const n = (x: number) => x.toLocaleString("en-GB");
 
   function reset() {
     if (secret) wipe(secret);
@@ -231,7 +231,7 @@
     <div class="grid gap-2.5 p-4" role="status" aria-live="polite">
       <div class="flex items-baseline justify-between gap-4 text-sm">
         <span class="font-medium">{running === "sealed" ? "Encrypting your data" : "Turning encryption off"}</span>
-        <span class="text-muted-foreground num">{n(migration.done)} of {n(migration.total)}</span>
+        <span class="text-muted-foreground num">{formatNumber(migration.done)} of {formatNumber(migration.total)}</span>
       </div>
       <div class="bg-muted h-1.5 overflow-hidden rounded-full">
         <div class="bg-primary h-full rounded-full transition-[width] duration-300" style:width="{pct}%"></div>
@@ -250,7 +250,7 @@
     <div class="grid gap-4 p-4">
       <p class="text-sm">
         <span class="font-medium">{mode === "encrypting" ? "Turning encryption on is paused" : "Turning encryption off is paused"}</span>
-        <span class="text-muted-foreground">· {n(left)} left</span>
+        <span class="text-muted-foreground">· {formatNumber(left)} left</span>
       </p>
       <div class="flex flex-wrap gap-2">
         <Button onclick={resume} disabled={busy}>Continue</Button>

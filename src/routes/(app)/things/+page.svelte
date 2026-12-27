@@ -27,6 +27,7 @@
   import { hasWords } from "#lib/fold.ts";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
   import { fitColumns, roomFor } from "#lib/fit-columns.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import Photo from "./photo.svelte";
   import { Photos } from "./photos.svelte.ts";
   import ThingPopup from "./thing-popup.svelte";
@@ -62,7 +63,7 @@
   const columns = $derived<Column[]>(["name", "bought", ...sums]);
 
   const percent = (part: number, whole: number) => Math.round((part / whole - 1) * 100);
-  const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("en-GB")}%`;
+  const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatNumber(Math.abs(n))}%`;
   const known = (k: Sum, s: typeof all) => {
     const owned = s.price.count - s.sold.count;
     return k !== "sold" && s[k].count < owned ? `${s[k].count} of ${owned} · ` : "";
@@ -180,7 +181,7 @@
           <p class="flex flex-wrap items-baseline gap-x-2 text-xs leading-5">
             <span class="text-muted-foreground mr-auto">{LABEL[k]}</span>
             <span class="flex items-baseline gap-2 max-[22rem]:flex-wrap max-[22rem]:gap-x-1.5 max-[22rem]:gap-y-0">
-              <Money value={s[k].amount} currency={data.show} tone={TONE[k]} size="xs" />
+              <Money value={s[k].amount} currency={data.show} tone={TONE[k]} size="xs" whole={k === "current" || k === "used"} />
               {#if k !== "left"}<span class="num text-muted-foreground min-w-10 text-right max-[22rem]:min-w-0">{@render detail(k, s, one)}</span>{/if}
             </span>
           </p>

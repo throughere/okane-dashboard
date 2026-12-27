@@ -12,6 +12,7 @@
   import FilterButton from "#lib/components/app/filter-button.svelte";
   import * as Command from "#lib/components/ui/command/index.ts";
   import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import { bestFirst, EXACT, rank } from "#lib/options.ts";
 
   let {
@@ -78,7 +79,7 @@
 {/snippet}
 
 {#snippet number(n: number)}
-  <span class="num text-muted-foreground ml-auto pl-3 text-xs {n ? '' : 'opacity-50'}">{n.toLocaleString("en-GB")}</span>
+  <span class="num text-muted-foreground ml-auto pl-3 text-xs {n ? '' : 'opacity-50'}">{formatNumber(n)}</span>
 {/snippet}
 
 <Popover.Root bind:open>

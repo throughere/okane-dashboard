@@ -11,6 +11,7 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { showDay } from "#lib/client/dates.svelte.ts";
   import { radioKeys } from "#lib/client/radio-keys.ts";
+  import { data as db } from "#lib/client/store.svelte.ts";
   import { CHARTS, RANGE_PRESETS, WIDTHS, rangeKey } from "#lib/catalog.ts";
   import { canCompare, canDraw, canLimit, canRun, canSort, canSplit, groupsFor, isPaired, isPeriod, sortsFor, splitsFor } from "#lib/choices.ts";
   import { FILTER_FIELDS, live, type FilterCond, type FilterField } from "#lib/filters.ts";
@@ -136,7 +137,7 @@
 
   const LIMITS: Option[] = [{ value: "0", label: "Show all" }, ...[5, 8, 10, 12, 15, 20, 30].map((n) => ({ value: String(n), label: `Top ${n}` }))];
   const limits = $derived(c.limit && !LIMITS.some((o) => o.value === String(c.limit)) ? [...LIMITS, { value: String(c.limit), label: `Top ${c.limit}` }] : LIMITS);
-  const sorts = $derived(sortsFor(c).map((s) => ({ value: `${s.by}:${s.dir}`, label: s.label })));
+  const sorts = $derived(sortsFor(c, db.weekStart).map((s) => ({ value: `${s.by}:${s.dir}`, label: s.label })));
 
   const compares = $derived<Option[]>([
     { value: "none", label: "None" },

@@ -14,6 +14,7 @@
   import { drillHref } from "#lib/drill.ts";
   import { fold } from "#lib/fold.ts";
   import { EVERY, EVERY_LABEL, type Regular } from "#lib/engine/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let { regular, show, onclosed }: { regular: Regular; show: number; onclosed: () => void } = $props();
 
@@ -67,7 +68,7 @@
     {#if r.next}{@render fact("Next payment", showDay(r.next))}{/if}
     {@render fact("Last payment", showDay(r.last))}
     {@render fact("First payment", showDay(r.first))}
-    {@render fact("Payments", r.payments.length.toLocaleString("en-GB"))}
+    {@render fact("Payments", formatNumber(r.payments.length))}
     {#if payees.length > 1}
       <div class="flex justify-between gap-3 py-1">
         <dt class="text-muted-foreground">Payees</dt>

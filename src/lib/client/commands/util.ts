@@ -1,11 +1,12 @@
 import { parseLocal } from "#lib/time.ts";
-import { fromMinor, isKnownCurrency, plainNumber, toMinor } from "#lib/currency.ts";
+import { fromMinor, isKnownCurrency, toMinor, typedNumber } from "#lib/currency.ts";
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
 import type { Bodies, Doc, Docs, Kind, Store } from "#lib/engine/model.ts";
 import { isDay, isUuid } from "#lib/engine/clock.ts";
 import { version } from "#lib/docs/upgrade.ts";
 import { extOf, type Put } from "../codec.ts";
 import type { Plan } from "#lib/bank/plan.ts";
+import { formatNumber } from "#lib/numbers.ts";
 
 export type { Put };
 
@@ -110,7 +111,7 @@ export const text = (v: unknown) => (typeof v === "string" ? v.trim() : v == nul
 export function parseAmount(raw: string, code: number, field = "amount"): number {
   let minor: number;
   try {
-    minor = Number(toMinor(plainNumber(raw), code));
+    minor = Number(toMinor(typedNumber(raw), code));
   } catch {
     return fail("Enter an amount", field);
   }
@@ -136,8 +137,8 @@ export function int(v: unknown, key: string, opts: { fallback: number; min?: num
   if (s === "") return opts.fallback;
   const n = Number(s);
   if (!Number.isInteger(n)) fail(`${key} must be a whole number`, key.toLowerCase());
-  if (opts.min != null && n < opts.min) fail(`${key} can’t be less than ${opts.min.toLocaleString("en-GB")}`, key.toLowerCase());
-  if (opts.max != null && n > opts.max) fail(`${key} can’t be more than ${opts.max.toLocaleString("en-GB")}`, key.toLowerCase());
+  if (opts.min != null && n < opts.min) fail(`${key} can’t be less than ${formatNumber(opts.min)}`, key.toLowerCase());
+  if (opts.max != null && n > opts.max) fail(`${key} can’t be more than ${formatNumber(opts.max)}`, key.toLowerCase());
   return n;
 }
 

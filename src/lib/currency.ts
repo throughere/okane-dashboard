@@ -1,3 +1,5 @@
+import { localised, swapPoint } from "./numbers.ts";
+
 export const UAH = 980;
 export const USD = 840;
 export const EUR = 978;
@@ -85,6 +87,10 @@ function exponentFor(currency: number | string): number {
   return code == null ? 2 : currencyExponent(code);
 }
 
+export const typedNumber = (raw: string) => plainNumber(swapPoint(raw));
+
+export const typedMoney = (minor: number, code: number) => swapPoint(fromMinor(minor, code).toFixed(currencyExponent(code)));
+
 export function plainNumber(raw: string): string {
   const s = raw.replace(/[\s'’]/g, "");
   const comma = s.lastIndexOf(","), dot = s.lastIndexOf(".");
@@ -146,5 +152,5 @@ export function formatMoney(minor: number, code: number, whole = false): string 
 function write(value: number, code: number, exp: number): string {
   const f = formatter(code, exp);
   const text = f ? f.format(value) : `${value.toFixed(exp)} ${currencyAlpha(code)}`;
-  return text.replace("-", "−");
+  return localised(text.replace("-", "−"));
 }

@@ -15,6 +15,7 @@
   import CoinsIcon from "@lucide/svelte/icons/coins";
   import Converter from "./converter.svelte";
   import { currencyAlpha, currencyName, formatRate } from "#lib/currency.ts";
+  import { shortWeekday } from "#lib/dates.ts";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { hash, hashHref } from "#lib/client/hash-params.svelte.ts";
@@ -23,15 +24,16 @@
   import { Action } from "#lib/client/action.svelte.ts";
   import { api, ApiError, Unauthorized } from "#lib/client/api.ts";
   import { CommandError } from "#lib/client/commands/index.ts";
+  import { formatNumber, localised } from "#lib/numbers.ts";
 
   const data = $derived(pages.rates(db.ledger, { search: hash }));
   const act = new Action(true);
   const updating = $derived(act.pending);
 
-  const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const weekday = (iso: string) => WEEK[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+  const weekday = (iso: string) => shortWeekday(new Date(`${iso}T00:00:00Z`).getUTCDay());
 
-  const digits = $derived(data.latest && data.latest.rate * data.unit < 10 ? 4 : 2);
+  const size = $derived(data.latest ? data.latest.rate * data.unit : 0);
+  const digits = $derived(size < 10 ? 4 : size < 1000 ? 2 : 0);
   const steps = (rate: number) => Math.round(rate * data.unit * 10 ** digits);
   const written = (n: number) => formatRate(n / 10 ** digits, data.base, digits);
   const money = (rate: number) => written(steps(rate));
@@ -39,7 +41,7 @@
   const pct = (now: number, before: number) => (now / before - 1) * 100;
   const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${text}`;
   const tone = (v: number) => (v > 0 ? "text-[var(--viz-income)]" : v < 0 ? "text-[var(--viz-expense)]" : "text-muted-foreground");
-  const pctText = (v: number) => signed(v, `${Math.abs(v).toFixed(2)}%`);
+  const pctText = (v: number) => signed(v, `${localised(Math.abs(v).toFixed(2))}%`);
   const deltaText = (v: number) => signed(v, written(Math.abs(v)));
 
   const PERIODS = [
@@ -60,7 +62,7 @@
   const pair = (c: number, to: number) => goto(link({ c: String(c), to: String(to) }), { replace: true, reset: false });
   const swap = () => pair(data.base, data.quote);
 
-  const unitText = $derived(`${data.unit.toLocaleString("en-GB")} ${currencyAlpha(data.quote)}`);
+  const unitText = $derived(`${formatNumber(data.unit)} ${currencyAlpha(data.quote)}`);
   const points = $derived.by(() => {
     const s = data.series;
     const step = Math.max(1, Math.ceil(s.length / 800));
@@ -171,11 +173,11 @@
                   {@const d = r.before == null ? 0 : delta(r.rate, r.before)}
                   <tr class="h-10 border-b last:border-0">
                     <td class="w-full px-4 whitespace-nowrap max-[24rem]:px-2">
-                      <span class="text-muted-foreground inline-block w-11 max-[22.5rem]:hidden">{weekday(r.day)}</span>{showDay(r.day)}
+                      <span class="text-muted-foreground inline-block w-10 max-[22.5rem]:hidden">{weekday(r.day)}</span>{showDay(r.day)}
                     </td>
                     <td class="num px-4 text-right font-medium max-[24rem]:px-2">{money(r.rate)}</td>
-                    <td class="num min-w-24 px-4 text-right max-[24rem]:min-w-0 max-[24rem]:px-2 {tone(d)}" title={d && r.before != null ? pctText(pct(r.rate, r.before)) : undefined}>
-                      {r.before == null ? "" : deltaText(d)}
+                    <td class="num min-w-20 px-4 text-right max-[24rem]:min-w-0 max-[24rem]:px-2 {tone(d)}" title={d && r.before != null ? pctText(pct(r.rate, r.before)) : undefined}>
+                      {r.before == null ? "" : signed(d, formatNumber(Math.abs(d) / 10 ** digits, { minimumFractionDigits: digits, maximumFractionDigits: digits }))}
                     </td>
                   </tr>
                 {/each}

@@ -42,6 +42,7 @@
   import Money from "#lib/components/app/money.svelte";
   import SecondTotal from "#lib/components/app/second-total.svelte";
   import { showDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import { fileDrop } from "./file-drop.svelte.ts";
 
   let {
@@ -111,9 +112,9 @@
     {#if k === "count"}
       <td class="num text-right transition-colors {link && f.transactions ? 'hover:bg-muted relative' : ''} {f.transactions ? '' : 'text-muted-foreground'}">
         {#if link && f.transactions}
-          <a href={link} title="Show these transactions" class={LINK}>{f.transactions.toLocaleString("en-GB")}</a>
+          <a href={link} title="Show these transactions" class={LINK}>{formatNumber(f.transactions)}</a>
         {:else}
-          {f.transactions.toLocaleString("en-GB")}
+          {formatNumber(f.transactions)}
         {/if}
         {#if pending && f.pending}<span class="text-muted-foreground block text-xs">{f.pending} pending</span>{/if}
       </td>

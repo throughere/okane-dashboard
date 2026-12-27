@@ -1,4 +1,4 @@
-import { DEFAULT_DATE_FORMAT, formatDate, formatRange, type DateFormat } from "#lib/dates.ts";
+import { DEFAULT_DATE_FORMAT, formatDate, formatRange, shortWeekday, weekPlace, type DateFormat, type WeekStart } from "#lib/dates.ts";
 import { cleanConds, fromGroups, orGroups } from "#lib/filters.ts";
 import { HOLDERS, balanceGroup, bankOrAccount } from "#lib/drill.ts";
 import { currencyAlpha, isDisplayCurrency } from "#lib/currency.ts";
@@ -183,7 +183,6 @@ export function parseConfig(raw: unknown, base: ReportConfig = DEFAULT_CONFIG): 
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export type Window = { from: string | null; to: string | null; end?: string; label: string };
 
@@ -269,7 +268,7 @@ export function prettyKey(group: GroupKey, key: string, format: DateFormat): str
     return `${MONTHS[+m - 1]} ${y.slice(2)}`;
   }
   if (group === "day" && isDay(key)) return formatDate(key, format);
-  if (group === "weekday") return WEEKDAYS[+key - 1] ?? key;
+  if (group === "weekday" && /^[1-7]$/.test(key)) return shortWeekday(+key);
   if (group === "currency") return currencyAlpha(Number(key));
   if (group === "provider") return PROVIDER_LABELS[key] ?? key;
   if ((group === "category" && !key) || (group === "categoryGroup" && key === UNCATEGORISED)) return "Uncategorised";
@@ -304,10 +303,11 @@ function everyPeriod(l: Ledger, rows: Row[], group: Period, range: Window, start
   return out;
 }
 
-function arrange(rows: Row[], c: ReportConfig): Row[] {
+function arrange(rows: Row[], c: ReportConfig, weekStart: WeekStart): Row[] {
   const inOrder = isPeriod(c.group) || c.group === "weekday";
   if (inOrder && (AXIS.includes(c.chart) || c.sort.by === "date" || (c.cumulative && canRun(c)))) {
-    rows.sort((a, b) => a.key.localeCompare(b.key));
+    const place = c.group === "weekday" ? (r: Row) => weekPlace(+r.key, weekStart) : null;
+    rows.sort((a, b) => (place ? place(a) - place(b) : a.key.localeCompare(b.key)));
     if (!AXIS.includes(c.chart) && c.sort.dir === "desc" && !(c.cumulative && canRun(c))) rows.reverse();
   } else {
     if (c.sort.by === "label") rows.sort((a, b) => a.label.localeCompare(b.label));
@@ -406,14 +406,14 @@ function report(l: Ledger, saved: ReportConfig, inherited: RangeSpec | undefined
   if (isPeriod(config.group) && config.chart !== "heatmap") rows = everyPeriod(l, rows, config.group, range, shift?.start);
   else rows = rows.filter((r) => r.value !== 0 || (config.metric === "net" && config.chart === "bars" && !config.display.single && r.income !== 0));
   if (config.group === "weekday" && ["bars", "stacked"].includes(config.chart) && rows.length)
-    rows = WEEKDAYS.map((day, i) => rows.find((r) => r.key === String(i + 1)) ?? empty(String(i + 1), day));
+    rows = ["1", "2", "3", "4", "5", "6", "7"].map((key) => rows.find((r) => r.key === key) ?? empty(key, shortWeekday(+key)));
 
   if (prevBuckets) {
     const before = new Map(prevBuckets.map((b) => [b.key, metricOf(b)]));
     rows = rows.map((r) => ({ ...r, prev: before.get(r.key) ?? 0 }));
   }
 
-  rows = arrange(rows, config);
+  rows = arrange(rows, config, l.weekStart);
 
   const days = config.chart === "stat" && config.group === "month" && !shift && rows.length < 3;
   const trend = days ? everyPeriod(l, rowsOf("day", aggregate(l, "day", filters)), "day", range).map((r) => r.value) : undefined;
@@ -499,7 +499,7 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
   };
   const limit = range.to && range.to < today ? range.to : today;
   const done = (rows: Row[], last: number, first: number | null): WidgetData => ({
-    rows: arrange(rows, config),
+    rows: arrange(rows, config, l.weekStart),
     totals: { income: 0, expense: 0, net: last, count: rows.reduce((a, r) => a + r.count, 0) },
     compare: config.compare !== "none" && first !== null ? { income: 0, expense: 0, net: first, count: 0 } : null,
     currency: target,

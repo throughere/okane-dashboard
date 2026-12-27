@@ -1,15 +1,20 @@
 export const PROVIDERS = [
-  { id: "monobank", label: "Monobank", file: "CSV in English or Ukrainian" },
-  { id: "privatbank", label: "Privatbank", file: "Excel in English or Ukrainian" },
-  { id: "otp", label: "OTP bank", file: "Excel in Ukrainian" },
-  { id: "ceska-sporitelna", label: "Česká spořitelna", file: "CSV in Czech" },
-  { id: "air-bank", label: "Air Bank", file: "PDF in Czech" },
-  { id: "revolut", label: "Revolut", file: "CSV in English" },
+  { id: "air-bank", label: "Air Bank", file: "PDF in Czech", country: "CZ" },
+  { id: "ceska-sporitelna", label: "Česká spořitelna", file: "CSV in Czech", country: "CZ" },
+  { id: "monobank", label: "Monobank", file: "CSV in English or Ukrainian", country: "UA" },
+  { id: "otp", label: "OTP bank", file: "Excel in Ukrainian", country: "UA" },
+  { id: "privatbank", label: "Privatbank", file: "Excel in English or Ukrainian", country: "UA" },
+  { id: "revolut", label: "Revolut", file: "CSV in English", country: null },
 ] as const;
 
 export type Provider = (typeof PROVIDERS)[number]["id"];
 
 export const CASH = "Cash";
+
+export function banksFor(country: string | null) {
+  const place = (p: (typeof PROVIDERS)[number]) => (!country || p.country === country ? 0 : p.country ? 2 : 1);
+  return PROVIDERS.toSorted((a, b) => place(a) - place(b));
+}
 
 export const statementFile = (provider: string) => PROVIDERS.find((p) => p.id === provider)?.file;
 

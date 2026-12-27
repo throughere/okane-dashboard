@@ -21,6 +21,7 @@
   import { HOLDERS } from "#lib/drill.ts";
   import type { GroupKey } from "#lib/engine/query.ts";
   import { GROUP_LABELS, METRICS, type WidgetData } from "#lib/engine/widgets.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let {
     name,
@@ -74,7 +75,7 @@
   const empty = $derived(!data.rows.some((r) => r.value || r.income || r.expense || r.count));
   const nearly = $derived(metric === "balance" && Math.min(...trend) > 0.5 * Math.max(...trend));
 
-  const show = (v: number) => (isCount ? v.toLocaleString("en-GB") : formatMoney(v, data.currency));
+  const show = (v: number) => (isCount ? formatNumber(v) : formatMoney(v, data.currency));
 
   const heroText = $derived(show(hero));
   const sparks = $derived(W >= 190 && trend.length > 2 && trend.some((v) => v) && isPeriod(group));
@@ -143,7 +144,7 @@
             <td class="max-w-0 py-1.5" title={r.label}>
               <svelte:element this={href ? "a" : "div"} {href} class="truncate rounded-xs {href ? '-mx-1 block px-1 outline-none pointer-coarse:-my-1.5 pointer-coarse:py-1.5 focus-visible:ring-2 focus-visible:ring-ring hover:underline' : ''}">{r.label}</svelte:element>
             </td>
-            {#if counts}<td class="num py-1.5 text-right">{r.count.toLocaleString("en-GB")}</td>{/if}
+            {#if counts}<td class="num py-1.5 text-right">{formatNumber(r.count)}</td>{/if}
             <td class="py-1.5 text-right">{@render amount(r.value)}</td>
           </tr>
         {/each}
@@ -152,7 +153,7 @@
         <tfoot>
           <tr class="border-t-2 font-semibold">
             <td class="py-2">{#if totalHref}<a href={totalHref} class="-mx-1 block rounded-xs px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring hover:underline">Total</a>{:else}Total{/if}</td>
-            {#if counts}<td class="num py-2 text-right">{totalOf((r) => r.count).toLocaleString("en-GB")}</td>{/if}
+            {#if counts}<td class="num py-2 text-right">{formatNumber(totalOf((r) => r.count))}</td>{/if}
             <td class="py-2 text-right">{@render amount(valueTotal)}</td>
           </tr>
         </tfoot>
@@ -214,6 +215,6 @@
 {/if}
 
 {#snippet amount(value: number)}
-  {#if isCount}<span class="num">{value.toLocaleString("en-GB")}</span>
+  {#if isCount}<span class="num">{formatNumber(value)}</span>
   {:else}<Money {value} currency={data.currency} {tone} text={smallTable ? compactMoney(value, data.currency) : undefined} />{/if}
 {/snippet}
