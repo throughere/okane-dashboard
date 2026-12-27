@@ -24,13 +24,16 @@
   import type { SubmitFunction } from "$app/forms";
   import { goto, refreshAll } from "$app/navigation";
   import { KDF_DEFAULTS, b64u, randomSalt, unwrapSecret, vaultProof, wipe, wrapSecret } from "#lib/crypto/index.ts";
+  import AppCombobox from "#lib/components/app/app-combobox.svelte";
   import AppSelect from "#lib/components/app/app-select.svelte";
   import { Action, errorMessage } from "#lib/client/action.svelte.ts";
   import { notice } from "#lib/components/app/notice.svelte.ts";
-  import { setDateFormat } from "#lib/client/commands/index.ts";
+  import { ignoreRegular, restoreRegular, setDateFormat } from "#lib/client/commands/index.ts";
   import { showDeviceDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
+  import { formatMoney, UAH } from "#lib/currency.ts";
   import { DATE_FORMATS, formatDate } from "#lib/dates.ts";
+  import { listRegular } from "#lib/engine/regular.ts";
   import { initials } from "#lib/initials.ts";
   import { localDay } from "#lib/time.ts";
   import * as Avatar from "#lib/components/ui/avatar/index.ts";
@@ -176,9 +179,20 @@
 
   const dates = new Action(true);
 
+  const ignoring = new Action();
+  const regular = $derived(listRegular(db.ledger, UAH));
+  const payees = $derived([...new Set([...regular.items.map((r) => r.payee), ...regular.free])].filter((p) => !regular.ignored.some((i) => i.payee === p && i.amount == null)));
+  let payee = $state("");
+
+  async function ignore(e: SubmitEvent) {
+    e.preventDefault();
+    if (await ignoring.run((l) => ignoreRegular(l, { payee, amount: null, currency: null }))) payee = "";
+  }
+
   const nav = [
     { id: "s-profile", label: "Profile" },
     { id: "s-dates", label: "Date format" },
+    { id: "s-ignored", label: "Ignored payments" },
     { id: "s-email", label: "Email" },
     { id: "s-password", label: "Password" },
     { id: "s-encryption", label: "Encryption" },
@@ -261,6 +275,28 @@
   <Field label="Show dates as" for="date_format" class="max-w-xl">
     <AppSelect id="date_format" options={dateOptions} value={db.ledger.dateFormat} onchange={(v) => dates.run((l) => setDateFormat(l, v), "Saved")} />
   </Field>
+{/snippet}
+
+{#snippet ignored()}
+  <div class="grid max-w-xl gap-5">
+    <form onsubmit={ignore} class="flex items-end gap-2" novalidate>
+      <Field label="Payee" for="ignored-payee" class="min-w-0 flex-1">
+        <AppCombobox id="ignored-payee" options={payees.map((p) => ({ value: p, label: p }))} bind:value={payee} onchange={() => ignoring.reset()} />
+      </Field>
+      <Button type="submit" disabled={ignoring.pending}>Ignore</Button>
+    </form>
+    {#if ignoring.error}<p class="text-destructive text-sm" role="alert">{ignoring.error}</p>{/if}
+    {#if regular.ignored.length}
+      <ul class="divide-y rounded-xs border">
+        {#each regular.ignored as i (i.id)}
+          <li class="flex items-center gap-3 py-2 pr-2 pl-4">
+            <span class="min-w-0 flex-1 truncate text-sm" title={i.payee}>{i.payee}{#if i.amount != null}<span class="num text-muted-foreground ml-2">{formatMoney(-i.amount, i.currency!)}</span>{/if}</span>
+            <Button variant="ghost" disabled={ignoring.pending} onclick={() => ignoring.run((l) => restoreRegular(l, { id: i.id }))}>Bring back</Button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet emails()}
@@ -394,6 +430,7 @@
     <div class="mt-4 max-sm:mt-0">
       {@render section("s-profile", "Profile", "The name you see in Okane.", profile)}
       {@render section("s-dates", "Date format", "On all your devices.", dateFormats)}
+      {@render section("s-ignored", "Ignored payments", "Not shown in Regular payments.", ignored)}
       {@render section("s-email", "Email", "You sign in with it.", emails)}
       {@render section("s-password", "Password", "Changing it signs out your other devices.", passwords)}
       {@render section("s-encryption", "Encryption", "Locks your data with your password.", encryption)}

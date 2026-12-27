@@ -12,6 +12,7 @@ import { accountDetails as detailsOf, accountFlows } from "./flows.ts";
 import { accountTotals, drillIds, facets } from "./query.ts";
 import { findTransactions, readFilter, type TxFilter, type TxRow } from "./search.ts";
 import { listAssets, purchaseOptions } from "./assets.ts";
+import { listRegular } from "./regular.ts";
 import { categoryTree, listCategories } from "./categories.ts";
 import { cashConnection, listTransactions, manualAccounts, MANUAL_PROVIDER } from "./transactions.ts";
 import { PROVIDERS, PROVIDER_LABELS } from "./providers.ts";
@@ -168,6 +169,13 @@ export function things(s: Source, p: Params = {}) {
   const show = isDisplayCurrency(asked) ? asked : (listDashboards(l)[0]?.body.currency ?? UAH);
   const { items, missingRates } = listAssets(l, show);
   return { show, items, purchases: purchaseOptions(l), missingRates, currencies: currencyChoices(l, show) };
+}
+
+export function regular(s: Source, p: Params = {}) {
+  const l = ledgerOf(s);
+  const asked = Number(searchOf(p).get("c"));
+  const show = isDisplayCurrency(asked) ? asked : (listDashboards(l)[0]?.body.currency ?? UAH);
+  return { show, ...listRegular(l, show), currencies: currencyChoices(l, show) };
 }
 
 export function rateUnit(rate: number | null | undefined): number {

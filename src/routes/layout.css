@@ -221,7 +221,7 @@
     [data-slot="dialog-content"] :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="popover-trigger"], [data-slot="filter-button"], [data-popup-footer] [data-slot="button"]) {
       min-height: 2.5rem;
     }
-    .touch-size :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="button"]) {
+    .touch-size :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="popover-trigger"], [data-slot="button"]) {
       min-height: 2.5rem;
     }
   }

@@ -18,12 +18,12 @@ export class UsageError extends Error {}
 
 const ORDER: Kind[] = [
   "connection", "account", "transaction", "raw", "group", "category",
-  "rule", "dashboard", "widget", "placement", "asset", "settings", "photo",
+  "rule", "dashboard", "widget", "placement", "asset", "regular", "settings", "photo",
 ];
 
 const NAMED: Partial<Record<Kind, string>> = {
   connection: "connection", account: "account", transaction: "transaction", group: "group", category: "category", rule: "rule",
-  dashboard: "dashboard", widget: "widget", asset: "thing",
+  dashboard: "dashboard", widget: "widget", asset: "thing", regular: "regular payment",
 };
 
 const NO_SIGN_IN = "Couldn’t sign in. Try again.";

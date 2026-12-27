@@ -5,6 +5,7 @@
   import SettingsIcon from "@lucide/svelte/icons/settings";
   import WandIcon from "@lucide/svelte/icons/wand-sparkles";
   import PlugIcon from "@lucide/svelte/icons/plug";
+  import RegularIcon from "@lucide/svelte/icons/calendar-sync";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import TagsIcon from "@lucide/svelte/icons/tags";
   import RatesIcon from "@lucide/svelte/icons/coins";
@@ -59,6 +60,7 @@
           url: "/transactions",
           icon: ArrowLeftRightIcon,
         },
+        { title: "Regular payments", url: "/regular", icon: RegularIcon },
         { title: "Rules", url: "/rules", icon: WandIcon },
         { title: "Categories", url: "/categories", icon: TagsIcon },
         { title: "Exchange rates", url: "/rates", icon: RatesIcon },

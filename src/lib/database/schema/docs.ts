@@ -11,7 +11,7 @@ const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
 
 export const DOC_KINDS = [
   "connection", "account", "transaction", "raw", "group", "category",
-  "rule", "dashboard", "widget", "placement", "asset", "photo", "settings",
+  "rule", "dashboard", "widget", "placement", "asset", "photo", "regular", "settings",
 ] as const;
 
 export type DocKind = (typeof DOC_KINDS)[number];

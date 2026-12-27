@@ -5,4 +5,5 @@ export * from "./transactions.ts";
 export * from "./rules.ts";
 export * from "./boards.ts";
 export * from "./assets.ts";
+export * from "./regular.ts";
 export * from "./onboarding.ts";

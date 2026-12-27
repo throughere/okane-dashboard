@@ -1,6 +1,6 @@
 ---
 name: okane
-description: Read and change the user's personal finances in Okane ({{SITE}}) with the okane command-line tool. Use when the user asks about their spending, income, balances, accounts, transactions, categories, rules, things they own, dashboards, widgets, exchange rates or bank statements, or wants to change any of these or import transactions in Okane.
+description: Read and change the user's personal finances in Okane ({{SITE}}) with the okane command-line tool. Use when the user asks about their spending, income, balances, accounts, transactions, categories, rules, subscriptions and regular payments, things they own, dashboards, widgets, exchange rates or bank statements, or wants to change any of these or import transactions in Okane.
 ---
 
 # Okane
@@ -38,6 +38,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Categories | `okane categories`, `categories set Groceries --name Food --group Home --icon 🛒 --colour green`, `categories add/rename/move/delete` |
 | Groups of categories | `okane groups`, `groups set Home --name House --kind spending`, `groups add/rename/delete` |
 | Rules | `okane rules`, `rules show <rule> --json`, `rules set <rule> --priority 10 --name Silpo --when "payee contains silpo" --any --category Groceries --payee Silpo --left-out no --on yes`, `rules preview --when "payee contains silpo"`, `rules add --name Silpo --when "payee contains silpo" --category Groceries`, `rules delete <rule>` |
+| Subscriptions and regular payments, what is coming next | `okane regular --json` (`--all` for the stopped ones too), `regular show <payment> --json`, `regular set <payment> --every year`, `regular add <payee> --every month`, `regular delete <payment>`, `regular ignored` (deleted ones), `regular bring-back <payment>` |
 | Things they own | `okane things --json`, `things show <thing>`, `things add Laptop --price 1200 --currency USD --bought 2026-12-01 --tx <id>`, `things set <thing> --new-today 900 --used-today 600 --note "..." --photo <file or link> --sold 500 --sold-on 2026-12-01`, `things delete <thing>` |
 | Dashboards | `okane dashboards`, `dashboards show <dashboard> --json`, `dashboards add <name>`, `dashboards set <dashboard> --name Home --period 12m --currency USD`, `dashboards delete <dashboard>` |
 | Widgets | `okane widgets`, `widgets show <widget> --json` (settings and numbers), `widgets add <name> --on <dashboard> --chart columns --show spending --by month --only "group Food"`, `widgets set <widget> --period 3m`, `widgets place <widget> --on <dashboard> --width half --position 1`, `widgets copy/remove/delete`. Or between filters: `--only "category Groceries" --only "or account Black"`. All settings: `okane widgets --help` |

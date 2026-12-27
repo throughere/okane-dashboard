@@ -8,6 +8,7 @@ export * from "./boards.ts";
 export * from "./categories.ts";
 export * from "./assets.ts";
 export * from "./transactions.ts";
+export { EVERY, EVERY_LABEL, isEvery, type Every, type Ignored, type Regular, type RegularState } from "./regular.ts";
 export { guesser, uncategorised, type Pile } from "./sorting.ts";
 export { FIND_KEYS, MARKS, NO_CATEGORY, type Column, type FoundRow, type Mark, type Sort, type TxFilter } from "./search.ts";
 export { bundleDaily, type ListRow } from "./bundles.ts";

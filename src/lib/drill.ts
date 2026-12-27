@@ -15,6 +15,7 @@ export type DrillSpec = {
   key?: string;
   shift?: { start: number; end: number };
   rule?: string;
+  regular?: string;
   counted: boolean;
 };
 

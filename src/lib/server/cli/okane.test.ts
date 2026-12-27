@@ -152,6 +152,41 @@ describe("changes", () => {
     expect(await refused("categories", "set", "Taxi", "--icon", "ab")).toBe("--icon needs one emoji");
   });
 
+  test("regular payments", async () => {
+    const dates = [100, 70, 40, 10].map((back) => new Date(Date.now() - back * 864e5).toISOString().slice(0, 10));
+    for (const [i, date] of dates.entries()) {
+      const tx = spent("Netflix", -33000 - (i > 1 ? 6000 : 0), date);
+      docs.set(tx.id, wire(tx as Put, 1));
+    }
+    await session.load();
+    const { payments, ...sums } = await json("regular");
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ payee: "Netflix", every: "month", amount: -390, currency: "UAH", perMonth: -390, perYear: -4680 });
+    expect(sums).toEqual({ currency: "UAH", perMonth: -390, perYear: -4680, missingRates: false });
+    const shown = await json("regular", "show", "netflix");
+    expect(shown).toMatchObject({ paid: -1440, priceChange: { date: dates[2], from: 330, to: 390, currency: "UAH" } });
+    expect(shown.payments).toHaveLength(4);
+    expect(await okane("regular", "show", payments[0].id)).toContain("Every month");
+    await okane("subscriptions", "set", "Netflix", "--every", "year");
+    expect(await json("regular", "show", "Netflix")).toMatchObject({ every: "year", perYear: -390 });
+    expect(await refused("regular", "add", "netflix", "--every", "month")).toStartWith("“Netflix” is already there.");
+    expect(await refused("regular", "delete", "Netflix")).toBe("Delete “Netflix”? Its transactions stay. Add --yes");
+    await okane("regular", "delete", "Netflix", "--yes");
+    expect((await json("regular", "--all")).payments).toEqual([]);
+    expect(await json("regular", "ignored")).toMatchObject([{ payee: "Netflix", amount: null, currency: null }]);
+    await okane("regular", "bring-back", "netflix");
+    expect(await json("regular", "ignored")).toEqual([]);
+    expect(await json("regular", "show", "Netflix")).toMatchObject({ every: "month", state: "active", payments: [{ payee: "Netflix" }, {}, {}, {}] });
+    expect(await refused("regular", "add", "Nobody", "--every", "month")).toStartWith("No spending with the payee “Nobody”.");
+    expect(await refused("regular", "add", "Silpo", "--every", "day")).toStartWith("--every can be week, ");
+    expect(await okane("regular", "add", "silpo", "--every", "month", "--dry")).toBe("Would add 1 regular payment. Nothing saved.");
+    await okane("regular", "add", "silpo", "--every", "month");
+    expect(await json("regular", "show", "Silpo")).toMatchObject({ payee: "Silpo", every: "month", amount: -120.5 });
+    expect(await refused("regular", "delete", "Silpo")).toBe("Delete “Silpo”? Its transactions stay. Add --yes");
+    await okane("regular", "delete", "Silpo", "--yes");
+    expect(await refused("regular", "show", "Silpo")).toStartWith("No regular payment “Silpo”.");
+  });
+
   test("things", async () => {
     await okane("things", "add", "Laptop", "--price", "1200.50", "--currency", "USD", "--tx", shop.id);
     expect(await json("things", "show", "laptop")).toMatchObject({ price: 1200.5, currency: "USD", bought: "2026-11-05", transactions: [shop.id], sold: null });

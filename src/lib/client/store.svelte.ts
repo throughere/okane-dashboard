@@ -8,7 +8,7 @@ import { localDay } from "#lib/time.ts";
 
 export const ORDER: Kind[] = [
   "connection", "account", "transaction", "raw", "group", "category",
-  "rule", "dashboard", "widget", "placement", "asset", "settings", "photo",
+  "rule", "dashboard", "widget", "placement", "asset", "regular", "settings", "photo",
 ];
 
 export const CHUNK = 500;

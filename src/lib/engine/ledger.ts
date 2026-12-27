@@ -61,6 +61,7 @@ export type Ledger = {
   widgetById: Map<string, Widget>;
   placements: Placement[];
   assets: Asset[];
+  regulars: Doc<Bodies["regular"]>[];
   photos: Map<string, string>;
   settings: Settings | null;
   dateFormat: DateFormat;
@@ -111,6 +112,7 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
     widgetById: new Map(widgets.map((w) => [w.id, w])),
     placements: sorted(d.placement),
     assets: sorted(d.asset),
+    regulars: sorted(d.regular),
     photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
     settings,
     dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
