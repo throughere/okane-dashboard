@@ -61,6 +61,22 @@ test("a cash entry that is already gone counts as deleted", () => {
   expect(c.deleteManualTransaction(ledger(cash), { id: entry("-5").id })).toEqual(c.none("Deleted"));
 });
 
+test("one category can be set for many transactions and taken back", () => {
+  const [a, b, d] = ["-5", "-6", "-7"].map((amount) => entry(amount).puts[0]);
+  const noted = { ...b, body: { ...(b.body as Bodies["transaction"]), edit: { note: "x" } } } as Put;
+  const before = ledger(cash, c.change([a, noted, d]));
+  const edits = (l: ReturnType<typeof ledger>, ids: string[]) => ids.map((id) => l.txById.get(id)!.doc.body.edit);
+  const set = c.setCategories(before, { ids: [a.id, b.id, "gone"], category: "Food" });
+  const after = ledger(cash, c.change([...set.puts, d]));
+  expect(edits(after, [a.id, b.id, d.id])).toEqual([{ category: "Food" }, { note: "x", category: "Food" }, null]);
+  expect(c.setCategories(after, { ids: [a.id, b.id], category: "Food" })).toEqual(c.none("Saved"));
+
+  const old = [a.id, b.id].map((id) => ({ id, edit: before.txById.get(id)!.doc.body.edit }));
+  const undone = c.restoreEdits(after, { before: old, category: "Food" });
+  expect(edits(ledger(cash, undone), [a.id, b.id])).toEqual([null, { note: "x" }]);
+  expect(c.restoreEdits(after, { before: old, category: "Taxi" })).toEqual(c.none("Undone"));
+});
+
 test("an own transfer found at import isn’t an edit, and undoing edits keeps it", () => {
   const { puts: [added] } = entry("-5");
   const cleared = (category: string | null, edit: TxEdit) => {

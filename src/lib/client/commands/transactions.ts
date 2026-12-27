@@ -72,6 +72,24 @@ export function setCategory(s: Source, input: { id: unknown; category: unknown }
   return change([patch("transaction", t.doc, { edit: { ...t.doc.body.edit, category } })], [], "Saved");
 }
 
+export function setCategories(s: Source, input: { ids: string[]; category: string }): Change {
+  const l = ledgerOf(s);
+  const puts = input.ids.flatMap((id) => {
+    const t = l.txById.get(id);
+    return t && t.category !== input.category ? [patch("transaction", t.doc, { edit: { ...t.doc.body.edit, category: input.category } })] : [];
+  });
+  return puts.length ? change(puts, [], "Saved") : none("Saved");
+}
+
+export function restoreEdits(s: Source, input: { before: { id: string; edit: TxEdit | null }[]; category: string }): Change {
+  const l = ledgerOf(s);
+  const puts = input.before.flatMap(({ id, edit }) => {
+    const t = l.txById.get(id);
+    return t?.doc.body.edit?.category === input.category ? [patch("transaction", t.doc, { edit })] : [];
+  });
+  return puts.length ? change(puts, [], "Undone") : none("Undone");
+}
+
 export function clearOverride(s: Source, input: { id: unknown }): Change {
   const t = txOf(ledgerOf(s), uuid(input.id));
   if (!t.edited) return none("Edits undone");

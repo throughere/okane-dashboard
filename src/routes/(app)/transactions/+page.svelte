@@ -5,6 +5,7 @@
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchXIcon from "@lucide/svelte/icons/search-x";
   import SlidersIcon from "@lucide/svelte/icons/sliders-horizontal";
+  import TagsIcon from "@lucide/svelte/icons/tags";
   import { beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { Action } from "#lib/client/action.svelte.ts";
@@ -21,6 +22,7 @@
   import PageChrome from "#lib/components/app/page-chrome.svelte";
   import Panel from "#lib/components/app/panel.svelte";
   import SearchField from "#lib/components/app/search-field.svelte";
+  import CategorisePopup from "#lib/components/categorise-popup.svelte";
   import TransactionsGrid from "#lib/components/transactions-grid.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { bankHref, bundleDaily, NO_CATEGORY, pages, type ListRow } from "#lib/engine/index.ts";
@@ -59,6 +61,8 @@
   let grid = $state<TransactionsGrid>();
   let adding = $state(false);
   let filtersOpen = $state(false);
+  let categorising = $state(false);
+  const uncategorised = $derived(all.reduce((n, r) => n + (r.category ? 0 : 1), 0));
   let searching = $state(false);
 
   const active = $derived(activeCount(data));
@@ -132,10 +136,15 @@
   {#if data.drill && named}
     <FilterButton label={drillLabel(data)} name={drillLabel(data)} hint={data.drill.label} active class="max-w-none flex-1" onclear={() => set.drill()} />
   {/if}
-  <SearchField bind:value={() => search.text, (v) => search.type(v, v ? 100 : 0)} label="Search transactions" placeholder={named ? "" : "Search"} class={named ? "w-9 min-w-0 flex-none sm:w-9" : "sm:w-44"} onfocus={() => (searching = true)} onblur={() => (searching = false)} />
+  <SearchField bind:value={() => search.text, (v) => search.type(v, v ? 100 : 0)} label="Search transactions" placeholder={named ? "" : "Search"} class={named ? "w-9 min-w-0 flex-none sm:w-9" : uncategorised && !filtered ? "min-w-24 basis-0 sm:w-44" : "sm:w-44"} onfocus={() => (searching = true)} onblur={() => (searching = false)} />
   <Button variant="outline" size="sm" class="shrink-0 gap-1.5" onclick={() => (filtersOpen = true)}>
     <SlidersIcon class="size-3.5" /> <span class={named ? "max-sm:sr-only" : ""}>Filters</span>{#if inFilters}<span class="bg-primary text-primary-foreground num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs">{inFilters}</span>{/if}
   </Button>
+  {#if uncategorised && !filtered}
+    <Button variant="outline" size="sm" class="shrink-0 gap-1.5" aria-label="Categorise {uncategorised}" onclick={() => (categorising = true)}>
+      <TagsIcon class="size-3.5 min-[24rem]:max-sm:hidden" /> <span class="max-[24rem]:hidden">Categorise</span><span class="bg-muted num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs">{uncategorised.toLocaleString("en-GB")}</span>
+    </Button>
+  {/if}
   {#if active && !data.drill}
     <Button variant="ghost" size="sm" class="text-muted-foreground shrink-0 px-2" onclick={set.all}>Clear</Button>
   {/if}
@@ -208,6 +217,10 @@
 
 {#if adding}
   <CashDialog accounts={data.manualAccounts} categories={pickOptions} onadded={(id) => found.rows.slice(0, 12).some((r) => r.id === id) || notice.say("Cash entry added")} onclosed={() => (adding = false)} />
+{/if}
+
+{#if categorising}
+  <CategorisePopup onclosed={() => (categorising = false)} />
 {/if}
 
 <PhoneFilters bind:open={filtersOpen} {data} {found} accounts={accountGroups} categories={categoryGroups} />
