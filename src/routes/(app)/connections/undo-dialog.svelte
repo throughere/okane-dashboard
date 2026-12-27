@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { count } from "#lib/count.ts";
+  import { count, importAgain } from "#lib/count.ts";
   import BankLogo from "#lib/components/app/bank-logo.svelte";
   import { formatMoney } from "#lib/currency.ts";
   import { showDeviceTime } from "#lib/client/dates.svelte.ts";
@@ -64,7 +64,7 @@
                 <button type="button" aria-pressed={current} title={a.title} onclick={() => select(a.id)}
                   class="{FOCUS} grid min-h-13 w-full content-center px-3 py-1.5 text-left leading-5">
                   <span class="truncate font-medium">{a.title}</span>
-                  <span class="truncate text-xs font-medium {STATUS.missing.text}">{a.rows.length.toLocaleString("en-GB")} deleted{a.after == null ? " and the account" : ""}</span>
+                  <span class="text-xs font-medium {STATUS.missing.text}">{a.after == null ? `Deleted with its ${count(a.rows.length, "transaction")}` : `${a.rows.length.toLocaleString("en-GB")} deleted`}</span>
                 </button>
               </td>
               <td class="num text-muted-foreground pl-3 text-right whitespace-nowrap max-sm:hidden xl:max-2xl:hidden">{formatMoney(a.before, a.currency)}</td>
@@ -74,7 +74,7 @@
         </tbody>
       </table>
     </div>
-    <p class="text-muted-foreground text-sm">You can import them again.</p>
+    <p class="text-muted-foreground text-sm">{importAgain(view!.removed)}</p>
     {#if view!.changed}
       <p class="text-sm font-medium {STATUS.edited.text}">Your changes to {count(view!.changed, "transaction")} will be lost.</p>
     {/if}

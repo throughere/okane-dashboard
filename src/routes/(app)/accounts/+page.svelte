@@ -4,6 +4,7 @@
   import { goto } from "$app/navigation";
   import { showDay } from "#lib/client/dates.svelte.ts";
   import { hash, hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { keepPlace } from "#lib/client/place.svelte.ts";
   import BankLogo from "#lib/components/app/bank-logo.svelte";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
   import Panel from "#lib/components/app/panel.svelte";
@@ -91,6 +92,12 @@
   const worth = (a: Account) => (a.shown.currency === data.show ? a.shown.net : 0);
   const sumShown = (list: Account[]) => list.reduce((sum, a) => sum + worth(a), 0);
 
+  function unrated(list: Account[], what: Sum = "net") {
+    const sums = new Map<number, number>();
+    for (const { shown } of list) if (shown.currency !== data.show && shown[what]) sums.set(shown.currency, (sums.get(shown.currency) ?? 0) + shown[what]);
+    return [...sums];
+  }
+
   const groups = $derived.by(() => {
     const by = new Map<string, Account[]>();
     for (const a of data.accounts) by.set(a.connectionId, [...(by.get(a.connectionId) ?? []), a]);
@@ -102,6 +109,8 @@
         accounts,
         transactions: accounts.reduce((sum, a) => sum + a.transactions, 0),
         total: sumShown(accounts),
+        rated: accounts.some((a) => a.shown.currency === data.show),
+        unrated: unrated(accounts),
       }))
       .sort((a, b) => b.transactions - a.transactions);
   });
@@ -144,6 +153,7 @@
   type Sum = "opening" | "income" | "expense" | "net";
   type Column = "connection" | "account" | "graph" | "count" | "used" | Sum;
 
+  const place = keepPlace("accounts");
   let width = $state(0);
   const COLUMNS: Column[] = ["connection", "account", "graph", "count", "used", "opening", "income", "expense", "net"];
   const written = (what: Sum, round: boolean) =>
@@ -153,7 +163,7 @@
     });
   const room = (k: Column | "name", round: boolean) => {
     if (k === "name") return 195;
-    if (k === "connection") return 56 + roomFor(groups.map((g) => formatMoney(g.total, data.show, round)), 110);
+    if (k === "connection") return (width < 1290 ? 66 : 56) + roomFor(groups.map((g) => formatMoney(g.total, data.show, round)), width < 1290 ? 134 : 110);
     if (k === "account") return round ? 130 : 160;
     if (k === "graph" || k === "count" || k === "used") return 115;
     return roomFor(written(k, round), allTime || k === "income" || k === "expense" ? 110 : 140);
@@ -178,9 +188,7 @@
   fillControls
   help={{
     title: "Accounts",
-    body: [
-      "Press an amount for its graph, a name to edit it. Transfers between your own accounts count as money in and out.",
-    ],
+    body: [`${fit.fits ? "Press an amount for its graph, a name to edit it. " : ""}Amounts use today’s exchange rate. Transfers between your own accounts count as money in and out.`],
   }}
 >
   {#snippet controls()}
@@ -195,7 +203,7 @@
 <ConnectionEditor conn={connection} onclose={() => (connectionId = null)} />
 
 {#snippet overall()}
-  <div class="flex flex-col gap-x-6 gap-y-3 px-4 py-3 md:flex-row md:items-center {fit.fits ? '' : 'border-b md:px-6'}">
+  <div class="flex flex-col gap-x-6 gap-y-3 px-4 py-3 lg:flex-row lg:items-center {fit.fits ? '' : 'border-b md:px-6'}">
     <div class="grid shrink-0 gap-0.5">
       <span class="text-muted-foreground text-xs">Total balance{data.period.until ? ` on ${showDay(data.period.until)}` : ""}</span>
       <span class="flex flex-wrap items-baseline gap-x-2.5">
@@ -204,7 +212,7 @@
       </span>
     </div>
     {#if holdings.length}
-      <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 md:border-l md:pl-6">
+      <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 lg:border-l lg:pl-6">
         <div class="flex h-2.5 gap-[2px]" aria-hidden="true">
           {#each holdings as h (h.id)}
             <span class="min-w-[3px] first:rounded-l-full last:rounded-r-full" style="flex: {h.share * 100} 1 0; background: {h.colour}"></span>
@@ -226,7 +234,7 @@
 
 {#snippet balance(a: Account, at: "opening" | "net")}
   {@const own = ownAmount(a, at, whole)}
-  <Money value={a.shown[at]} currency={a.shown.currency} tone="plain" {whole} class="block {at === 'net' && a.shown.net ? 'font-semibold' : ''}" />
+  <Money value={a.shown[at]} currency={a.shown.currency} tone="plain" {whole} class="block {at === 'net' ? 'font-semibold' : ''}" />
   {#if own}<span class="num text-muted-foreground block text-xs">{own}</span>{/if}
 {/snippet}
 
@@ -234,9 +242,14 @@
   <button type="button" class="text-right {FILL}" onclick={() => chart(a.id, "balance")}>{@render balance(a, at)}</button>
 {/snippet}
 
-{#snippet heldTotal(value: number)}
-  <button type="button" class={FILL} onclick={() => chart(null, "balance")}>
-    <Money {value} currency={data.show} tone="plain" {whole} />
+{#snippet also(what: Sum)}
+  {#each unrated(data.accounts, what) as [currency, value] (currency)}<Money {value} {currency} tone={what === "income" || what === "expense" ? "auto" : "plain"} {whole} class="block" />{/each}
+{/snippet}
+
+{#snippet total(what: Sum, view: View)}
+  <button type="button" class="text-right {FILL}" onclick={() => chart(null, view)}>
+    <Money value={summary[what]} currency={data.show} tone={view === "balance" ? "plain" : "auto"} {whole} class="block" />
+    {@render also(what)}
   </button>
 {/snippet}
 
@@ -280,8 +293,8 @@
   {#if data.missingRates}<NoRates class="mb-4" />{/if}
   {#if data.accounts.some((a) => a.transactions)}<Panel flush class="mb-4">{@render overall()}</Panel>{/if}
   {#if groups.length}
-    <Panel flush class={cashOnly ? "" : "min-h-96 flex-1"} bodyClass="relative">
-      <div class={cashOnly ? "" : "absolute inset-0 scroll-pt-10 scroll-pb-11 overflow-auto"}>
+    <Panel flush class={cashOnly ? "" : "min-h-96 flex-1 low:min-h-0"} bodyClass="relative">
+      <div {@attach place} class={cashOnly ? "" : "absolute inset-0 scroll-pt-10 scroll-pb-11 overflow-auto low:static low:overflow-visible"}>
         <div class="flex min-h-full flex-col">
           <table class="table-lines w-full table-fixed text-[0.9375rem]">
             {@render columns()}
@@ -308,7 +321,8 @@
                           <BankLogo provider={g.provider} class="size-10" />
                           <span class="grid min-w-0">
                             <span class="truncate font-medium">{g.label}</span>
-                            <span class="num leading-tight">{formatMoney(g.total, data.show, whole)}</span>
+                            {#if g.rated}<span class="num leading-tight">{formatMoney(g.total, data.show, whole)}</span>{/if}
+                            {#each g.unrated as [currency, net] (currency)}<span class="num leading-tight">{formatMoney(net, currency, whole)}</span>{/each}
                             {#if g.accounts.length > 1}<span class="text-muted-foreground text-xs">{count(g.accounts.length, "account")}</span>{/if}
                           </span>
                         </button>
@@ -333,9 +347,10 @@
             {/each}
           </table>
           {#if !cashOnly}
-            <div class="-mt-px flex flex-1" aria-hidden="true">
-              {#each shown as k (k)}<span class="not-first:shadow-[inset_1px_0_0_var(--border)]" style={fit.share(k)}></span>{/each}
-            </div>
+            <table class="table-lines -mt-px w-full flex-1 table-fixed" aria-hidden="true">
+              {@render columns()}
+              <tbody><tr>{#each shown as k (k)}<td></td>{/each}</tr></tbody>
+            </table>
           {/if}
           {#if data.accounts.length > 1}
             <table class="table-lines bg-card sticky bottom-0 z-10 w-full table-fixed text-[0.9375rem]" aria-label="Total">
@@ -347,10 +362,10 @@
                   {#if fit.shown.has("graph")}<td class={summary.steps.some((s) => s.balance) ? CELL : ""}>{@render trend(summary, null)}</td>{/if}
                   {#if fit.shown.has("count")}<td class="num text-right {summary.transactions ? CELL : ''}">{@render moves(summary, null)}</td>{/if}
                   {#if fit.shown.has("used")}<td class="num text-muted-foreground text-right font-normal">{summary.lastAt ? showDay(summary.lastAt) : "—"}</td>{/if}
-                  {#if fit.shown.has("opening")}<td class="{CELL} text-right whitespace-nowrap">{@render heldTotal(summary.opening)}</td>{/if}
-                  <td class="{CELL} text-right whitespace-nowrap">{@render flow(summary, null, "income")}</td>
-                  <td class="{CELL} text-right whitespace-nowrap">{@render flow(summary, null, "expense")}</td>
-                  <td class="{CELL} pr-4 text-right whitespace-nowrap">{@render heldTotal(summary.net)}</td>
+                  {#if fit.shown.has("opening")}<td class="{CELL} py-1 text-right whitespace-nowrap">{@render total("opening", "balance")}</td>{/if}
+                  <td class="{CELL} py-1 text-right whitespace-nowrap">{@render total("income", "income")}</td>
+                  <td class="{CELL} py-1 text-right whitespace-nowrap">{@render total("expense", "expense")}</td>
+                  <td class="{CELL} py-1 pr-4 text-right whitespace-nowrap">{@render total("net", "balance")}</td>
                 </tr>
               </tfoot>
             </table>
@@ -381,9 +396,9 @@
     {#if cashOnly}{@render noBank()}{/if}
     {#if data.accounts.length > 1}
       <div class="bg-card sticky bottom-0 mt-auto pb-[env(safe-area-inset-bottom)] text-[0.9375rem] font-semibold">
-        <button type="button" class="bg-muted/50 active:bg-muted {FOCUS} flex h-11 w-full cursor-pointer items-center justify-between gap-3 border-t px-4 text-left md:px-6" onclick={() => chart(null, "balance")}>
+        <button type="button" class="bg-muted/50 active:bg-muted {FOCUS} flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 border-t px-4 py-1 text-left md:px-6" onclick={() => chart(null, "balance")}>
           <span class="min-w-0 truncate">Total <span class="text-muted-foreground num ml-2 font-normal">{count(data.accounts.length, "account")}</span></span>
-          <Money value={summary.net} currency={data.show} tone="plain" {whole} class="whitespace-nowrap" />
+          <span class="text-right whitespace-nowrap"><Money value={summary.net} currency={data.show} tone="plain" {whole} class="block" />{@render also("net")}</span>
         </button>
       </div>
     {/if}
@@ -427,7 +442,7 @@
     <CurrencyPicker id="n-currency" bind:value={newCurrency} pinned={DISPLAY_CURRENCIES} />
   </Field>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (adding = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (adding = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending}>Add</Button>
   {/snippet}
 </Popup>

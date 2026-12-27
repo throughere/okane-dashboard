@@ -3,7 +3,8 @@ import { zipSync, zlibSync } from "fflate";
 import type { Bodies, Store } from "#lib/engine/model.ts";
 import { localDay, localTime } from "#lib/time.ts";
 import { planImport, readStatements } from "./import.ts";
-import { OWN_IN, OWN_OUT, planMirrors } from "./mirrors.ts";
+import { OWN_IN, OWN_OUT } from "#lib/engine/mirrors.ts";
+import { planMirrors } from "./mirrors.ts";
 import type { Statement } from "./types.ts";
 
 const enc = new TextEncoder();
@@ -104,6 +105,7 @@ describe("česká spořitelna", () => {
     ["Plus účet", "111/0800", "15.12.2026", "", "1,00", "CZK", "Příchozí úhrada", "Test", "", "B"],
     ["Plus účet", "111/0800", "01.12.2026", "", "0,00", "CZK", "Odmítnutí inkasa ze strany plátce - neexistuje souhlas s inkasem", "", "", "C"],
     ["Spořicí účet", "222/0800", "15.12.2026", "", "5,00", "CZK", "Úrok", "", "", "D"],
+    ["Plus účet", "333/0800", "14.12.2026", "Lidl", "-7,00", "CZK", "Platba kartou", "", "", "E"],
   ];
 
   test("reads utf-16 and utf-8 files, split by account, without rejected debits", async () => {
@@ -112,8 +114,9 @@ describe("česká spořitelna", () => {
       const utf16 = new Uint8Array(new Uint16Array([0xfeff, ...[...text].map((c) => c.charCodeAt(0))]).buffer);
       for (const bytes of [utf16, enc.encode(text)]) {
         expect((await readStatements("ceska-sporitelna", bytes)).map(show)).toEqual([
-          { part: "Plus účet", currency: 203, rows: [["2026-12-17 00:00", -100390, "Albert"], ["2026-12-15 00:00", 100, "Test"]] },
-          { part: "Spořicí účet", currency: 203, rows: [["2026-12-15 00:00", 500, "Úrok"]] },
+          { part: "Plus účet · 111/0800", currency: 203, rows: [["2026-12-17 00:00", -100390, "Albert"], ["2026-12-15 00:00", 100, "Test"]] },
+          { part: "Spořicí účet · 222/0800", currency: 203, rows: [["2026-12-15 00:00", 500, "Úrok"]] },
+          { part: "Plus účet · 333/0800", currency: 203, rows: [["2026-12-14 00:00", -700, "Lidl"]] },
         ]);
       }
     }
@@ -177,7 +180,7 @@ describe("air bank", () => {
   test("reads every page, names the other side and adds fees", async () => {
     const [statement, ...rest] = await readStatements("air-bank", file());
     expect(rest).toEqual([]);
-    expect(show(statement)).toEqual({ part: "Běžný účet 1", currency: 203, rows: [
+    expect(show(statement)).toEqual({ part: "Běžný účet 1 · 1234567890 / 3030", currency: 203, rows: [
       ["2026-10-05 00:00", -102004, "KAVARNA (U MOSTU) Dlouha 1, Praha, 11000, 110"],
       ["2026-10-06 00:00", 500000, "Novák Jan"],
       ["2026-10-07 00:00", -30000, "Internet"],
@@ -191,11 +194,17 @@ describe("air bank", () => {
     expect(statement.rows.map((r) => r.ownTransfer)).toEqual([false, true, false, false, false, false]);
   });
 
+  test("a payment to another country keeps its payee", async () => {
+    const abroad = (...name: string[]): Row => ({ date: ["05.10.2026", "05.10.2026"], type: ["SEPA úhrada", "2001"], name, details: ["Invoice 7"], amount: "-10,00" });
+    const [{ rows }] = await readStatements("air-bank", pdf([[...head("30,00", "0,00"), ...table([abroad("Hotel Alpen", "DE00100000000000000001"), abroad("Jan Novák", "SK00 1000 0000 0000 0000 0002"), abroad("AT001000000000000003")], 370), ...FOOT]]));
+    expect(rows.map((r) => [r.description, r.ownTransfer])).toEqual([["Hotel Alpen", false], ["Jan Novák", true], ["Invoice 7", false]]);
+  });
+
   test("refuses other files and transactions that don't match the balance", async () => {
     for (const bytes of [csv("a,b"), csv("%PDF-1.3", "broken"), pdf([[[10, 10, "Invoice"]]])]) {
       await expect(readStatements("air-bank", bytes)).rejects.toThrow("Not an Air Bank statement. Export it as PDF in Czech.");
     }
-    await expect(readStatements("air-bank", file("3 670,47"))).rejects.toThrow("don’t add up to its closing balance");
+    await expect(readStatements("air-bank", file("3 670,47"))).rejects.toThrow("doesn’t add up");
   });
 });
 

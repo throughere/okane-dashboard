@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Bodies, Doc, Store } from "#lib/engine/model.ts";
 import { planImport, readStatements } from "./import.ts";
-import { OWN_IN } from "./mirrors.ts";
+import { OWN_IN } from "#lib/engine/mirrors.ts";
 import type { Plan } from "./plan.ts";
 import { planUndo } from "./undo.ts";
 
@@ -82,6 +82,14 @@ test("an import that added nothing is not the last one", async () => {
   const again = await imported(await imported(empty(), 1, file), 2, file);
   expect(state(again)).toMatchObject({ rows: [1000], connection: at(2) });
   expect(planUndo(again, "m")).toMatchObject({ at: at(1), removed: 1 });
+});
+
+test("an account forgets which file was its own when an import is taken back", async () => {
+  const one = await imported(empty(), 1, { account: "Black", rows: [["01.02", 10]] });
+  one.docs.account![0].body.part = "Card *1111";
+  const two = await imported(one, 2, { account: "Black", rows: [["03.02", -7]] });
+  two.docs.account![0].body.part = "Card *1111";
+  expect(applied(two, planUndo(two, "m")!.plan).docs.account![0].body.part).toBeUndefined();
 });
 
 test("rows saved before imports were marked are told apart by the time they were saved", () => {

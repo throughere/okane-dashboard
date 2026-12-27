@@ -15,7 +15,7 @@ const MAX_LINE_GAP = 15;
 
 const DATE = /^\d{2}\.\d{2}\.\d{4}$/;
 const CARD = /^\d+\*+\d+$/;
-const ACCOUNT = /^[\d-]+ \/ \d{4}$/;
+const ACCOUNT = /^(?:[\d-]+ \/ \d{4}|[A-Z]{2}\d{2}(?: ?[A-Z\d]{2,4}){3,8})$/;
 const SYMBOLS = /^[VKS]S\d+( \/ [VKS]S\d+)*$/;
 const EXCHANGE = /^([\d\s]+(?:,\d+)?) ([A-Z]{3}) kurz:/;
 
@@ -64,10 +64,10 @@ export async function parseAirBank(input: FileInput): Promise<Statement[]> {
   const opening = balance("Počáteční zůstatek:");
   const closing = balance("Konečný zůstatek:");
   if (currency == null || opening == null || closing == null || !first.some((t) => t.text === "Air Bank a.s.")) {
-    throw notStatement("air-bank", "PDF in Czech");
+    throw notStatement("air-bank");
   }
   const holder = first[0].text;
-  const part = field("Název účtu:") || field("Číslo účtu:") || null;
+  const part = [field("Název účtu:"), field("Číslo účtu:")].filter(Boolean).join(" · ") || null;
 
   const entries = pages.flatMap(rowsOf).map(({ date, type: [type = "", code = ""], name, details, amount, fee }) => {
     const read = <T>(text: string, parse: (text: string) => T | null): T => {
@@ -117,7 +117,7 @@ export async function parseAirBank(input: FileInput): Promise<Statement[]> {
   });
 
   if (opening + entries.reduce((sum, { row }) => sum + row.amount, 0n) !== closing) {
-    throw new Error("The transactions in this statement don’t add up to its closing balance");
+    throw new Error("This statement doesn’t add up. Export it again.");
   }
   return toStatements(entries);
 }

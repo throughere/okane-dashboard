@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { plugin, type Subprocess } from "bun";
 import { createServer } from "node:net";
 import { sql } from "drizzle-orm";
 import { compileModule } from "svelte/compiler";
 import { hashPassword } from "better-auth/crypto";
 import { createDb } from "#lib/database/db.ts";
+import { localDay } from "#lib/time.ts";
 import {
   KDF_DEFAULTS, b64u, deriveLogin, deriveMaster, fromB64u, newRecoveryKey, newVaultSecret, openVault, parseRecoveryKey,
   proofHash, randomSalt, recoveryKeys, unwrapSecret, vaultProof, wrapSecret,
@@ -205,6 +206,27 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     await expect(stale.commit(c.renameAccount(stale.ledger, { id: acct.id, title: "Purse" }))).rejects.toThrow(Stale);
     expect(stale.rev(acct.id)).toBe(data.rev(acct.id));
     expect(stale.ledger.accountById.get(acct.id)!.body.title).toBe("Wallet");
+
+    await data.commit(c.renameAccount(data.ledger, { id: acct.id, title: "Purse" }));
+    await stale.freshen();
+    expect(stale.ledger.accountById.get(acct.id)!.body.title).toBe("Purse");
+    const { version } = stale;
+    await stale.freshen();
+    expect(stale.version).toBe(version);
+    setSystemTime(new Date(Date.now() + 86_400_000));
+    await stale.freshen();
+    expect(stale.ledger.today).toBe(localDay(new Date()));
+    setSystemTime();
+    await data.commit(c.renameAccount(data.ledger, { id: acct.id, title: "Wallet" }));
+
+    const [lost1, lost2] = ["Lamp", "Chair"].map((name) => c.createAsset(data.ledger, c.assetFields({ name, price: "1" })));
+    for (const x of [lost1, lost2]) await data.commit(x);
+    await stale.freshen();
+    await data.commit(c.deleteAsset(data.ledger, { id: lost1.puts[0].id }));
+    const rename = (l: typeof stale.ledger, ids: string[]) => c.change(ids.map((id) => { const d = l.assets.find((a) => a.id === id)!; return { ...d, body: { ...d.body, note: "x" } } as never; }), []);
+    await expect(stale.commit(rename(stale.ledger, [lost1.puts[0].id, lost2.puts[0].id]))).rejects.toThrow("changed on another device");
+    await data.commit(c.deleteAsset(data.ledger, { id: lost2.puts[0].id }));
+    await expect(stale.commit(rename(stale.ledger, [lost2.puts[0].id]))).rejects.toThrow("deleted on another device");
 
     const cash = data.ledger.connections[0].id;
     let lost = true;

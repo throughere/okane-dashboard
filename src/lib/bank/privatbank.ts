@@ -17,7 +17,7 @@ const COLUMNS = {
 
 export async function parsePrivatbank(input: FileInput): Promise<Statement[]> {
   const table = readTable(readXlsx(await bytesOf(input)) ?? [], COLUMNS);
-  if (!table) throw notStatement("privatbank", "Excel in English or Ukrainian");
+  if (!table) throw notStatement("privatbank");
 
   return toStatements(table.rows.map((r) => {
     const currency = r.read("currency", currencyCode);

@@ -14,7 +14,7 @@ export type Entry = Details["latest"][number];
 export type Side = Details["income"];
 
 const TYPES: Record<string, string> = {
-  CACC: "Current", CARD: "Card", SVGS: "Savings", CASH: "Cash", ODFT: "Overdraft", LOAN: "Loan", OTHR: "Other",
+  CACC: "Current", SVGS: "Savings", CASH: "Cash", ODFT: "Overdraft", LOAN: "Loan", OTHR: "Other",
 };
 
 const shortId = (s: string) => (s.length > 18 ? `${s.slice(0, 6)}…${s.slice(-4)}` : s);
@@ -25,13 +25,13 @@ const MIRRORS: Record<MirrorId, string> = {
 
 export const isMirrored = (a: Account) => isMirror(a.externalId);
 
-export const kindOf = (a: Account) => (isMirror(a.externalId) ? MIRRORS[a.externalId] : (TYPES[a.type] ?? a.type));
+export const kindOf = (a: Account) => (isMirror(a.externalId) ? MIRRORS[a.externalId] : a.type === "CARD" ? null : (TYPES[a.type] ?? a.type));
 
-export const placeOf = (a: Account) => [...new Set([a.connectionLabel, kindOf(a)])].join(" · ");
+export const placeOf = (a: Account) => [...new Set([a.connectionLabel, kindOf(a)])].filter(Boolean).join(" · ");
 
 export const nameOf = (a: Account) => a.title ?? shortId(a.externalId);
 
-export const detailOf = (a: Account) => [...new Set([nameOf(a), kindOf(a), currencyAlpha(a.currency)])].slice(1).join(" · ");
+export const detailOf = (a: Account) => [...new Set([nameOf(a), kindOf(a), currencyAlpha(a.currency)])].slice(1).filter(Boolean).join(" · ");
 
 export const ownAmount = (a: Account, at: "opening" | "net" = "net", whole = false) =>
   a.shown.own[at] && a.shown.currency !== a.currency ? formatMoney(a.shown.own[at], a.currency, whole) : null;

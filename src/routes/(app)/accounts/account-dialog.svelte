@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { count } from "#lib/count.ts";
+  import { untrack } from "svelte";
+  import { count, importAgain } from "#lib/count.ts";
   import { showDay } from "#lib/client/dates.svelte.ts";
   import BankLogo from "#lib/components/app/bank-logo.svelte";
   import Confirm from "#lib/components/app/confirm.svelte";
@@ -9,6 +10,7 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { currencyAlpha } from "#lib/currency.ts";
   import { Action } from "#lib/client/action.svelte.ts";
+  import { takeFresh } from "#lib/client/form.ts";
   import { deleteAccount, renameAccount } from "#lib/client/commands/index.ts";
   import { isMirrored, nameOf, placeOf, type Account } from "./account.ts";
 
@@ -18,18 +20,23 @@
   let content = $state<HTMLElement | null>(null);
   let open = $state(true);
   let removing = $state(false);
-  // svelte-ignore state_referenced_locally
-  let title = $state(account.title ?? "");
+  const read = () => ({ title: account.title ?? "" });
+  let seen = read();
+  const form = $state(read());
+  $effect.pre(() => {
+    const now = read();
+    untrack(() => (seen = takeFresh(form, seen, now)));
+  });
   const lost = $derived.by(() => {
     if (!account.transactions) return undefined;
     const theirs = `Its ${count(account.transactions, "transaction")} will be deleted too.`;
     if (isMirrored(account)) return `${theirs} “Update jars and bonds” brings it back.`;
-    return account.isCash ? theirs : `${theirs} You can import them again.`;
+    return account.isCash ? theirs : `${theirs} ${importAgain(account.transactions)}`;
   });
 
   async function rename(e: SubmitEvent) {
     e.preventDefault();
-    if (title.trim() === account.title || (await act.run((l) => renameAccount(l, { id: account.id, title })))) open = false;
+    if (form.title.trim() === account.title || (await act.run((l) => renameAccount(l, { id: account.id, title: form.title })))) open = false;
   }
 
   function askRemove() {
@@ -52,7 +59,7 @@
     else content?.querySelector("input")?.select();
   }}>
   <Field label="Name" for="a-title">
-    <Input id="a-title" bind:value={title} autocomplete="off" oninput={() => act.reset()} />
+    <Input id="a-title" bind:value={form.title} autocomplete="off" oninput={() => act.reset()} />
   </Field>
   <p class="text-muted-foreground text-sm">
     {#if account.firstAt && account.lastAt}
@@ -63,7 +70,7 @@
   </p>
   {#snippet start()}<Button variant="destructive-ghost" onclick={askRemove}>Delete</Button>{/snippet}
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (open = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending}>Save</Button>
   {/snippet}
 </Popup>

@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { loadStore } from "./testkit.ts";
 import type { Bodies, Doc, Store } from "#lib/engine/model.ts";
 import { buildLedger } from "#lib/engine/ledger.ts";
+import { OWN_IN, OWN_OUT } from "#lib/engine/mirrors.ts";
 import type { Put } from "./plan.ts";
 import {
-  approveMirrors, numericDivide, OWN_IN, OWN_OUT, pendingMirrorChanges, planMirrors, previewMirrors, usdRate,
+  approveMirrors, numericDivide, pendingMirrorChanges, planMirrors, previewMirrors, usdRate,
 } from "./mirrors.ts";
 
 const loaded = await loadStore();

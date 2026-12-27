@@ -123,7 +123,7 @@ describe("changes", () => {
     expect((await json("tx", "set", shop.id, cafe.id, "--category", "food", "--status", "pending")).transactions).toMatchObject([{ category: "Food", status: "pending" }, { category: "Food" }]);
     await okane("tx", "revert", shop.id, cafe.id);
     expect(await first()).toMatchObject({ category: null, status: "booked" });
-    expect(await refused("tx", "set", shop.id, "--status", "gone")).toBe("--status can be booked, pending, information");
+    expect(await refused("tx", "set", shop.id, "--status", "gone")).toBe("--status can be completed, pending, info-only");
   });
 
   test("only cash entries are deleted", async () => {
@@ -258,7 +258,7 @@ describe("changes", () => {
 
   test("the last import is undone", async () => {
     expect(await okane("connections", "undo", "Monobank", "--dry")).toStartWith("Would ");
-    expect(await refused("connections", "undo", "Monobank")).toBe("Undo the last import of “Monobank” with 2 transactions from Black? Add --yes");
+    expect(await refused("connections", "undo", "Monobank")).toBe("Undo the last import of “Monobank”? It deletes 2 transactions. Add --yes");
     expect(await okane("connections", "undo", "Monobank", "--yes")).toBe("Import undone");
     expect(await okane("connections", "undo", "Monobank", "--yes")).toBe("Nothing to undo");
   });

@@ -17,6 +17,7 @@
   import BankLogo from "#lib/components/app/bank-logo.svelte";
   import LayersIcon from "@lucide/svelte/icons/layers";
   import { gotoHash, hash, hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { keepPlace } from "#lib/client/place.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { pages } from "#lib/engine/index.ts";
   import { isMirror } from "#lib/engine/mirrors.ts";
@@ -31,6 +32,7 @@
   import MirrorsDialog from "./mirrors-dialog.svelte";
 
   const phone = new IsMobile(640);
+  const place = keepPlace("connections");
   const SHOWN = "okane:connections-currency";
   let shown = $state(localStorage.getItem(SHOWN) ?? "");
   const data = $derived(pages.connections(db.ledger, { search: new URLSearchParams({ c: shown }) }));
@@ -116,7 +118,7 @@
 <PageChrome
   title="Connections"
   fillControls={connected}
-  help={phone.current ? undefined : { title: "Connections", body: ["Press a bank to import a statement, or drop the file on its row. Jars, deposits and bonds are counted from your transfers."] }}
+  help={phone.current ? undefined : { title: "Connections", body: ["Press a bank to import a statement, or drop the file on its row. Amounts use today’s exchange rate."] }}
 >
   {#snippet controls()}
     <CurrencyPicker value={data.show == null ? SEPARATE : String(data.show)} extra={[{ value: SEPARATE, label: "Separate" }]} pinned={data.currencies}
@@ -132,14 +134,14 @@
 <ConnectionEditor bind:this={editor} conn={editing} onclose={() => (editingId = null)} />
 
 {#snippet connection(c: Connection, narrow: boolean)}
-  <button type="button" class="flex w-full min-w-0 cursor-pointer items-center gap-3 text-left {narrow ? WHOLE_ROW : FOCUS}" title={c.label} onclick={narrow ? () => (editingId = c.id) : undefined}>
-    <BankLogo provider={c.provider} class={narrow ? "size-10" : ""} />
+  <button type="button" class="flex w-full min-w-0 cursor-pointer items-center text-left {narrow ? `gap-3 ${WHOLE_ROW}` : `gap-2.5 ${FOCUS}`}" title={c.label} onclick={narrow ? () => (editingId = c.id) : undefined}>
+    <BankLogo provider={c.provider} class="size-10" />
     <span class="grid min-w-0">
       <span class="truncate font-medium {narrow ? 'leading-5' : ''}">{c.label}</span>
       {#if fileDrop.over === c.id}
         <span class="truncate text-xs font-medium">Drop to import</span>
       {:else if narrow}
-        <span class="text-muted-foreground num truncate text-xs">{c.transactions.toLocaleString("en-GB")}<span class="max-[22rem]:hidden">{c.transactions === 1 ? " transaction" : " transactions"}</span></span>
+        <span class="text-muted-foreground num truncate text-xs">{c.transactions.toLocaleString("en-GB")}{c.transactions === 1 ? " transaction" : " transactions"}</span>
       {:else if c.accounts.length}
         <span class="text-muted-foreground truncate text-xs">{count(c.accounts.length, "account")}</span>
       {/if}
@@ -150,12 +152,12 @@
 {#snippet add()}<Button onclick={startAdding}><PlusIcon /> Connection</Button>{/snippet}
 
 {#snippet figures()}
-  <FiguresTable title="Connection" rows={data.connections} total={data.total} name={connection} onpress={(c) => (editingId = c.id)} {filesFor} fill={!empty} {width}
+  <FiguresTable title="Connection" rows={data.connections} total={data.total} name={connection} onpress={(c) => (editingId = c.id)} {filesFor} fill={!empty} {width} {place}
     href={(c) => (c ? hashHref("/transactions", { connection: c.id }) : hashHref("/transactions", { p: "all" }))} class="bg-card" />
 {/snippet}
 
 {#snippet nothing()}
-  <EmptyState icon={BankIcon} title={connected ? "No transactions yet" : "No bank yet"} action={connected ? undefined : add}
+  <EmptyState icon={BankIcon} title={connected ? "No transactions yet" : "No banks yet"} action={connected ? undefined : add}
     body={connected ? "Press the bank above to import a statement." : undefined} />
 {/snippet}
 
@@ -180,7 +182,7 @@
     <Input id="n-label" bind:value={label} placeholder={newConnectionName(db.ledger, provider)} autocomplete="off" oninput={() => act.reset()} />
   </Field>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (adding = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (adding = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending}>Add</Button>
   {/snippet}
 </Popup>

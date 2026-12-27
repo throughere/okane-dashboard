@@ -61,7 +61,7 @@
     { value: "transactions", label: "Transactions" },
   ];
   const EMPTY: Record<View, string> = {
-    balance: "The balance was zero all this time",
+    balance: "The balance was zero the whole time",
     income: "No money came in",
     expense: "No money went out",
     transactions: "No transactions",
@@ -99,8 +99,8 @@
     if (!r) return [];
     return [
       { label: "Balance", value: money(r.balance), strong: view === "balance" },
-      { label: "Money in", value: money(r.income), strong: view === "income" },
-      { label: "Money out", value: money(r.expense), strong: view === "expense" },
+      { label: "Money in", value: money(r.income), ink: r.income ? "var(--viz-income)" : undefined, strong: view === "income" },
+      { label: "Money out", value: money(r.expense), ink: r.expense ? "var(--viz-expense)" : undefined, strong: view === "expense" },
       { label: "Transactions", value: r.transactions.toLocaleString("en-GB"), strong: view === "transactions" },
     ];
   };
@@ -163,7 +163,7 @@
   <div class={FACT}>
     <dt class="text-muted-foreground grid min-w-0">
       {label}
-      <span class="num truncate text-xs">{showDay(e.day)} · {e.payee ?? e.category ?? "No payee"}</span>
+      <span class="num truncate text-xs">{showDay(e.day)} · {e.payee ?? "No payee"}</span>
     </dt>
     <dd class="whitespace-nowrap"><Money value={e.value} currency={e.currency} /></dd>
   </div>
@@ -307,13 +307,13 @@
               <a href={transactionsHref(accountId, { from: e.day, to: e.day }, view)} class="{ROW} {LINK}">
                 <CategoryBadge name={e.category} icon={e.icon} color={e.color} bare />
                 <span class="grid min-w-0">
-                  <span class="truncate text-[0.9375rem] leading-5">{e.payee ?? e.category ?? "No payee"}</span>
+                  <span class="truncate text-[0.9375rem] leading-5 {e.payee ? '' : 'text-muted-foreground'}">{e.payee ?? "No payee"}</span>
                   <span class="num text-muted-foreground truncate text-xs">{showDay(e.day)} · {accountId ? (e.category ?? "Uncategorised") : e.account}</span>
                 </span>
                 <span class="grid text-right whitespace-nowrap">
-                  <Money value={e.value} currency={e.currency} class="leading-5 {e.moved ? '' : 'opacity-50'}" />
-                  {#if !e.moved}<span class="text-muted-foreground text-xs">Left out</span>
-                  {:else if e.own}<span class="num text-muted-foreground text-xs">{formatMoney(e.own.value, e.own.currency)}</span>{/if}
+                  <Money value={e.own?.value ?? e.value} currency={e.own?.currency ?? e.currency} class="leading-5 {e.moved ? '' : 'opacity-50'}" />
+                  {#if !e.moved}<span class="text-muted-foreground text-xs">Info only</span>
+                  {:else if e.own}<span class="num text-muted-foreground text-xs">{formatMoney(e.value, e.currency)}</span>{/if}
                 </span>
               </a>
             </li>
