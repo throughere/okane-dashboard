@@ -2,7 +2,7 @@
   import { count } from "#lib/count.ts";
   import { BANK_LOGOS } from "#lib/bank-logos.ts";
   import { showDay, showRange } from "#lib/client/dates.svelte.ts";
-  import { localTime } from "#lib/time.ts";
+  import { knownTime } from "#lib/time.ts";
   import {
     CellStyleModule,
     ClientSideRowModelModule,
@@ -139,7 +139,7 @@
           const range = showRange(data.bundle.from, data.bundle.to);
           return `<span class="okane-num" title="${range}">${range}</span>`;
         }
-        return `<span class="okane-num">${showDay(d)}</span>${compact ? "" : `<span class="okane-muted okane-num"> ${localTime(d)}</span>`}`;
+        return `<span class="okane-num">${showDay(d)}</span>${compact ? "" : `<span class="okane-muted okane-num"> ${knownTime(d)}</span>`}`;
       },
     },
     {
@@ -252,7 +252,7 @@
       input.autocomplete = "off";
       input.setAttribute("aria-label", `Search ${name.toLowerCase()}`);
       input.value = drafts[colId].text;
-      input.oninput = () => drafts[colId].type(input.value, input.value ? 200 : 0);
+      input.oninput = () => drafts[colId].type(input.value, input.value ? 100 : 0);
       const clear = document.createElement("button");
       clear.type = "button";
       clear.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>`;
@@ -301,7 +301,7 @@
     headerFontSize: 14,
     headerFontWeight: 500,
     borderColor: "var(--border)",
-    rowBorder: { color: "color-mix(in oklab, var(--border) 60%, transparent)" },
+    rowBorder: { color: "var(--border)" },
     headerRowBorder: true,
     columnBorder: true,
     headerColumnBorder: { color: "var(--border)" },
@@ -319,7 +319,7 @@
 
   const options: GridOptions<Line> = {
     theme,
-    groupHeaderHeight: 40,
+    groupHeaderHeight: 39,
     suppressNoRowsOverlay: true,
     defaultColDef: {
       sortable: true, resizable: true, filter: false, suppressHeaderFilterButton: true, suppressMovable: true,
@@ -346,7 +346,7 @@
     animateRows: false,
     enableCellTextSelection: true,
     getRowId: ({ data }) => data.id,
-    getRowHeight: ({ data }) => (isTotal(data) ? 44 : 40),
+    getRowHeight: ({ data }) => (isTotal(data) ? 43 : 40),
     onGridSizeChanged: (e) => (width = e.clientWidth),
     onBodyScroll: () => onscroll?.(),
     onCellClicked: (e) => {
@@ -358,6 +358,7 @@
   };
 
   $effect(() => {
+    width = host.clientWidth;
     api = untrack(() => createGrid(host, options));
     const off = on(host, "keydown", onheaderkey, { capture: true });
     return () => {
@@ -448,6 +449,14 @@
   }
   .okane-grid :global(.okane-pick:hover) {
     background: var(--accent);
+  }
+  .okane-grid :global(.ag-row:not(.ag-row-pinned) .ag-cell) {
+    line-height: 37px !important;
+  }
+  .okane-grid :global(.okane-pill),
+  .okane-grid :global(.okane-bank) {
+    position: relative;
+    top: -1px;
   }
   .okane-grid :global(.okane-bank) {
     width: 1.5rem;
@@ -543,7 +552,7 @@
     display: none;
   }
   .okane-grid :global(.ag-body-vertical-scroll:not(.ag-scrollbar-invisible) .ag-body-vertical-scroll-start-spacer) {
-    background: linear-gradient(var(--border), var(--border)) 0 40px / 100% 1px no-repeat;
+    background: linear-gradient(var(--border), var(--border)) 0 39px / 100% 1px no-repeat;
   }
   .okane-grid :global(.okane-search input) {
     width: 100%;

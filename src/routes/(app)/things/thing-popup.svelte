@@ -54,6 +54,10 @@
   let asking = $state(false);
   let seen = untrack(() => read(thing));
   const f = $state(untrack(() => read(thing)));
+  $effect.pre(() => {
+    const now = thing && read(thing);
+    if (now) untrack(() => (seen = takeFresh(f, seen, now)));
+  });
   let pick = $state("");
 
   let chooser = $state<HTMLInputElement | null>(null);
@@ -100,6 +104,7 @@
   }
 
   function dropPhoto() {
+    content?.focus();
     clear();
     setChosen(null);
     f.link = "";
@@ -109,33 +114,54 @@
   const labelOf = (p: Purchase) => [showDay(p.day), formatMoney(p.amount, p.currency), p.description ?? p.category].filter(Boolean).join(" · ");
   const options = $derived(purchases.filter((p) => !f.linked.some((l) => l.id === p.id)).map((p) => ({ value: p.id, label: labelOf(p) })));
 
+  const filled = { name: "", boughtOn: "", price: "" };
+
   function add(id: string) {
     const p = purchases.find((x) => x.id === id);
     pick = "";
     if (!p) return;
-    if (!f.linked.length) {
-      f.name = f.name.trim() || (p.description ?? "");
-      f.boughtOn ||= p.day;
-      if (!f.price.trim()) {
-        f.price = typed(p.amount, p.currency);
-        f.currency = String(p.currency);
-      }
+    const first = !f.linked.length;
+    if (first && (!f.name.trim() || f.name === filled.name)) f.name = filled.name = p.description ?? "";
+    if (first && (!f.boughtOn || f.boughtOn === filled.boughtOn)) f.boughtOn = filled.boughtOn = p.day;
+    if (first && (!f.price.trim() || f.price === filled.price)) {
+      f.price = filled.price = typed(p.amount, p.currency);
+      f.currency = String(p.currency);
     }
-    f.linked = [...f.linked, p];
+    follow(() => (f.linked = [...f.linked, p]));
+  }
+
+  function paidFor(list: Purchase[]) {
+    const to = Number(f.currency), convert = converter(db.ledger.fx);
+    const parts = list.map((p) => convert(p.amount, p.currency, to, p.day));
+    return !parts.length || parts.some((v) => v == null) ? null : Math.max(0, parts.reduce<number>((n, v) => n + v!, 0));
+  }
+
+  function priced() {
+    try {
+      return parseAmount(f.price, Number(f.currency));
+    } catch {
+      return 0;
+    }
+  }
+
+  function follow(change: () => void) {
+    const same = !!f.linked.length && paidFor(f.linked) === priced();
+    change();
+    if (!same) return;
+    const now = paidFor(f.linked);
+    if (now) f.price = typed(now, Number(f.currency));
+    filled.price = f.price;
+  }
+
+  function unlink(id: string) {
+    content?.focus();
+    follow(() => (f.linked = f.linked.filter((p) => p.id !== id)));
   }
 
   const payments = $derived.by(() => {
-    const to = Number(f.currency), convert = converter(db.ledger.fx);
-    const parts = f.linked.map((p) => convert(p.amount, p.currency, to, p.day));
-    if (!parts.length || parts.some((v) => v == null)) return "";
-    const paid = Math.max(0, parts.reduce<number>((n, v) => n + v!, 0));
-    let price = 0;
-    try {
-      price = parseAmount(f.price, to);
-    } catch {
-      price = 0;
-    }
-    if (paid === price) return "";
+    const to = Number(f.currency), paid = paidFor(f.linked), price = priced();
+    if (paid == null || paid === price) return "";
+    if (paid > price && f.linked.length === 1 && f.linked[0].currency === to) return "";
     return `${formatMoney(paid, to)} paid${price > paid ? ` · ${formatMoney(price - paid, to)} left` : ""}`;
   });
 
@@ -150,7 +176,6 @@
       return thing ? updateAsset(source(l), { ...fields, id: thing.id }, change) : createAsset(source(l), { ...fields, id }, change);
     });
     if (done) open = false;
-    else if (thing) seen = takeFresh(f, seen, read(thing));
   }
 
   function ask() {
@@ -175,7 +200,7 @@
     else document.getElementById("t-name")?.focus();
   }}>
   <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 sm:col-span-2">
-    <Photo src={shown} class="size-24 max-sm:size-16.5 sm:row-span-2" />
+    <Photo src={shown} onbroken={() => (unreadable = !!chosen || f.link.trim() !== seen.link)} class="size-24 max-sm:size-16.5 sm:row-span-2" />
     <Field label="Name" for="t-name"><Input id="t-name" name="name" bind:value={f.name} autocomplete="off" /></Field>
     <div class="flex gap-2 max-sm:col-span-2 max-sm:mt-1">
       <Button variant="outline" class="touch:h-10" disabled={reading} onclick={() => chooser?.click()}>Upload photo</Button>
@@ -190,7 +215,7 @@
         {#each f.linked as p (p.id)}
           <li class="bg-muted flex h-8 items-center gap-2 rounded-md pr-1 pl-2.5 text-[0.9375rem] touch:h-10">
             <span class="num min-w-0 flex-1 truncate" title={labelOf(p)}>{labelOf(p)}</span>
-            <Button variant="ghost" size="icon" class="text-muted-foreground size-6 max-sm:size-9" aria-label="Remove {p.description ?? 'transaction'}" onclick={() => (f.linked = f.linked.filter((x) => x.id !== p.id))}><XIcon class="size-3.5" /></Button>
+            <Button variant="ghost" size="icon" class="text-muted-foreground size-6 touch:size-9" aria-label="Remove {p.description ?? 'transaction'}" onclick={() => unlink(p.id)}><XIcon class="size-3.5" /></Button>
           </li>
         {/each}
       </ul>
@@ -213,7 +238,7 @@
   </div>
   <Field label="Note" for="t-note" class="sm:col-span-2"><Textarea id="t-note" name="note" rows={2} bind:value={f.note} /></Field>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (open = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending || reading}>{thing ? "Save" : "Add"}</Button>
   {/snippet}
 </Popup>

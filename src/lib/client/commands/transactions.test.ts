@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildLedger } from "#lib/engine/ledger.ts";
-import type { Docs } from "#lib/engine/model.ts";
+import { OWN_OUT } from "#lib/engine/mirrors.ts";
+import type { Bodies, Docs, TxEdit } from "#lib/engine/model.ts";
 import type { Put } from "../codec.ts";
 import * as c from "./index.ts";
 
@@ -58,4 +59,18 @@ test("only cash entries can be deleted", () => {
 
 test("a cash entry that is already gone counts as deleted", () => {
   expect(c.deleteManualTransaction(ledger(cash), { id: entry("-5").id })).toEqual(c.none("Deleted"));
+});
+
+test("an own transfer found at import isn’t an edit, and undoing edits keeps it", () => {
+  const { puts: [added] } = entry("-5");
+  const cleared = (category: string | null, edit: TxEdit) => {
+    const l = ledger(cash, c.change([{ ...added, body: { ...(added.body as Bodies["transaction"]), category, edit } } as Put]));
+    const [put] = c.clearOverride(l, { id: added.id }).puts;
+    return l.txById.get(added.id)!.edited ? (put.body as Bodies["transaction"]).edit : put;
+  };
+  const own = { category: OWN_OUT };
+  expect([null, OWN_OUT].map((category) => cleared(category, own))).toEqual([undefined, undefined] as never);
+  expect([null, OWN_OUT].map((category) => cleared(category, { ...own, note: "x" }))).toEqual([own, own]);
+  expect([OWN_OUT, "Shops"].map((category) => cleared(category, { category: "Food" }))).toEqual([own, null]);
+  expect(cleared("Shops", own)).toBeNull();
 });

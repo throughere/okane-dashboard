@@ -1,4 +1,5 @@
 import type { TxEdit } from "#lib/engine/model.ts";
+import { isOwnTransfer } from "#lib/engine/mirrors.ts";
 import { isCashEntry, STATUSES } from "#lib/engine/transactions.ts";
 import type { Ledger } from "#lib/engine/ledger.ts";
 import { change, fail, instant, ledgerOf, newId, none, parseAmount, patch, put, same, text, uuid, type Change, type Source } from "./util.ts";
@@ -73,8 +74,10 @@ export function setCategory(s: Source, input: { id: unknown; category: unknown }
 
 export function clearOverride(s: Source, input: { id: unknown }): Change {
   const t = txOf(ledgerOf(s), uuid(input.id));
-  if (t.doc.body.edit == null) return none("Edits undone");
-  return change([patch("transaction", t.doc, { edit: null })], [], "Edits undone");
+  if (!t.edited) return none("Edits undone");
+  const { edit, category } = t.doc.body;
+  const own = category ?? edit?.category;
+  return change([patch("transaction", t.doc, { edit: isOwnTransfer(own) ? { category: own } : null })], [], "Edits undone");
 }
 
 export function createManualTransaction(

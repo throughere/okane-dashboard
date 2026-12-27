@@ -14,7 +14,7 @@
   import type { TxPage } from "./filters.svelte.ts";
   import WhenFields, { stamp } from "./when-fields.svelte";
 
-  let { accounts, categories, onclosed }: { accounts: TxPage["manualAccounts"]; categories: Option[]; onclosed: () => void } = $props();
+  let { accounts, categories, onadded, onclosed }: { accounts: TxPage["manualAccounts"]; categories: Option[]; onadded: (id: string) => void; onclosed: () => void } = $props();
 
   const act = new Action();
   const id = newId(), now = deviceNow();
@@ -32,7 +32,9 @@
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
-    if (await save()) open = false;
+    if (!(await save())) return;
+    open = false;
+    onadded(id);
   }
 </script>
 
@@ -52,7 +54,7 @@
   }}
 >
   <Field label="Amount" for="a-amount">
-    <div class="flex gap-2 sm:h-8 sm:items-center">
+    <div class="flex items-center gap-2 sm:not-pointer-coarse:h-8">
       <Segmented label="Direction" items={[{ value: "out", label: "Out" }, { value: "in", label: "In" }]} bind:value={side} />
       <Input id="a-amount" bind:ref={amountBox} bind:value={f.amount} class="num" inputmode="decimal" placeholder="0.00" autocomplete="off" />
     </div>

@@ -28,7 +28,7 @@ const MAX_PHOTO = 1_500_000;
 
 function priceOf(v: unknown, cur: number, field: string): number | null {
   const s = text(v);
-  if (Number.isNaN(Number(plainNumber(s).replace("−", "-")))) fail(`“${s}” isn’t a price`, field);
+  if (Number.isNaN(Number(plainNumber(s).replace("−", "-")))) fail("Enter a price", field);
   const n = amount(s, cur, field);
   if (n != null && n < 0) fail("A price can’t be negative", field);
   return n;
@@ -87,7 +87,7 @@ function resolve(l: Ledger, input: AssetInput) {
     currentPrice: input.currentPrice,
     usedPrice: input.usedPrice,
     boughtOn: input.boughtOn ?? purchases.map((p) => p.day).sort()[0] ?? null,
-    note: clean(input.note) || null,
+    note: text(input.note) || null,
     purchases: purchases.map((p) => p.id),
   };
 }
