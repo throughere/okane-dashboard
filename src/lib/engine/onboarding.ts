@@ -34,7 +34,7 @@ export function checklist(l: Ledger, encrypted: boolean, board?: string) {
     {
       id: "encryption",
       title: "Choose encryption",
-      body: "Only you can read your data. Lose your password and your recovery key, and it’s gone.",
+      body: "When it’s on, only you can read your data. Lose your password and your recovery key, and it’s gone.",
       href: "/settings#s-encryption",
       done: encrypted || !!o.encryptionDecidedAt,
     },

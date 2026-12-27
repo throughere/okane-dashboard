@@ -72,7 +72,7 @@
 </script>
 
 {#snippet box(on: boolean, partly: boolean)}
-  <span class="grid size-4 shrink-0 place-items-center rounded-[4px] border {on || partly ? 'bg-primary border-primary text-primary-foreground' : 'border-input dark:bg-input/30'}" aria-hidden="true">
+  <span class="grid size-4 shrink-0 place-items-center rounded-[4px] border {on || partly ? 'bg-check border-check text-primary-foreground' : 'border-input dark:border-white/30 dark:bg-input/30'}" aria-hidden="true">
     {#if on}<CheckIcon class="size-3" strokeWidth={3} />{:else if partly}<MinusIcon class="size-3" strokeWidth={3} />{/if}
   </span>
 {/snippet}

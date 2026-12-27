@@ -126,11 +126,11 @@
       maxValue={today(getLocalTimeZone())}
       class="mx-auto bg-transparent max-sm:[--cell-size:min(2.75rem,calc((100vw-3.5rem)/7))] pointer-coarse:sm:[--cell-size:--spacing(9)]"
     />
-    <div class="bg-popover sticky bottom-0 mt-auto flex items-center justify-between gap-3 border-t px-3 py-2.5">
+    <div class="bg-popover sticky bottom-0 z-30 mt-auto flex items-center justify-between gap-3 border-t px-3 py-2.5">
       <span class="text-muted-foreground num text-xs">
         {#if picked.start && picked.end}{showRange(picked.start.toString(), picked.end.toString())}{:else if picked.start}{showDay(picked.start.toString())} – …{:else}Choose two days{/if}
       </span>
-      <Button size="sm" class="pointer-coarse:h-9 pointer-coarse:px-4" disabled={!picked.start || !picked.end} onclick={apply}>Apply</Button>
+      <Button class="pointer-coarse:h-9" disabled={!picked.start || !picked.end} onclick={apply}>Apply</Button>
     </div>
   </div>
 {/snippet}
@@ -144,7 +144,7 @@
     <Button {...props} variant="outline" class="border-input min-w-0 shrink gap-2 bg-transparent font-normal max-sm:gap-1.5 max-sm:px-2">
       <CalendarIcon class="text-muted-foreground size-4 max-lg:hidden" />
       <span class="truncate">{text}</span>
-      <ChevronIcon class="text-muted-foreground size-3.5" />
+      <ChevronIcon class="text-muted-foreground size-4" />
     </Button>
   {/if}
 {/snippet}

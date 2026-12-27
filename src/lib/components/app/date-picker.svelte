@@ -47,15 +47,16 @@
 <Popover.Root bind:open>
   <Popover.Trigger
     {id}
+    role="combobox"
     class={cn(
       "border-input dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring flex h-8 w-full min-w-0 items-center gap-2 rounded-md border bg-transparent px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-1",
       klass,
     )}
   >
-    <CalendarIcon class="text-muted-foreground size-4 shrink-0" />
+    <CalendarIcon class="text-muted-foreground size-4 shrink-0 max-[24rem]:hidden" />
     <span class={cn("num truncate", !label && "text-muted-foreground")}>{label || placeholder}</span>
   </Popover.Trigger>
   <Popover.Content bind:ref={box} class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto overscroll-contain p-0" align="start" onOpenAutoFocus={focusDay}>
-    <Calendar type="single" value={parsed} onValueChange={pick} locale="en-GB" weekStartsOn={1} captionLayout="dropdown" class="max-sm:[--cell-size:--spacing(10)] pointer-coarse:sm:[--cell-size:--spacing(9)]" />
+    <Calendar type="single" value={parsed} onValueChange={pick} locale="en-GB" weekStartsOn={1} captionLayout="dropdown" class="max-sm:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))] pointer-coarse:sm:[--cell-size:--spacing(9)] low:[--cell-size:--spacing(7)]" />
   </Popover.Content>
 </Popover.Root>

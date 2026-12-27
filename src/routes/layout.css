@@ -4,6 +4,7 @@
 @import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant low (@media (max-height: 26rem) and (orientation: landscape));
 @custom-variant touch {
   @media (max-width: 639px), (pointer: coarse) {
     @slot;
@@ -190,6 +191,7 @@
   }
   html {
     color-scheme: light;
+    scroll-padding-top: 4rem;
     @apply font-sans;
     font-feature-settings: "cv11", "ss01";
   }

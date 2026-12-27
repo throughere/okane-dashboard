@@ -8,6 +8,9 @@ declare global {
       user: Session["user"] | null;
       session: Session["session"] | null;
     }
+    interface PageState {
+      signedOut?: boolean;
+    }
   }
 }
 

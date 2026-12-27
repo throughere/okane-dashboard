@@ -41,6 +41,7 @@
 <Card.Root>
   <Card.Header>
     <Card.Title><h1>Sign in</h1></Card.Title>
+    {#if page.state.signedOut}<Card.Description>You were signed out. Sign in and try again.</Card.Description>{/if}
   </Card.Header>
   <form method="POST" onsubmit={submit} oninput={() => error.clear()} novalidate>
     <Card.Content class="grid gap-4">
@@ -55,10 +56,10 @@
         <Checkbox bind:checked={remember} />
         Remember this device
       </Label>
-      {#if error.text}<p class="text-destructive text-sm" role="alert">{error.text}</p>{/if}
     </Card.Content>
-    <Card.Footer class="mt-6">
+    <Card.Footer class="mt-6 flex-col gap-3">
       <Button type="submit" class="w-full" disabled={busy}>Sign in</Button>
+      {#if error.text}<p class="text-destructive w-full text-sm" role="alert">{error.text}</p>{/if}
     </Card.Footer>
   </form>
 </Card.Root>

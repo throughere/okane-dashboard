@@ -77,7 +77,7 @@
     if (stage !== "idle") return;
     const address = norm(email);
     const key = typedKey();
-    if (!error.check(emailRule("email", email), ["recovery", key, "The recovery key has 40 letters and digits"], ...newPasswordRules("new_password", next)) || !key)
+    if (!error.check(emailRule("email", email), ["recovery", key, "Enter the recovery key, 40 letters and digits"], ...newPasswordRules("new_password", next)) || !key)
       return void (key && wipe(key));
     stage = "working";
     try {
@@ -164,7 +164,7 @@
   <Card.Root>
     <Card.Header>
       <Card.Title><h1>Save your recovery key</h1></Card.Title>
-      <Card.Description class="text-pretty">Password changed. You won’t see this key again.</Card.Description>
+      <Card.Description class="text-pretty">Password changed. The old key stops working. You won’t see this one again.</Card.Description>
     </Card.Header>
     <form onsubmit={store}>
       <Card.Content class="grid gap-4">
@@ -172,10 +172,10 @@
         <Field label="Type {lastGroup} to confirm" for="rekey_confirm">
           <Input id="rekey_confirm" autocomplete="off" autocapitalize="characters" spellcheck={false} class="font-mono uppercase" bind:value={confirm} />
         </Field>
-        {#if error.text}<p class="text-destructive text-sm" role="alert">{error.text}</p>{/if}
       </Card.Content>
-      <Card.Footer class="mt-6">
+      <Card.Footer class="mt-6 flex-col gap-3">
         <Button type="submit" class="w-full" disabled={stage !== "rekey" || !confirmed}>Use this key</Button>
+        {#if error.text}<p class="text-destructive w-full text-sm" role="alert">{error.text}</p>{/if}
       </Card.Footer>
     </form>
   </Card.Root>
@@ -201,10 +201,10 @@
           <Checkbox bind:checked={remember} />
           Remember this device
         </Label>
-        {#if error.text}<p class="text-destructive text-sm" role="alert">{error.text}</p>{/if}
       </Card.Content>
-      <Card.Footer class="mt-6">
+      <Card.Footer class="mt-6 flex-col gap-3">
         <Button type="submit" class="w-full" disabled={stage !== "idle"}>Set new password</Button>
+        {#if error.text}<p class="text-destructive w-full text-sm" role="alert">{error.text}</p>{/if}
       </Card.Footer>
     </form>
   </Card.Root>

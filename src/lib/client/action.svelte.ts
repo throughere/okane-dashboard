@@ -48,7 +48,7 @@ export class Action {
       return ch;
     } catch (e) {
       if (e instanceof Unauthorized) {
-        await goto(loginPath(location));
+        await goto(loginPath(location), { state: { signedOut: true } });
         return null;
       }
       this.#failed(e);
@@ -66,7 +66,7 @@ export class Action {
       return await fn();
     } catch (e) {
       if (e instanceof Unauthorized) {
-        await goto(loginPath(location));
+        await goto(loginPath(location), { state: { signedOut: true } });
         return null;
       }
       this.#failed(e);

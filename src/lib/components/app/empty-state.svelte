@@ -20,5 +20,5 @@
     <svelte:element this={page ? "h1" : "p"} class="text-base font-medium">{title}</svelte:element>
     {#if body}<p class="text-muted-foreground mx-auto max-w-[42ch] text-sm">{body}</p>{/if}
   </div>
-  {#if action}<div class="flex flex-wrap justify-center gap-2">{@render action()}</div>{/if}
+  {#if action}<div class="touch:[&_[data-slot=button]]:h-10 flex flex-wrap justify-center gap-2">{@render action()}</div>{/if}
 </div>

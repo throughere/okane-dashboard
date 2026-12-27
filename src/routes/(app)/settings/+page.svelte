@@ -31,6 +31,7 @@
   import { showDeviceDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { DATE_FORMATS, formatDate } from "#lib/dates.ts";
+  import { initials } from "#lib/initials.ts";
   import { localDay } from "#lib/time.ts";
   import * as Avatar from "#lib/components/ui/avatar/index.ts";
   import { untrack, type Snippet } from "svelte";
@@ -42,9 +43,10 @@
 
   let pending = $state<Form | null>(null);
   let shown = $state<Form | null>(null);
-  let name = $derived(data.user.name);
+  const saved = $derived(data.user.name);
+  let name = $derived(saved);
   let email = $state({ next: "", password: "" });
-  let pw = $state({ current: "", next: "" });
+  let pw = $state({ current: "", next: "", repeat: "" });
   let deleting = $state({ open: false, password: "" });
 
   const error = new FormError();
@@ -88,7 +90,7 @@
       return async ({ result, update }) => {
         if (result.type === "success" || result.type === "redirect") {
           await opts.done?.();
-          await update({ reset: false });
+          await (result.type === "success" ? refreshAll() : update({ reset: false }));
           if (opts.said && result.type === "success") notice.say(opts.said);
         }
         pending = null;
@@ -120,10 +122,10 @@
 
   async function changePassword(e: SubmitEvent) {
     e.preventDefault();
-    const { current, next } = pw;
+    const { current, next, repeat } = pw;
     if (
       pending ||
-      !check("password", passwordRule("current_password", current), ...newPasswordRules("new_password", next), ["new_password", next !== current, "Choose a different password"])
+      !check("password", passwordRule("current_password", current), ...newPasswordRules("new_password", next), ["new_password", next !== current, "Choose a different password"], ["repeat_password", next === repeat, "The passwords don’t match"])
     )
       return;
     pending = "password";
@@ -154,7 +156,7 @@
         ...(proof ? { vaultProof: proof } : {}),
       });
       if (keys.remembered) await keys.remember(out.epoch).catch(() => keys.forget());
-      pw = { current: "", next: "" };
+      pw = { current: "", next: "", repeat: "" };
       notice.say("Password changed");
       await refreshAll();
       pending = null;
@@ -192,7 +194,11 @@
     heldUntil = Date.now() + 1200;
   };
   $effect(() => {
-    if (location.hash) hold(untrack(() => active));
+    if (location.hash) {
+      const id = untrack(() => active);
+      hold(id);
+      document.getElementById(id)?.scrollIntoView();
+    }
     const near = new Set<string>();
     const watch = new IntersectionObserver(
       (entries) => {
@@ -200,7 +206,7 @@
         const first = nav.find((n) => near.has(n.id));
         if (first && Date.now() > heldUntil) active = first.id;
       },
-      { rootMargin: "-56px 0px -60% 0px" },
+      { rootMargin: "-96px 0px -60% 0px" },
     );
     for (const n of nav) watch.observe(document.getElementById(n.id)!);
     return () => watch.disconnect();
@@ -233,7 +239,7 @@
 {/snippet}
 
 {#snippet section(id: string, title: string, about: string, body: Snippet, klass = "")}
-  <section {id} class="grid scroll-mt-14 gap-x-16 gap-y-5 border-b py-10 last:border-b-0 max-sm:py-7 lg:grid-cols-[18rem_minmax(0,1fr)] {klass}">
+  <section {id} class="grid gap-x-16 gap-y-5 border-b py-10 last:border-b-0 max-sm:py-7 lg:grid-cols-[18rem_minmax(0,1fr)] {klass}">
     <div>
       <h2 class="text-base font-medium">{title}</h2>
       <p class="text-muted-foreground mt-1.5 text-sm leading-relaxed text-pretty">{about}</p>
@@ -252,7 +258,7 @@
 {/snippet}
 
 {#snippet dateFormats()}
-  <Field label="Show dates as" for="date_format" class="max-w-sm">
+  <Field label="Show dates as" for="date_format" class="max-w-xl">
     <AppSelect id="date_format" options={dateOptions} value={db.ledger.dateFormat} onchange={(v) => dates.run((l) => setDateFormat(l, v), "Saved")} />
   </Field>
 {/snippet}
@@ -262,7 +268,7 @@
     <Field label="New email" for="email" class="max-w-xl">
       <Input id="email" name="email" type="email" autocomplete="email" required aria-invalid={error.field === "email"} bind:value={email.next} />
     </Field>
-    <Field label="Password" for="email_password" class="max-w-sm">
+    <Field label="Password" for="email_password" class="max-w-xl">
       <Input id="email_password" type="password" autocomplete="current-password" required aria-invalid={error.field === "email_password"} bind:value={email.password} />
     </Field>
     {@render foot("email", "Change email")}
@@ -272,11 +278,14 @@
 {#snippet passwords()}
   <form onsubmit={changePassword} oninput={() => error.clear()} class="grid gap-5" novalidate>
     <div class="grid max-w-xl gap-5 sm:grid-cols-2">
-      <Field label="Current password" for="current_password">
+      <Field label="Current password" for="current_password" class="sm:col-span-2">
         <Input id="current_password" type="password" autocomplete="current-password" required aria-invalid={error.field === "current_password"} bind:value={pw.current} />
       </Field>
       <Field label="New password" for="new_password" hint="At least 8 characters">
         <Input id="new_password" type="password" autocomplete="new-password" required aria-invalid={error.field === "new_password"} bind:value={pw.next} />
+      </Field>
+      <Field label="Repeat password" for="repeat_password">
+        <Input id="repeat_password" type="password" autocomplete="new-password" required aria-invalid={error.field === "repeat_password"} bind:value={pw.repeat} />
       </Field>
     </div>
     {@render foot("password", "Change password")}
@@ -287,7 +296,7 @@
 
 {#snippet devices()}
   <div class="grid gap-5">
-    <ul class="divide-y rounded-lg border">
+    <ul class="divide-y rounded-xs border">
       {#each data.devices as d (d.id)}
         <li class="flex items-center gap-3 p-4">
           {@render tile(ICONS[deviceKind(d.userAgent)])}
@@ -301,7 +310,7 @@
           {#if !d.current}
             <form method="POST" action="?/signOutDevice" use:enhance={send("devices")} class="shrink-0">
               <input type="hidden" name="id" value={d.id} />
-              <Button type="submit" variant="ghost" size="sm" disabled={pending === "devices"}>Sign out</Button>
+              <Button type="submit" variant="ghost" disabled={pending === "devices"}>Sign out</Button>
             </form>
           {/if}
         </li>
@@ -317,7 +326,7 @@
 {/snippet}
 
 {#snippet download(Icon: typeof MonitorIcon, name: string, about: Snippet, file: string)}
-  <li class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+  <li class="flex flex-wrap items-center gap-x-3 gap-y-3 p-4">
     {@render tile(Icon)}
     <div class="grid min-w-0 flex-1 basis-40 gap-0.5">
       <span class="text-sm font-medium">{name}</span>
@@ -331,13 +340,13 @@
 
 {#snippet terminal()}
   <div class="grid gap-5">
-    <ul class="divide-y rounded-lg border">
+    <ul class="divide-y rounded-xs border">
       {@render download(TerminalIcon, "Okane for the terminal", node, "okane.mjs")}
       {@render download(SparklesIcon, "Skill for Claude", unzip, "okane-skill.zip")}
     </ul>
     <div class="grid gap-2">
-      <p class="text-sm font-medium">Sign in from the terminal, for 30 days</p>
-      <div class="bg-muted/50 flex items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-3">
+      <p class="text-sm font-medium">Sign in for 30 days</p>
+      <div class="bg-muted/50 flex items-center gap-2 rounded-xs border py-1.5 pr-1.5 pl-3">
         <code class="min-w-0 flex-1 font-mono text-xs">{loginCommand}</code>
         <Button variant="ghost" size="icon-sm" onclick={copyLogin} aria-label="Copy" title="Copy">
           {#if copied}<CheckIcon />{:else}<CopyIcon />{/if}
@@ -348,14 +357,14 @@
 {/snippet}
 
 {#snippet removal()}
-  <div class="border-destructive/30 bg-destructive/5 flex flex-wrap items-center justify-between gap-4 rounded-lg border p-5">
-    <p class="text-muted-foreground text-sm">You’ll be asked for your password</p>
+  <div class="border-destructive/30 bg-destructive/5 flex flex-wrap items-center justify-between gap-4 rounded-xs border p-4">
+    <p class="text-sm">This can’t be undone</p>
     <Button variant="outline" class="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" onclick={askDelete}>Delete account</Button>
   </div>
 {/snippet}
 
 <div class="touch-size flex w-full max-w-[82rem] gap-12">
-  <nav class="sticky top-20 -ml-3 hidden h-fit w-44 shrink-0 xl:block" aria-label="Settings">
+  <nav class="sticky top-[calc(5rem+1px)] -ml-3 hidden h-fit w-44 shrink-0 xl:block" aria-label="Settings">
     <ul class="grid gap-0.5">
       {#each nav as item (item.id)}
         <li>
@@ -367,16 +376,16 @@
   </nav>
 
   <div class="min-w-0 max-w-5xl flex-1">
-    <div class="bg-card flex flex-wrap items-center gap-x-5 gap-y-4 rounded-xl border p-6 max-sm:p-4">
+    <div class="bg-card flex flex-wrap items-center gap-x-5 gap-y-4 rounded-xs border p-6 max-sm:p-4">
       <Avatar.Root class="size-14 rounded-lg after:rounded-lg">
         {#if data.user.image}<Avatar.Image src={data.user.image} alt="" class="rounded-lg [image-rendering:pixelated]" />{/if}
-        <Avatar.Fallback class="rounded-lg text-xl">{data.user.name.trim()[0]?.toUpperCase()}</Avatar.Fallback>
+        <Avatar.Fallback class="rounded-lg text-xl">{initials(data.user.name)}</Avatar.Fallback>
       </Avatar.Root>
       <div class="grid min-w-0 flex-1 gap-1">
         <span class="truncate text-base font-semibold" title={data.user.name}>{data.user.name}</span>
         <span class="text-muted-foreground truncate text-sm" title={data.user.email}>{data.user.email}</span>
       </div>
-      <dl class="text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 text-sm max-sm:w-full max-sm:border-t max-sm:pt-4 sm:border-l sm:pl-6">
+      <dl class="text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 text-sm max-lg:w-full max-lg:border-t max-lg:pt-4 lg:border-l lg:pl-6">
         <div class="flex items-center gap-2"><dt>Member since</dt><dd class="text-foreground num font-medium">{showDeviceDay(data.user.createdAt)}</dd></div>
         <div class="flex items-center gap-2"><dt>Devices</dt><dd class="text-foreground num font-medium">{data.devices.length}</dd></div>
       </dl>
@@ -384,13 +393,13 @@
 
     <div class="mt-4 max-sm:mt-0">
       {@render section("s-profile", "Profile", "The name you see in Okane.", profile)}
-      {@render section("s-dates", "Date format", "How dates look everywhere in Okane, on all your devices.", dateFormats)}
+      {@render section("s-dates", "Date format", "On all your devices.", dateFormats)}
       {@render section("s-email", "Email", "You sign in with it.", emails)}
       {@render section("s-password", "Password", "Changing it signs out your other devices.", passwords)}
-      {@render section("s-encryption", "Encryption", "Keeps your data unreadable to anyone but you, including the server.", encryption)}
+      {@render section("s-encryption", "Encryption", "Locks your data with your password.", encryption)}
       {@render section("s-devices", "Devices", "Where you’re signed in. Sign out anything you don’t recognise.", devices)}
       {@render section("s-terminal", "Terminal", "Use Okane from a terminal or through Claude.", terminal, "max-sm:hidden")}
-      {@render section("s-delete", "Delete account", "Deletes your account and all your data. This can’t be undone.", removal)}
+      {@render section("s-delete", "Delete account", "Deletes your account and all your data.", removal)}
     </div>
   </div>
 </div>
@@ -398,12 +407,12 @@
 <form id="delete_form" method="POST" action="?/deleteAccount" use:enhance={deleteAccount} novalidate hidden></form>
 
 <Popup bind:open={deleting.open} busy={pending === "delete"} title="Delete account?" error={problem("delete")}>
-  <p class="text-pretty">Deletes your account and all your data. This can’t be undone.</p>
+  <p>This can’t be undone.</p>
   <Field label="Password" for="delete_password">
     <Input id="delete_password" form="delete_form" type="password" autocomplete="current-password" required aria-invalid={error.field === "delete_password"} bind:value={deleting.password} oninput={() => error.clear()} />
   </Field>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (deleting.open = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={pending === "delete"} onclick={() => (deleting.open = false)}>Cancel</Button>
     <Button type="submit" form="delete_form" variant="destructive" disabled={pending === "delete"}>Delete account</Button>
   {/snippet}
 </Popup>

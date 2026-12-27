@@ -130,7 +130,7 @@
       </Card.Header>
       <Card.Content class="grid gap-3">
         <p>{keys.seenOnly ? "If this account never had it, or you turned it off yourself, continue." : "If you turned it off on another device, continue."}</p>
-        <p>If not, sign out and check from a device you trust.</p>
+        <p>If not, sign out and open Okane on a device you trust.</p>
         {#if wrong.text}<p class="text-destructive" role="alert">{wrong.text}</p>{/if}
       </Card.Content>
       <Card.Footer class="mt-2 grid grid-cols-2 gap-2">

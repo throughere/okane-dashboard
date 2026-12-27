@@ -1,9 +1,10 @@
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
 import type { Docs, Kind, Rate, Store } from "#lib/engine/model.ts";
-import { api as defaultApi, Conflict, NotFound, ReloadRequired, type Api, type Mode, type State, type WireDoc } from "./api.ts";
+import { api as defaultApi, Conflict, NotFound, ReloadRequired, type Api, type Mode, type State, type WireDoc, type WirePut } from "./api.ts";
 import { decode, encode, HEAVY, metaOf, openBody, writeState, type Put } from "./codec.ts";
 import { keys as defaultKeys, type Keys } from "./keys.svelte.ts";
 import type { Change } from "./commands/util.ts";
+import { localDay } from "#lib/time.ts";
 
 export const ORDER: Kind[] = [
   "connection", "account", "transaction", "raw", "group", "category",
@@ -18,8 +19,8 @@ const IDS = 100;
 export type Status = "idle" | "loading" | "locked" | "ready" | "error";
 
 export class Stale extends Error {
-  constructor(public ids: string[], public repeated = false) {
-    super("This was changed on another device. Try again.");
+  constructor(public ids: string[], public repeated = false, gone = false) {
+    super(gone ? "This was deleted on another device." : "This was changed on another device. Try again.");
   }
 }
 
@@ -57,9 +58,12 @@ export class DataStore {
   docs = $state.raw<Docs>({});
   rates = $state.raw<Rate[]>([]);
   version = $state(0);
+  saving = $state(0);
 
   store: Store = $derived({ docs: this.docs, rates: this.rates });
-  ledger: Ledger = $derived(buildLedger(this.store));
+  #built: Ledger | null = null;
+  ledger: Ledger = $derived.by(() => (this.#built = buildLedger(this.store, { before: this.#built })));
+  dateFormat = $derived(this.ledger.dateFormat);
 
   #api: Api;
   #keys: Keys;
@@ -113,6 +117,16 @@ export class DataStore {
     return this.load();
   }
 
+  freshen(): Promise<void> {
+    return this.#enqueue(async () => {
+      if (this.status !== "ready") return;
+      if (localDay(new Date()) !== this.ledger.today) this.#publish();
+      const list = await this.#api.docs.list();
+      if (list.docs.length === this.#revs.size && list.docs.every((d) => this.#revs.get(d.id) === d.rev)) return;
+      if (!(await this.#take(list))) this.status = "locked";
+    });
+  }
+
   async #load(): Promise<boolean> {
     this.status = "loading";
     this.error = null;
@@ -142,6 +156,7 @@ export class DataStore {
     const broken: string[] = [];
     const total = list.docs.length;
     this.progress = { done: 0, total };
+    let rested = performance.now();
     for (let i = 0; i < total; i += BATCH) {
       const part = list.docs.slice(i, i + BATCH);
       const out = await Promise.allSettled(part.map((w) => decode(w, ctx)));
@@ -154,8 +169,11 @@ export class DataStore {
         } else if (r.reason instanceof ReloadRequired) throw r.reason;
         else broken.push(w.id);
       });
-      this.progress = { done: i + part.length, total };
-      await tick();
+      if (performance.now() - rested > 30) {
+        this.progress = { done: i + part.length, total };
+        await tick();
+        rested = performance.now();
+      }
     }
     this.#docs = docs;
     this.#revs = revs;
@@ -168,6 +186,10 @@ export class DataStore {
   #publish() {
     const docs: Docs = {};
     for (const d of this.#docs.values()) ((docs[d.kind] ??= []) as Put[]).push(d);
+    for (const kind of Object.keys(docs) as Kind[]) {
+      const old = this.docs[kind], now = docs[kind]!;
+      if (old?.length === now.length && now.every((d, i) => d === old[i])) docs[kind] = old as never;
+    }
     this.docs = docs;
     this.version++;
   }
@@ -206,6 +228,16 @@ export class DataStore {
     const wire = await Promise.all(puts.map((p) => encode(p, ctx, { rev: this.#revs.get(p.id) ?? null, as: state })));
     const groups = pack(puts.map((p, i) => [p, wire[i]] as const), ([, w]) => (w.sealed?.length ?? 0) + (w.bin?.length ?? 0) + (w.data ? JSON.stringify(w.data).length : 0) + 300);
     const dels = chunk(deletes, CHUNK);
+    this.saving++;
+    try {
+      return await this.#send(groups, dels, state);
+    } finally {
+      this.#publish();
+      this.saving--;
+    }
+  }
+
+  async #send(groups: (readonly [Put, WirePut])[][], dels: string[][], state: State): Promise<Record<string, number>> {
     const batches = groups.map((g) => ({ puts: g, deletes: [] as string[] }));
     if (!batches.length) batches.push({ puts: [], deletes: dels.shift() ?? [] });
     else batches[batches.length - 1].deletes = dels.shift() ?? [];
@@ -225,7 +257,8 @@ export class DataStore {
           const added = b.puts.some(([p]) => !this.#revs.has(p.id) && ids.includes(p.id));
           if (added) await this.#take(await this.#api.docs.list());
           else await this.#reload(ids);
-          throw new Stale(ids, added || b.deletes.some((id) => !this.#revs.has(id)));
+          const gone = !added && !!b.puts.length && b.puts.every(([p]) => !this.#revs.has(p.id));
+          throw new Stale(ids, added || b.deletes.some((id) => !this.#revs.has(id)), gone);
         }
         throw e;
       }
@@ -247,7 +280,6 @@ export class DataStore {
       this.#states.set(p.id, state);
     }
     this.#drop(deletes);
-    this.#publish();
   }
 
   #drop(ids: string[]) {
