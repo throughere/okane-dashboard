@@ -2,8 +2,8 @@ import { DEFAULT_DATE_FORMAT, isDateFormat, type DateFormat } from "#lib/dates.t
 import { ruleRunner, type Candidate, type RuleRow } from "#lib/rules/match.ts";
 import { local, localDay, type Local } from "./clock.ts";
 import { buildFx, sqlConvert, type Fx } from "./fx.ts";
-import { isMirror, MIRROR_BANKS } from "./mirrors.ts";
-import type { Bodies, Computed, Doc, Docs, Store } from "./model.ts";
+import { changedByHand, isMirror, MIRROR_BANKS } from "./mirrors.ts";
+import type { Bodies, Computed, Doc, Docs, Rate, Store } from "./model.ts";
 import { MANUAL_PROVIDER } from "./transactions.ts";
 
 export type Connection = Doc<Bodies["connection"]>;
@@ -42,6 +42,7 @@ export type Tx = Local & {
 
 export type Ledger = {
   docs: Docs;
+  rates: Rate[];
   today: string;
   now: number;
   fx: Fx;
@@ -65,7 +66,9 @@ export type Ledger = {
   dateFormat: DateFormat;
 };
 
-export type LedgerOptions = { computed?: Map<string, Computed> };
+export type LedgerOptions = { computed?: Map<string, Computed>; before?: Ledger | null };
+
+const SHAPES = ["transaction", "account", "connection", "category", "group", "rule"] as const;
 
 const byCreated = <T extends { createdAt: string; id: string }>(a: T, b: T) =>
   Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -95,7 +98,26 @@ export const ruleRow = (r: Rule) =>
 export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
   const d = store.docs;
   const now = store.now ?? Date.now();
-  const today = store.today ?? localDay(now);
+  const widgets = sorted(d.widget);
+  const settings = sorted(d.settings)[0] ?? null;
+  const chosen = settings?.body.dateFormat;
+  const rest = {
+    docs: d,
+    rates: store.rates,
+    today: store.today ?? localDay(now),
+    now,
+    dashboards: sorted(d.dashboard),
+    widgets,
+    widgetById: new Map(widgets.map((w) => [w.id, w])),
+    placements: sorted(d.placement),
+    assets: sorted(d.asset),
+    photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
+    settings,
+    dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
+  };
+  const { before } = opts;
+  if (before && before.rates === store.rates && SHAPES.every((k) => before.docs[k] === d[k])) return { ...before, ...rest };
+
   const fx = buildFx(store.rates);
 
   const connections = sorted(d.connection);
@@ -161,28 +183,13 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
       excluded,
       moved,
       counts: moved && !excluded,
-      edited: e != null,
+      edited: changedByHand(b),
       rule,
       converted: new Map(),
     });
   }
   const txById = new Map(txs.map((t) => [t.id, t]));
-
-  const widgets = sorted(d.widget);
-  const settings = sorted(d.settings)[0] ?? null;
-  const chosen = settings?.body.dateFormat;
-  return {
-    docs: d,
-    today, now, fx, txs, txById, connections, accounts, accountById, groups, groupById, categories, categoryByName, rules,
-    dashboards: sorted(d.dashboard),
-    widgets,
-    widgetById: new Map(widgets.map((w) => [w.id, w])),
-    placements: sorted(d.placement),
-    assets: sorted(d.asset),
-    photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
-    settings,
-    dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
-  };
+  return { ...rest, fx, txs, txById, connections, accounts, accountById, groups, groupById, categories, categoryByName, rules };
 }
 
 export function valueIn(l: Ledger, t: Tx, to: number | null | undefined): number | null {

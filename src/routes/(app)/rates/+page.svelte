@@ -141,7 +141,7 @@
           <Segmented label="Period" size="xs" items={PERIODS} value={data.period} onchange={(v) => goto(link({ p: v }), { replace: true, reset: false })} />
         {/snippet}
         {#if points.length > 1}
-          <div class="absolute inset-3 sm:inset-4"><LineChart name={currencyName(data.quote)} rows={points} currency={UAH} zero={false} precise endLabel={false} /></div>
+          <div class="absolute inset-3 sm:inset-4"><LineChart name={currencyName(data.quote)} rows={points} currency={UAH} zero={false} precise plain endLabel={false} /></div>
         {:else}
           <p class="text-muted-foreground absolute inset-0 grid place-items-center text-sm">No rates for this period</p>
         {/if}
@@ -161,11 +161,11 @@
                 {#each recent as r (r.day)}
                   {@const d = r.before == null ? 0 : delta(r.rate, r.before)}
                   <tr class="h-10 border-b last:border-0">
-                    <td class="w-full pr-4 pl-4 whitespace-nowrap">
+                    <td class="w-full px-4 whitespace-nowrap max-[24rem]:px-2">
                       <span class="text-muted-foreground inline-block w-11 max-[22.5rem]:hidden">{weekday(r.day)}</span>{showDay(r.day)}
                     </td>
-                    <td class="num px-4 text-right font-medium">{money(r.rate)}</td>
-                    <td class="num min-w-24 pr-4 pl-4 text-right {tone(d)}" title={d && r.before != null ? pctText(pct(r.rate, r.before)) : undefined}>
+                    <td class="num px-4 text-right font-medium max-[24rem]:px-2">{money(r.rate)}</td>
+                    <td class="num min-w-24 px-4 text-right max-[24rem]:min-w-0 max-[24rem]:px-2 {tone(d)}" title={d && r.before != null ? pctText(pct(r.rate, r.before)) : undefined}>
                       {r.before == null ? "" : deltaText(d)}
                     </td>
                   </tr>

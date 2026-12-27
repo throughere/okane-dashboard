@@ -34,7 +34,7 @@
   let H = $state(0);
   const hover = new Hover<number>();
 
-  const { full, short } = $derived(moneyText(currency, isCount, minus));
+  const { full, short, figure } = $derived(moneyText(currency, isCount, minus));
 
   const totals = $derived(rows.map((r) => (values[r.key] ?? []).reduce((a, v) => a + v, 0)));
   const plotH = $derived(H - 18 - 32);
@@ -63,7 +63,7 @@
       title: r.label,
       note: partial(i) ? "so far" : undefined,
       mark: { x0: x(i) - half, x1: x(i) + half, y0: y(totals[i]), y1: base },
-      lines: stackLines(names, values[r.key] ?? [], totals[i], full, short),
+      lines: stackLines(names, values[r.key] ?? [], totals[i], figure),
     };
   });
 </script>

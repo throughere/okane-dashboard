@@ -2,7 +2,7 @@
   import ChartAxes from "./chart-axes.svelte";
   import ChartFrame from "./chart-frame.svelte";
   import { Hover } from "./hover.svelte.ts";
-  import { moneyText, axisLabels, axisText, niceScale, textWidth, tickCount, widest, type Tip } from "./chart-utils.ts";
+  import { moneyText, axisLabels, axisText, compactMoney, niceScale, textWidth, tickCount, widest, type Tip, type TipLine } from "./chart-utils.ts";
 
   let {
     name = "Line chart",
@@ -11,6 +11,7 @@
     height,
     isCount = false,
     minus = false,
+    plain = false,
     hue = "var(--series-1)",
     hrefFor,
     zero = true,
@@ -24,12 +25,13 @@
     height?: number;
     isCount?: boolean;
     minus?: boolean;
+    plain?: boolean;
     hue?: string;
     hrefFor?: (key: string) => string | undefined;
     zero?: boolean;
     precise?: boolean;
     endLabel?: boolean;
-    notes?: (key: string) => { label: string; value: string; strong: boolean }[];
+    notes?: (key: string) => TipLine[];
   } = $props();
 
   const uid = $props.id();
@@ -37,13 +39,14 @@
   let H = $state(0);
   const hover = new Hover<number>();
 
-  const { full, short } = $derived(moneyText(currency, isCount, minus));
+  const { full, short, figure } = $derived(moneyText(currency, isCount, minus, plain));
 
   const plotH = $derived(H - 12 - 32);
   const amounts = $derived(rows.map((r) => r.value));
   const scale = $derived(rows.length ? niceScale(Math.min(...amounts), Math.max(...amounts), zero, tickCount(plotH)) : niceScale(0, 0));
   const ticks = $derived(axisText(scale.ticks, currency, isCount));
-  const ending = $derived(endLabel && W >= 480 && rows.length ? (precise ? full : short)(rows[rows.length - 1].value) : "");
+  const last = $derived(rows.at(-1)?.value ?? 0);
+  const ending = $derived(endLabel && W >= 480 && rows.length ? (precise ? full(last) : zero || isCount ? short(last) : compactMoney(last, currency, 2)) : "");
   const left = $derived(Math.ceil(widest(ticks)) + 10);
   const right = $derived(W - (ending ? Math.ceil(textWidth(ending, 13, 600)) + 12 : 6));
   const step = $derived(Math.max(0, right - left) / Math.max(rows.length - 1, 1));
@@ -62,7 +65,7 @@
     return {
       title: r.label,
       mark: { x0: x(i) - 5, x1: x(i) + 5, y0: y(r.value) - 5, y1: y(r.value) + 5 },
-      lines: own.length ? own : [{ value: full(r.value), short: short(r.value), strong: true }],
+      lines: own.length ? own : [{ ...figure(r.value), strong: true }],
       floor: 12 + plotH - 4,
       busy: (from, to) => {
         const ys = rows.flatMap((p, j) => (x(j) >= from - step && x(j) <= to + step ? [y(p.value)] : []));

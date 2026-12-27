@@ -20,7 +20,7 @@ export type Onboarding = {
 
 export type Bodies = {
   connection: { provider: string; label: string; lastSyncedAt: string | null };
-  account: { title: string | null; type: string; currency: number; externalId: string; lastSyncedAt?: string | null };
+  account: { title: string | null; type: string; currency: number; externalId: string; part?: string; lastSyncedAt?: string | null };
   transaction: {
     externalId: string; date: string; amount: number; currency: number;
     originalAmount: number | null; originalCurrency: number | null;

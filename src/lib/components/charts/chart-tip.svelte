@@ -44,7 +44,7 @@
 
 <div
   role="tooltip"
-  class="bg-popover text-popover-foreground pointer-events-none absolute z-10 grid w-max gap-0.5 rounded-md border py-2 text-xs whitespace-nowrap shadow-md {look.short ? 'px-2' : 'px-3'}"
+  class="bg-popover text-popover-foreground pointer-events-none absolute z-10 grid w-max gap-0.5 rounded-md border py-2 text-xs whitespace-nowrap shadow-md dark:border-white/16 dark:shadow-[0_12px_32px_oklch(0_0_0/0.5)] {look.short ? 'px-2' : 'px-3'}"
   style="left: {at.x}px; top: {at.y}px; max-width: {limit}px; visibility: {w ? 'visible' : 'hidden'}"
   bind:offsetWidth={w}
   bind:offsetHeight={h}
@@ -58,7 +58,7 @@
           {#if l.label && look.names}<span class="truncate {look.under ? 'text-muted-foreground font-normal' : ''}">{l.label}</span>{/if}
         </span>
       {/if}
-      <span class="num {look.under ? `text-foreground ${l.colour ? 'pl-3.5' : ''}` : l.label ? 'ml-auto' : ''}">{(look.short && l.short) || l.value}</span>
+      <span class="num {look.under ? `text-foreground ${l.colour ? 'pl-3.5' : ''}` : l.label ? 'ml-auto' : ''}" style:color={l.ink}>{(look.short && l.short) || l.value}</span>
     </span>
   {/each}
 </div>

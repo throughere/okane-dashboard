@@ -1,4 +1,3 @@
-import { UAH } from "#lib/currency.ts";
 import { minusMonths } from "./clock.ts";
 import { collate } from "./collate.ts";
 import { converter } from "./fx.ts";
@@ -84,11 +83,10 @@ export function purchaseOptions(l: Ledger) {
   return l.txs
     .filter((t) =>
       t.counts &&
-      (t.amount <= -30000 || (t.currency !== UAH && t.amount < 0)) &&
+      t.amount < 0 &&
       t.at > since &&
       (t.groupKind ?? "expense") !== "transfer")
     .sort((a, b) => b.at - a.at)
-    .slice(0, 600)
     .map(purchase)
     .sort((a, b) => b.day.localeCompare(a.day));
 }

@@ -42,6 +42,21 @@ const listOf = (txs: Put[], c: Partial<ReportConfig>, key: string | null, curren
   return { period: page.filter.period, days: rows.map((r) => r.day), sum: totals.income + totals.expense };
 };
 
+test("the payee filter finds the text as it is written", () => {
+  const named = (description: string) => tx(card, "2026-05-03", -100, null, { description } as never);
+  const found = (search: string) => run([named("50% off"), named("500 off"), named("Žabka 12"), named("a_b"), named("axb")], { group: "description", chart: "table", filters: { search } }).rows.map((r) => r.label).sort();
+  expect(found("50% o")).toEqual(["50% off"]);
+  expect(found("a_b")).toEqual(["a_b"]);
+  expect(found("zabka")).toEqual(["Žabka 12"]);
+});
+
+test("a category that earned as much as it spent keeps both its columns", () => {
+  const txs = [tx(card, "2026-05-01", 700, "Trips"), tx(card, "2026-05-02", -700, "Trips"), tx(card, "2026-05-03", -5, "Food")];
+  const c = { group: "category", metric: "net", chart: "bars" } as const;
+  expect(run(txs, c).rows.map((x) => [x.label, x.income, x.expense])).toEqual([["Food", 0, -5], ["Trips", 700, -700]]);
+  expect(run(txs, { ...c, chart: "ranked" }).rows.map((x) => x.label)).toEqual(["Food"]);
+});
+
 test("banks are shown by name", () => {
   const r = run([tx(card, "2026-01-05", -500), tx(wallet, "2026-01-06", -200)], { group: "provider" });
   expect(pairs(r)).toEqual([["OTP bank", -500], ["Cash", -200]]);
@@ -95,6 +110,41 @@ test("the small line of a number for one month goes by day", () => {
   expect(run(txs, c).trend).toBeUndefined();
 });
 
+test("this month and this year are compared with the same days before", () => {
+  const txs = [tx(card, "2025-01-02", -1), tx(card, "2025-06-15", -10), tx(card, "2025-06-16", -100), tx(card, "2025-12-31", -1000), tx(card, "2026-04-30", -7), tx(card, "2026-05-01", -20), tx(card, "2026-05-15", -30), tx(card, "2026-05-16", -400), tx(card, "2026-06-10", -5)];
+  const before = (range: RangeSpec, compare: "prev" | "yoy") => run(txs, { metric: "out", chart: "stat", group: "month", range, compare }).compare!.expense;
+  expect(before({ mode: "todate", unit: "month" }, "prev")).toBe(-50);
+  expect(before({ mode: "todate", unit: "month" }, "yoy")).toBe(-10);
+  expect(before({ mode: "todate", unit: "year" }, "prev")).toBe(-11);
+  expect(before({ mode: "todate", unit: "year" }, "yoy")).toBe(-11);
+  for (const unit of ["month", "year"] as const) expect(before({ mode: "live", unit, n: 1 }, "prev")).toBe(before({ mode: "todate", unit }, "prev"));
+  expect(run(txs, { metric: "out", chart: "stat", group: "month", range: { mode: "todate", unit: "year" }, offset: { start: 0, end: -14 }, compare: "yoy" }).compare!.expense).toBe(-1);
+
+  const leap = { ...ledgerOf([tx(card, "2027-06-15", -10), tx(card, "2027-06-16", -100), tx(card, "2028-06-15", -5)]), today: "2028-06-15" };
+  expect(runReport(leap, config({ metric: "out", chart: "stat", group: "month", range: { mode: "todate", unit: "year" }, compare: "yoy" })).compare!.expense).toBe(-10);
+});
+
+test("the end of February is compared with the end of February", () => {
+  const txs = [tx(card, "2027-02-28", -10), tx(card, "2027-03-01", -1000), tx(card, "2028-02-28", -3), tx(card, "2028-02-29", -5), tx(card, "2028-03-01", -7000), tx(card, "2029-02-28", -1)];
+  const before = (today: string, range: RangeSpec) =>
+    runReport({ ...ledgerOf(txs), today }, config({ metric: "out", chart: "stat", group: "month", range, compare: "yoy" })).compare!.expense;
+  expect(before("2028-02-29", { mode: "todate", unit: "month" })).toBe(-10);
+  expect(before("2028-03-15", { mode: "month", month: "2028-02" } as RangeSpec)).toBe(-10);
+  expect(before("2029-03-15", { mode: "month", month: "2029-02" } as RangeSpec)).toBe(-8);
+});
+
+test("a ledger built again keeps the transactions it has until something they depend on changes", () => {
+  const before = ledgerOf([tx(card, "2026-06-01", -10)]);
+  const { docs, rates } = before;
+  const board = put("dashboard", { name: "Main", currency: 980, range: { mode: "all" }, position: 0 } as never);
+  const again = buildLedger({ docs: { ...docs, dashboard: [board] as never }, rates, today: TODAY }, { before });
+  expect(again.txs).toBe(before.txs);
+  expect(again.dashboards).toHaveLength(1);
+  for (const kind of ["transaction", "account", "connection", "category", "group", "rule"] as const)
+    expect(buildLedger({ docs: { ...docs, [kind]: [...(docs[kind] ?? [])] }, rates }, { before }).txs).not.toBe(before.txs);
+  expect(buildLedger({ docs, rates: [...rates] }, { before }).txs).not.toBe(before.txs);
+});
+
 test("months that start on another day end with the current one", () => {
   const txs = [tx(card, "2026-04-20", -100), tx(card, "2026-06-15", -300)];
   const late = run(txs, { group: "month", metric: "out", chart: "bars", monthShift: { start: 20, end: 20 } });
@@ -113,6 +163,15 @@ test("days that no month shows are not in the total, nor in what it opens", () =
   expect(listOf(txs, c, null).sum).toBe(-337);
   expect(run(txs, { ...c, chart: "stat" }).totals!.expense).toBe(-337);
   expect(run(txs, { ...c, group: "category", chart: "ranked" }).totals!.expense).toBe(-737);
+});
+
+test("the legend says other only when it holds more than one", () => {
+  const spent = (n: number) => Array.from({ length: n }, (_, i) => tx(card, "2026-05-03", -100 * (n - i), `C${i}`));
+  const named = (n: number) => run([...spent(n), tx(card, "2026-05-04", 50, "Pay")], { metric: "out", chart: "stacked", group: "month", split: "category" }).series!;
+  expect(named(6).names).toEqual(["C0", "C1", "C2", "C3", "C4", "C5"]);
+  expect(named(7).names).toEqual(["C0", "C1", "C2", "C3", "C4", "C5", "C6"]);
+  expect(named(8).names).toEqual(["C0", "C1", "C2", "C3", "C4", "C5", "Other"]);
+  expect(named(8).values["2026-05"]).toEqual([800, 700, 600, 500, 400, 300, 300]);
 });
 
 test("a limit never cuts months and keeps every total", () => {
@@ -184,6 +243,23 @@ test("a pressed balance opens every transaction that made it, and their total is
   expect(march.days).toEqual(["2026-02-07", "2026-02-05", "2026-01-05"]);
   const spent = listOf(txs, { metric: "in", chart: "bars", group: "month" }, "2026-02");
   expect([spent.period.from, spent.sum]).toEqual(["2026-02-01", (333 + 71) * 40]);
+});
+
+test("money in and out beside a balance is the same as in every other widget", () => {
+  const txs = [tx(card, "2026-05-02", -300), tx(dollars, "2026-05-10", 200), tx(dollars, "2026-05-31", -100), tx(dollars, "2026-06-02", 10)];
+  for (const range of [{ mode: "all" }, { mode: "month", month: "2026-05" }] as RangeSpec[]) {
+    const flows = (metric: "net" | "balance") => run(txs, { metric, chart: "bars", group: "month", range }).rows.map((r) => [r.key, r.income, r.expense, r.count]);
+    expect(flows("balance")).toEqual(flows("net"));
+  }
+  expect(run(txs, { metric: "balance", chart: "bars", group: "month" }).rows[0]).toMatchObject({ income: 200 * 40, expense: -300 - 100 * 50 });
+  const held = run(txs, { metric: "balance", chart: "ranked", group: "account", range: { mode: "month", month: "2026-05" } });
+  expect(held.rows.find((r) => r.key === dollars.id || r.label === "Dollars")).toMatchObject({ income: 8_000, expense: -5_000, count: 2 });
+});
+
+test("a balance number of a short period draws its days", () => {
+  const txs = [tx(card, "2026-04-05", 1_000), tx(card, "2026-05-02", -300)];
+  const r = run(txs, { metric: "balance", chart: "stat", group: "month", range: { mode: "month", month: "2026-05" } });
+  expect([r.trend?.length, r.trend?.[0], r.trend?.at(-1)]).toEqual([31, 1_000, 700]);
 });
 
 test("the balance keeps only the asked accounts, and says when a rate is missing", () => {

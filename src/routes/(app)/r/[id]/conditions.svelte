@@ -55,7 +55,10 @@
     }, 50);
   }
   const toggleJoin = (i: number) => onchange(conds.map((c, j) => (j === i ? { ...c, or: !c.or || undefined } : c)));
-  const remove = (i: number) => onchange(conds.filter((_, j) => j !== i));
+  function remove(i: number) {
+    list?.querySelector("button")?.focus();
+    onchange(conds.filter((_, j) => j !== i));
+  }
   const toggleValue = (i: number, v: string) =>
     onchange(
       conds.map((c, j) =>
@@ -112,7 +115,7 @@
         {#each cnd.values as v (v)}
           <span class="bg-muted inline-flex h-6 max-w-full items-center rounded-sm pl-2 text-xs pointer-coarse:h-9">
             <span class="truncate" title={valueLabel(cnd.field, v)}>{valueLabel(cnd.field, v)}</span>
-            <button type="button" class="text-muted-foreground hover:text-foreground grid h-full w-6 shrink-0 focus-visible:ring-ring place-items-center rounded-sm outline-none focus-visible:ring-2 pointer-coarse:w-9" aria-label="Remove {valueLabel(cnd.field, v)}" onclick={() => toggleValue(i, v)}>
+            <button type="button" class="text-muted-foreground hover:text-foreground grid h-full w-6 shrink-0 focus-visible:ring-ring place-items-center rounded-sm outline-none focus-visible:ring-2 pointer-coarse:w-9" aria-label="Remove {valueLabel(cnd.field, v)}" onclick={(e) => { e.currentTarget.closest("div")?.querySelector<HTMLElement>(":scope > button")?.focus(); toggleValue(i, v); }}>
               <XIcon class="size-3" />
             </button>
           </span>
@@ -145,7 +148,7 @@
                     {/each}
                   </Command.Group>
                 {:else}
-                  <p class="py-6 text-center text-sm">Nothing found</p>
+                  <p class="text-muted-foreground py-6 text-center text-sm">Nothing found</p>
                 {/each}
               </Command.List>
             </Command.Root>

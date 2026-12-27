@@ -204,6 +204,18 @@ test("a period counts only its own money in and out, and shows the balance on it
   });
 });
 
+test("money in and out add up to the balance after they are converted", () => {
+  const amounts = [[1, 1, -1], [100, -33, -33], [7, 5], [-7, -5], [3, -3], [1], [-1]];
+  for (const list of amounts) {
+    const docs = docsOf(mine, { puts: [black, ...list.map((n, i) => tx(black.id, 980, `2026-0${i + 1}-01T10:00:00.000Z`, n * 101))] });
+    const l = buildLedger({ docs, rates: [{ quote: 840, day: "2026-01-01", rate: 44.13 }], today: "2026-06-15" });
+    const [{ shown: a }] = accounts(l, { search: new URLSearchParams({ c: "840", from: "2026-02-01", to: "2026-06-15" }) }).accounts;
+    const [b] = connections(l, { search: new URLSearchParams({ c: "840" }) }).connections.find((c) => c.money.length)!.money;
+    expect([a.opening + a.income + a.expense, b.income + b.expense]).toEqual([a.net, b.net]);
+    expect([a.income >= 0, a.expense <= 0, b.income >= 0, b.expense <= 0]).toEqual([true, true, true, true]);
+  }
+});
+
 test("balances are shown in the asked currency, and a missing rate is reported", () => {
   const docs = docsOf(mine, { puts: [black, dollar, tx(black.id, 980, "2026-01-05T10:00:00.000Z", 5000), tx(dollar.id, 840, "2026-01-05T10:00:00.000Z", 200)] });
   const shown = (rates: { quote: number; day: string; rate: number }[], c?: string) => {
@@ -261,6 +273,10 @@ test("an account's details cover one period and add up to its money in and out",
 
   const quiet = accountDetails(l, card.id, 980, { from: "2026-05-05", to: "2026-05-10" });
   expect(quiet).toMatchObject({ first: null, latest: [], pace: null, highest: { value: 500 }, lowest: { value: 500 }, income: { transactions: 0, biggest: null, categories: [] } });
+
+  const rates = [{ quote: 978, day: "2022-01-01", rate: 29 }, { quote: 978, day: "2026-01-01", rate: 50 }];
+  const old = buildLedger({ docs: docsOf(mine, { puts: [card, euro, tx(euro.id, 978, "2022-02-01T10:00:00.000Z", 100), tx(card.id, 980, "2026-02-01T10:00:00.000Z", 3500)] }), rates, today: "2026-06-15" });
+  expect(accountDetails(old, null, 980, { from: null, to: null }).income).toMatchObject({ biggest: { value: 5000, day: "2022-02-01" }, categories: [{ value: 8500 }] });
 });
 
 test("a rule opens exactly the transactions it matched", () => {
@@ -289,8 +305,18 @@ test("a widget's name follows its settings until it has its own", () => {
   expect(named({ metric: "balance", group: "month", chart: "line" })).toBe("Balance over time");
   expect(named({ metric: "balance", group: "account", chart: "donut" })).toBe("Balance by account");
   expect(named({ metric: "in", chart: "stat" })).toBe("Income");
+  expect(named({ metric: "out", group: "month", chart: "bars", cum: "1" })).toBe("Spending by month, running total");
   expect(named({ metric: "out", group: "day", chart: "heatmap" })).toBe("Spending calendar");
   expect(named({ metric: "out", chart: "ranked", name: "Where it goes" })).toBe("Where it goes");
+
+  const old = (name: string, search: Record<string, string> = {}) => {
+    const saved = report(none, { id: "new", search: new URLSearchParams({ metric: "out", group: "month", chart: "bars", cum: "1" }) }).config;
+    const widget = put("widget", { name, config: saved } as never);
+    return report(buildLedger({ docs: docsOf({ puts: [widget] }), rates: [] }), { id: widget.id, search: new URLSearchParams(search) }).suggestedName;
+  };
+  expect(old("Spending by month")).toBe("Spending by month");
+  expect(old("Spending by month", { metric: "in" })).toBe("Income by month, running total");
+  expect(old("Mine", { metric: "in" })).toBe("Mine");
 });
 
 test("a new widget by month goes oldest first, by category largest first", () => {

@@ -22,13 +22,14 @@
   let W = $state(0);
   const hover = new Hover<string>();
 
-  const parts = $derived(pieSlices(rows));
+  const parts = $derived(pieSlices(rows, 6, tone === "plain"));
   const total = $derived(parts.reduce((a, p) => a + p.size, 0) || 1);
 </script>
 
 <div class="flex w-full flex-1 flex-col gap-4" data-chart>
   <div class="flex max-h-12 min-h-7 w-full flex-1 gap-[2px]" bind:clientWidth={W} role="img" aria-roledescription="Split bar" aria-label={name}>
-    {#each parts as p (p.key)}
+    {#if !parts.some((p) => p.size)}<div class="bg-muted flex-1 rounded-[4px]"></div>{/if}
+    {#each parts.filter((p) => p.size) as p (p.key)}
       {@const share = p.size / total}
       {@const href = p.drill ? hrefFor?.(p.drill) : undefined}
       <svelte:element

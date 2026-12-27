@@ -47,7 +47,7 @@
           >
             <i class="size-2.5 self-center rounded-full" style="background: {sliceColour(slices, s)}"></i>
             <span class="truncate" title={s.label}>{s.label}</span>
-            {#if shares}<span class="text-muted-foreground num text-right text-xs">{percent(s.size / total)}</span>{/if}
+            {#if shares}<span class="text-muted-foreground num text-right text-xs">{s.size ? percent(s.size / total) : ""}</span>{/if}
             <span class="text-right">
               {#if isCount}<span class="num">{small ? compactCount(s.size) : amount(s)}</span>{:else}<Money value={s.value} {currency} {tone} text={small ? compactMoney(s.value, currency) : undefined} />{/if}
             </span>

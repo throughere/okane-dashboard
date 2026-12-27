@@ -3,7 +3,7 @@ import type { Rate } from "./model.ts";
 
 const SCALE = 10;
 
-type Series = { days: string[]; rates: number[]; exact: bigint[] };
+type Series = { days: string[]; rates: number[]; exact: (bigint | undefined)[] };
 
 export type Fx = { series: Map<number, Series>; rows: Rate[] };
 
@@ -35,7 +35,6 @@ function build(rates: Rate[]): Fx {
     if (!s) series.set(r.quote, (s = { days: [], rates: [], exact: [] }));
     s.days.push(r.day);
     s.rates.push(r.rate);
-    s.exact.push(exactOf(r.rate));
   }
   return { series, rows };
 }
@@ -54,7 +53,7 @@ export type Convert = (amount: number, from: number, to: number, day: string | n
 
 export const minorShift = (from: number, to: number) => currencyExponent(to) - currencyExponent(from);
 
-const shifted = (n: number, by: number) => (by < 0 ? n / 10 ** -by : n * 10 ** by);
+export const shifted = (n: number, by: number) => (by < 0 ? n / 10 ** -by : n * 10 ** by);
 
 function rateOn(fx: Fx, currency: number, day: string | null) {
   if (currency === UAH) return 1;
@@ -83,7 +82,8 @@ function exactRate(fx: Fx, currency: number, day: string): Num | null {
   if (currency === UAH) return { n: 1n, scale: 0 };
   const s = fx.series.get(currency);
   if (!s?.days.length) return null;
-  return { n: s.exact[slot(s, day)], scale: SCALE };
+  const i = slot(s, day);
+  return { n: (s.exact[i] ??= exactOf(s.rates[i])), scale: SCALE };
 }
 
 function halfAway(n: bigint, d: bigint): bigint {

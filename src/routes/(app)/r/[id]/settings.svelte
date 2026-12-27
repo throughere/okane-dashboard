@@ -10,6 +10,7 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { showDay } from "#lib/client/dates.svelte.ts";
+  import { radioKeys } from "#lib/client/radio-keys.ts";
   import { CHARTS, RANGE_PRESETS, WIDTHS, rangeKey } from "#lib/catalog.ts";
   import { canCompare, canDraw, canLimit, canRun, canSort, canSplit, groupsFor, isPaired, isPeriod, sortsFor, splitsFor } from "#lib/choices.ts";
   import { FILTER_FIELDS, live, type FilterCond, type FilterField } from "#lib/filters.ts";
@@ -25,12 +26,14 @@
     name = $bindable(),
     width = $bindable(),
     nameError = false,
+    onenter,
   }: {
     view: ReturnType<typeof pages.report>;
     set: (patch: Patch) => void;
     name: string;
     width: number;
     nameError?: boolean;
+    onenter: () => void;
   } = $props();
 
   const c = $derived(view.config);
@@ -165,13 +168,14 @@
 <aside class="settings min-w-0">
   <section class="{SECTION} grid gap-1.5">
     {@render label("Name", "widget-name")}
-    <Input id="widget-name" bind:value={name} aria-invalid={nameError} autocomplete="off" />
+    <Input id="widget-name" bind:value={name} aria-invalid={nameError} autocomplete="off" onkeydown={(e: KeyboardEvent) => e.key === "Enter" && !e.isComposing && onenter()} />
     {#if nameError}<p class="text-destructive text-sm" role="alert">Enter a name</p>{/if}
     {#if view.alsoOn.length}<p class="text-muted-foreground text-xs">Also on {view.alsoOn.join(", ")}. It changes there too.</p>{/if}
   </section>
 
   <section class={SECTION}>
-    <div class="grid grid-cols-4 gap-1.5 sm:max-lg:grid-cols-6" role="radiogroup" aria-label="Chart">
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div class="grid grid-cols-4 gap-1.5 sm:max-lg:grid-cols-6" role="radiogroup" aria-label="Chart" onkeydown={radioKeys}>
       {#each CHARTS as ch (ch.id)}
         {@const Icon = chartIcon(ch.id)}
         {@const on = c.chart === ch.id}
@@ -180,6 +184,7 @@
           type="button"
           role="radio"
           aria-checked={on}
+          tabindex={on ? 0 : -1}
           disabled={!can}
           title={can ? undefined : `Not for ${metricLabel.toLowerCase()}`}
           class="grid h-14 min-w-0 place-items-center content-center gap-1 rounded-md border text-[0.8125rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35 {on
@@ -239,23 +244,23 @@
     {#if (moving || moved) && (rangeMoves || monthMoves)}
       <div class="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-x-2 gap-y-2.5">
         {#if rangeMoves}
-          {@render label("Start, days later", "widget-start")}
+          {@render label("Move start, days", "widget-start")}
           <Days id="widget-start" value={shiftOf.from} onchange={(v) => set({ offS: v, offE: String(shiftOf.to) })} />
-          {@render label("End, days later", "widget-end")}
+          {@render label("Move end, days", "widget-end")}
           <Days id="widget-end" value={shiftOf.to} onchange={(v) => set({ offS: String(shiftOf.from), offE: v })} />
           {@render dates(view.window.from, view.window.to)}
         {/if}
         {#if monthMoves}
-          {@const unit = c.group === "year" ? "Year" : "Month"}
-          {@render label(`${unit} start, days later`, "widget-month-start")}
+          {@const unit = c.group === "year" ? "year" : "month"}
+          {@render label(`Move ${unit} start, days`, "widget-month-start")}
           <Days id="widget-month-start" value={shiftOf.start} onchange={(v) => set({ mS: v, mE: String(shiftOf.end) })} />
-          {@render label(`${unit} end, days later`, "widget-month-end")}
+          {@render label(`Move ${unit} end, days`, "widget-month-end")}
           <Days id="widget-month-end" value={shiftOf.end} onchange={(v) => set({ mS: String(shiftOf.start), mE: v })} />
           {@render dates(monthSpan.from, monthSpan.to)}
         {/if}
       </div>
     {:else if rangeMoves || monthMoves}
-      <Button variant="ghost" size="sm" class="text-muted-foreground -my-1 -mr-2 gap-1 justify-self-end px-2 font-normal pointer-coarse:h-9" onclick={() => (moving = true)}><PlusIcon class="size-3.5" />{rangeMoves ? "Shift period" : `Shift ${c.group}s`}</Button>
+      <Button variant="ghost" size="sm" class="text-muted-foreground -my-1 -mr-2 gap-1 justify-self-end px-2 font-normal pointer-coarse:h-9" onclick={() => (moving = true)}><PlusIcon class="size-3.5" />Move dates</Button>
     {/if}
   </section>
 

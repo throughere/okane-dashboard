@@ -91,7 +91,7 @@
     run?.();
   }
 
-  const ROW = "hover:bg-muted active:bg-muted flex h-11 w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
+  const ROW = "hover:bg-muted active:bg-muted flex h-11 low:h-10 w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
 </script>
 
 {#snippet dots(props: Record<string, unknown>)}
