@@ -14,8 +14,10 @@
   import Sparkline from "./sparkline.svelte";
   import { formatMoney } from "#lib/currency.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
   import { compactMoney, textWidth, widest } from "#lib/components/charts/chart-utils.ts";
   import { isPeriod } from "#lib/choices.ts";
+  import { HOLDERS } from "#lib/drill.ts";
   import type { GroupKey } from "#lib/engine/query.ts";
   import { GROUP_LABELS, METRICS, type WidgetData } from "#lib/engine/widgets.ts";
 
@@ -33,6 +35,7 @@
     cumulative = false,
     single = false,
     changeInline = true,
+    whole = data.rows,
   }: {
     name?: string;
     data: WidgetData;
@@ -47,6 +50,7 @@
     single?: boolean;
     cumulative?: boolean;
     changeInline?: boolean;
+    whole?: WidgetData["rows"];
   } = $props();
 
   let W = $state(0);
@@ -58,12 +62,13 @@
   const sizes = $derived(data.rows.map((r) => ({ ...r, value: minus ? Math.abs(r.value) : r.value })));
   const trend = $derived(data.trend?.map((v) => (minus ? Math.abs(v) : v)) ?? sizes.map((r) => r.value));
   const max = $derived(Math.max(1, ...data.rows.map((r) => Math.max(Math.abs(r.value), Math.abs(r.prev ?? 0)))));
-  const sum = $derived(data.rows.reduce((a, r) => a + Math.abs(r.value), 0) || 1);
+  const sum = $derived(whole.reduce((a, r) => a + (metric === "balance" ? Math.max(0, r.value) : Math.abs(r.value)), 0) || 1);
   const isCount = $derived(metric === "count");
   const hero = $derived(data.totals ? pickMetric(data.totals, metric) : 0);
   const delta = $derived(change(data, metric));
   const hue = $derived(metric === "in" ? "var(--viz-income)" : minus ? "var(--viz-expense)" : "var(--series-1)");
-  const tone = $derived(metric === "balance" ? "plain" : "auto");
+  const plain = $derived(metric === "balance");
+  const tone = $derived(plain ? "plain" : "auto");
   const totalHref = $derived(drillHref?.(null));
   const empty = $derived(!data.rows.some((r) => r.value || r.income || r.expense || r.count));
   const nearly = $derived(metric === "balance" && Math.min(...trend) > 0.5 * Math.max(...trend));
@@ -75,15 +80,17 @@
   const heroRoom = $derived(W - (changeInline && delta !== null ? 80 : 0));
   const heroSize = $derived(Math.max(12, Math.floor(Math.min(32, Math.max(20, W * 0.115), heroRoom / (textWidth(heroText, 1, 600) - 0.03 * heroText.length)))));
 
+  const phone = new IsMobile(640);
   const amountW = $derived(widest(data.rows.map((r) => show(r.value)), 15));
-  const nameW = $derived(Math.ceil(Math.min(widest(data.rows.map((r) => r.label), 15) + 2, Math.max(96, Math.min(W * 0.32, 320)))));
-  const under = $derived(W - nameW - amountW - 96 < 56);
+  const longest = $derived(widest(data.rows.map((r) => r.label), 15));
+  const nameW = $derived(Math.ceil(Math.min(longest + 2, Math.max(96, Math.min(W * 0.36, 320)))));
+  const under = $derived(phone.current || W - nameW - amountW - 96 < 48 || (W < 380 && nameW < longest));
   const sideW = $derived(data.rows.some((r) => r.prev !== undefined) ? 48 : 40);
   const side = $derived(!under || W - amountW - sideW - 24 >= 88);
   const small = $derived(under && W - amountW - 12 < 64);
 
   const totalOf = (f: (r: WidgetData["rows"][number]) => number) => data.rows.reduce((a, r) => a + f(r), 0);
-  const valueTotal = $derived(cumulative ? (data.rows.at(-1)?.value ?? 0) : totalOf((r) => r.value));
+  const valueTotal = $derived(metric === "balance" ? hero : cumulative ? (data.rows.at(-1)?.value ?? 0) : totalOf((r) => r.value));
   const counts = $derived(!isCount && W - 96 - columnW((r) => r.value, valueLabel) - 116 >= 0);
   const smallTable = $derived(W - columnW((r) => r.value, valueLabel) < 72);
 
@@ -134,16 +141,16 @@
             <td class="max-w-0 py-1.5" title={r.label}>
               <svelte:element this={href ? "a" : "div"} {href} class="truncate rounded-xs {href ? '-mx-1 block px-1 outline-none pointer-coarse:-my-1.5 pointer-coarse:py-1.5 focus-visible:ring-2 focus-visible:ring-ring hover:underline' : ''}">{r.label}</svelte:element>
             </td>
-            {#if counts}<td class="num text-muted-foreground py-1.5 text-right">{r.count.toLocaleString("en-GB")}</td>{/if}
-            <td class="py-1.5 text-right font-medium">{@render amount(r.value)}</td>
+            {#if counts}<td class="num py-1.5 text-right">{r.count.toLocaleString("en-GB")}</td>{/if}
+            <td class="py-1.5 text-right">{@render amount(r.value)}</td>
           </tr>
         {/each}
       </tbody>
-      {#if data.rows.length > 1 && metric !== "balance"}
+      {#if data.rows.length > 1 && (metric !== "balance" || HOLDERS.includes(group))}
         <tfoot>
-          <tr class="border-t-2 font-medium">
+          <tr class="border-t-2 font-semibold">
             <td class="py-2">{#if totalHref}<a href={totalHref} class="-mx-1 block rounded-xs px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring hover:underline">Total</a>{:else}Total{/if}</td>
-            {#if counts}<td class="num text-muted-foreground py-2 text-right">{totalOf((r) => r.count).toLocaleString("en-GB")}</td>{/if}
+            {#if counts}<td class="num py-2 text-right">{totalOf((r) => r.count).toLocaleString("en-GB")}</td>{/if}
             <td class="py-2 text-right">{@render amount(valueTotal)}</td>
           </tr>
         </tfoot>
@@ -161,10 +168,10 @@
         label={r.label}
         value={r.value}
         {max}
-        share={Math.abs(r.value) / sum}
+        share={plain && r.value < 0 ? undefined : Math.abs(r.value) / sum}
         currency={data.currency}
         href={r.key === "__other" ? undefined : drillHref?.(r.key)}
-        fill={r.key === "__other" ? "var(--viz-neutral)" : isCount || metric === "balance" ? "var(--series-1)" : r.value >= 0 ? "var(--viz-income)" : "var(--viz-expense)"}
+        fill={r.key === "__other" || (plain && r.value < 0) ? "var(--viz-neutral)" : isCount || metric === "balance" ? "var(--series-1)" : r.value >= 0 ? "var(--viz-income)" : "var(--viz-expense)"}
         {isCount}
         {tone}
         prev={r.prev}
@@ -180,11 +187,11 @@
     {#if (chart === "stacked" || lone) && data.series}
       <StackedChart {name} rows={data.rows} names={data.series.names} values={data.series.values} currency={data.currency} {isCount} {minus} {height} {partialLast} {showValues} hrefFor={drillHref} />
     {:else if chart === "line" && !lone}
-      <LineChart {name} rows={sizes} currency={data.currency} {height} {isCount} {minus} {hue} zero={!nearly} hrefFor={drillHref} />
+      <LineChart {name} rows={sizes} currency={data.currency} {height} {isCount} {minus} {plain} {hue} zero={!nearly} hrefFor={drillHref} />
     {:else if chart === "area" && !lone}
-      <AreaChart {name} rows={sizes} names={data.series?.names} values={data.series?.values} currency={data.currency} {isCount} {minus} {height} {hue} hrefFor={drillHref} />
+      <AreaChart {name} rows={sizes} names={data.series?.names} values={data.series?.values} currency={data.currency} {isCount} {minus} {plain} {height} {hue} hrefFor={drillHref} />
     {:else if chart === "treemap"}
-      <TreemapChart {name} rows={sizes} currency={data.currency} {isCount} {minus} {height} {hue} hrefFor={drillHref} />
+      <TreemapChart {name} rows={sizes} currency={data.currency} {isCount} {minus} {plain} {height} {hue} hrefFor={drillHref} />
     {:else}
       <BarChart
         {name}
@@ -193,6 +200,7 @@
         mode={chart === "bars" && metric === "net" && !single && !cumulative ? "paired" : "net"}
         {isCount}
         {minus}
+        {plain}
         hue={metric === "net" ? undefined : hue}
         {partialLast}
         {height}

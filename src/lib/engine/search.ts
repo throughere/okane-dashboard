@@ -5,7 +5,7 @@ import { parseDrill, splitDrill } from "#lib/drill.ts";
 import { fold } from "#lib/fold.ts";
 import { localTime } from "#lib/time.ts";
 import { isDay } from "./clock.ts";
-import { converter } from "./fx.ts";
+import { converter, minorShift, shifted } from "./fx.ts";
 import { valueIn, type Ledger } from "./ledger.ts";
 import type { listTransactions } from "./transactions.ts";
 import { parseRange, resolveRange, type Window } from "./widgets.ts";
@@ -87,7 +87,7 @@ export function readFilter(l: Ledger, q: Search): TxFilter {
   const dir = q.get("dir");
   const [by, way] = (q.get("sort") ?? "").split(":");
   const sortBy = SORTS.find((s) => s === by);
-  const currency = Number(q.get("c"));
+  const currency = Number(q.get("c") ?? (q.get("min") || q.get("max") ? q.get("mc") : null));
   return {
     find: Object.fromEntries(SORTS.map((c) => [c, (q.get(FIND_KEYS[c]) ?? "").trim()])) as TxFilter["find"],
     period: periodOf(l, q),
@@ -202,9 +202,10 @@ export function findTransactions(
   const counts = { accounts: new Map<string, number>(), categories: new Map<string, number>(), marks: new Map<Mark, number>() };
   const count = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
   const totals = { transactions: 0, skipped: 0, missing: 0, income: 0, expense: 0, own: new Map<number, Sum>() };
+  const held = new Map<string, Sum & { currency: number }>();
   for (const { row, miss } of near) {
     const value = scope.balance ? atEnd(row.amount, row.currency) : valueIn(l, l.txById.get(row.id)!, show);
-    const size = Math.abs(value ?? row.amount);
+    const size = value == null ? shifted(Math.abs(row.amount), minorShift(row.currency, show)) : Math.abs(value);
     if ((min != null && size < min) || (max != null && size > max)) continue;
     if (!miss || miss === "account") count(counts.accounts, row.accountId);
     if (!miss || miss === "category") count(counts.categories, row.category ?? NO_CATEGORY);
@@ -220,6 +221,9 @@ export function findTransactions(
     const own = totals.own.get(row.currency) ?? { income: 0, expense: 0 };
     add(own, row.amount);
     totals.own.set(row.currency, own);
+    const kept = held.get(row.accountId) ?? { currency: row.currency, income: 0, expense: 0 };
+    add(kept, row.amount);
+    held.set(row.accountId, kept);
     if (value == null) {
       totals.missing++;
       continue;
@@ -228,10 +232,10 @@ export function findTransactions(
   }
   if (scope.balance) {
     totals.income = totals.expense = 0;
-    for (const [currency, own] of totals.own) {
-      const income = atEnd(own.income, currency) ?? 0;
-      totals.income += income;
-      totals.expense += (atEnd(own.income + own.expense, currency) ?? 0) - income;
+    for (const { currency, income, expense } of held.values()) {
+      const received = atEnd(income, currency) ?? 0;
+      totals.income += received;
+      totals.expense += (atEnd(income + expense, currency) ?? 0) - received;
     }
   }
 

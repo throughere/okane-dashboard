@@ -29,9 +29,11 @@
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { gotoHash, hash, hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { saved } from "#lib/client/saved.ts";
+  import { notice } from "#lib/components/app/notice.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { Action } from "#lib/client/action.svelte.ts";
   import {
@@ -67,11 +69,11 @@
 
   let marked = $state<string | null>(null);
   let unmark: ReturnType<typeof setTimeout> | undefined;
-  async function show(id: string) {
+  async function show(id: string, near = false) {
     await tick();
     const card = document.querySelector<HTMLElement>(`[data-widget="${id}"]`);
     if (!card) return;
-    card.scrollIntoView({ block: card.offsetHeight > innerHeight - 120 ? "start" : "center", behavior: prefersReducedMotion.current ? "auto" : "smooth" });
+    card.scrollIntoView({ block: near ? "nearest" : card.offsetHeight > innerHeight - 120 ? "start" : "center", behavior: prefersReducedMotion.current ? "auto" : "smooth" });
     marked = id;
     clearTimeout(unmark);
     unmark = setTimeout(() => (marked = null), 2000);
@@ -87,6 +89,12 @@
       if (placed) show(placed.id);
     }, 60);
     return () => clearTimeout(timer);
+  });
+
+  onMount(() => {
+    const placed = view?.widgets.find((w) => w.widgetId === saved.widget);
+    saved.widget = "";
+    if (placed) setTimeout(() => show(placed.id, true), 60);
   });
 
   async function add(widgetId: string) {
@@ -308,7 +316,8 @@
   async function rename(e: SubmitEvent) {
     e.preventDefault();
     const name = new FormData(e.currentTarget as HTMLFormElement).get("name");
-    if (await naming.run((l) => renameDashboard(l, { id: asked.id, name }))) renaming = false;
+    if (name === asked.name || await naming.run((l) => renameDashboard(l, { id: asked.id, name }))) renaming = false;
+    else if (!db.ledger.dashboards.some((d) => d.id === asked.id)) notice.fail("This was deleted on another device.");
     forget();
   }
 
@@ -318,10 +327,16 @@
   }
   const forget = () => db.ledger.dashboards.some((d) => d.id === asked.id) || naming.reset();
 
+  const labels = new WeakMap<object, Map<string, string>>();
+  const labelsOf = (rows: { key: string; label: string }[]) => {
+    let m = labels.get(rows);
+    if (!m) labels.set(rows, (m = new Map(rows.map((r) => [r.key, r.label]))));
+    return m;
+  };
   const drill = (w: (typeof view.widgets)[number], key: string | null) => {
     if (key === "__other") return undefined;
-    const row = key === null ? undefined : w.data.rows.find((r) => r.key === key);
-    return drillHref(drillSpec(w.config, w.window, w.name, key, row?.label, w.data.currency));
+    const label = key === null ? undefined : labelsOf(w.data.rows).get(key);
+    return drillHref(drillSpec(w.config, w.window, w.name, key, label, w.data.currency));
   };
 
   const filterNote = (w: (typeof view.widgets)[number]) => {
@@ -359,7 +374,7 @@
   help={{ title: "Dashboards", body: ["Press a number or bar to see its transactions. Drag widgets to move them."] }}
 >
   {#snippet actions()}
-    <AddWidget board={view.board.id} widgets={view.library} onadd={add} bind:open={adding} class="max-sm:hidden" />
+    {#if view.widgets.length || phone.current}<AddWidget board={view.board.id} widgets={view.library} onadd={add} bind:open={adding} class="max-sm:hidden" />{/if}
     <DropdownMenu.Root bind:open={menuOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -369,21 +384,23 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="w-48">
-        <DropdownMenu.Item class="sm:hidden" onSelect={addFromMenu}><PlusIcon />Widget</DropdownMenu.Item>
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger class="sm:hidden">
-            <CoinsIcon /><span class="flex-1">Currency</span><span class="text-muted-foreground text-xs">{currencyAlpha(view.board.currency)}</span>
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="max-h-80 overflow-y-auto">
-            <DropdownMenu.RadioGroup value={String(view.board.currency)} onValueChange={(v) => setCurrency(Number(v))}>
-              {#each currencyMenu as o, i (o.value)}
-                {#if i > 0 && o.group !== currencyMenu[i - 1].group}<DropdownMenu.Separator />{/if}
-                <DropdownMenu.RadioItem value={o.value}>{o.label}</DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-        <DropdownMenu.Separator class="sm:hidden" />
+        {#if phone.current}
+          <DropdownMenu.Item onSelect={addFromMenu}><PlusIcon />Widget</DropdownMenu.Item>
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger>
+              <CoinsIcon /><span class="flex-1">Currency</span><span class="text-muted-foreground text-xs">{currencyAlpha(view.board.currency)}</span>
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.SubContent class="max-h-80 overflow-y-auto">
+              <DropdownMenu.RadioGroup value={String(view.board.currency)} onValueChange={(v) => setCurrency(Number(v))}>
+                {#each currencyMenu as o, i (o.value)}
+                  {#if i > 0 && o.group !== currencyMenu[i - 1].group}<DropdownMenu.Separator />{/if}
+                  <DropdownMenu.RadioItem value={o.value}>{o.label}</DropdownMenu.RadioItem>
+                {/each}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.SubContent>
+          </DropdownMenu.Sub>
+          <DropdownMenu.Separator />
+        {/if}
         <DropdownMenu.Item onSelect={() => { ask(); renaming = true; }}><PencilIcon />Rename</DropdownMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Item variant="destructive" disabled={view.boards.length <= 1} onSelect={() => { ask(); deleting = true; }}>
@@ -461,12 +478,12 @@
   </div>
 {/if}
 
-<Popup bind:open={renaming} title={asked.name} error={naming.error} onsubmit={rename} onclosed={() => naming.reset()}>
+<Popup bind:open={renaming} title={asked.name} error={naming.error} busy={naming.pending} onsubmit={rename} onclosed={() => naming.reset()}>
   <Field label="Name" for="board-name">
     <Input id="board-name" name="name" value={asked.name} maxlength={80} autofocus oninput={() => naming.reset()} />
   </Field>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (renaming = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={naming.pending} onclick={() => (renaming = false)}>Cancel</Button>
     <Button type="submit" disabled={naming.pending}>Save</Button>
   {/snippet}
 </Popup>
@@ -474,7 +491,7 @@
 <Confirm
   bind:open={deleting}
   title="Delete “{asked.name}”?"
-  body={asked.filled ? "Its widgets stay in Widgets." : undefined}
+  body={asked.filled ? "Its widgets stay." : undefined}
   busy={naming.pending}
   error={naming.error}
   onconfirm={removeBoard}

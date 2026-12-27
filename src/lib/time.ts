@@ -11,6 +11,11 @@ const timeFormat = bankFormat({ hour: "2-digit", minute: "2-digit", hourCycle: "
 
 export const localTime = (d: Date | string) => timeFormat.format(new Date(d));
 
+export function knownTime(d: Date | string): string {
+  const time = localTime(d);
+  return time === "00:00" && new Date(d).getTime() % 60000 === 0 ? "" : time;
+}
+
 export function deviceStamp(d: Date): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
@@ -26,8 +31,11 @@ export function parseLocal(s: string): Date | null {
   return zonedTimeToUtc({ year, month, day, hour, minute, second }, TIME_ZONE);
 }
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+
 function offsetAt(instant: Date, timeZone: string): number {
-  const fmt = new Intl.DateTimeFormat("en-US", {
+  let fmt = formats.get(timeZone);
+  if (!fmt) formats.set(timeZone, (fmt = new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
     year: "numeric",
@@ -36,7 +44,7 @@ function offsetAt(instant: Date, timeZone: string): number {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  });
+  })));
   const p = Object.fromEntries(fmt.formatToParts(instant).map((x) => [x.type, x.value]));
   const asUtc = Date.UTC(
     Number(p.year),

@@ -3,6 +3,7 @@
   import WidgetCard from "#lib/components/app/widget-card.svelte";
   import Confirm from "#lib/components/app/confirm.svelte";
   import Popup from "#lib/components/app/popup.svelte";
+  import { notice } from "#lib/components/app/notice.svelte.ts";
   import NoRates from "#lib/components/app/no-rates.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import Numbers from "./numbers.svelte";
@@ -11,7 +12,7 @@
   import { UrlState, type Patch } from "./url-state.svelte.ts";
   import XIcon from "@lucide/svelte/icons/x";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { page } from "$app/state";
   import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
   import { drillHref, drillSpec } from "#lib/drill.ts";
@@ -20,13 +21,14 @@
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
   import { Action } from "#lib/client/action.svelte.ts";
   import { back as pressed } from "#lib/client/back.ts";
+  import { saved } from "#lib/client/saved.ts";
   import { deleteWidget, newId, saveReport, unplaceWidget } from "#lib/client/commands/index.ts";
   import { pages, type ReportConfig } from "#lib/engine/index.ts";
 
   type View = ReturnType<typeof pages.report>;
 
   const url = new UrlState();
-  const NAMED = ["metric", "chart", "group", "split", "range", "from"];
+  const NAMED = ["metric", "chart", "group", "split", "range", "from", "cum"];
   const set = (patch: Patch) => {
     url.set(Object.keys(patch).some((k) => NAMED.includes(k)) ? { ...patch, name: null } : patch);
   };
@@ -43,7 +45,9 @@
   const view = $derived((loaded instanceof pages.Redirect ? shown : loaded)!);
   let leaving = $state(false);
   $effect(() => {
-    if (loaded instanceof pages.Redirect && !leaving) goto(loaded.location, { replace: true });
+    if (!(loaded instanceof pages.Redirect) || leaving) return;
+    if (shown && !shown.isNew) notice.fail("This was deleted on another device.");
+    goto(loaded.location, { replace: true });
   });
   const c = $derived(view?.config);
 
@@ -55,6 +59,7 @@
 
   let fresh: string = newId();
   let origin = $state<string | null>(null);
+  let near = false;
   let first = $state<string | null>(null);
   const same = (a: ReportConfig, b: string) => JSON.stringify(a) === b;
   $effect(() => {
@@ -77,7 +82,7 @@
   let leave: (() => unknown) | null = null;
   beforeNavigate((nav) => {
     const steps = nav.type === "popstate" ? nav.delta : 0;
-    if (pressed.taken || leaving || !dirty || (!steps && nav.to?.url.pathname === page.url.pathname)) return;
+    if (pressed.taken || leaving || loaded instanceof pages.Redirect || !dirty || (!steps && nav.to?.url.pathname === page.url.pathname)) return;
     nav.cancel();
     if (nav.willUnload || !nav.to) return;
     const { url } = nav.to;
@@ -91,6 +96,7 @@
       fresh = newId();
       const path = from?.url.pathname ?? "";
       origin = path === "/widgets" || path.startsWith("/d/") ? path : null;
+      near = !!origin && (type === "link" || type === "goto") && !!window.navigation?.canGoBack;
     }
     typed = picked = first = null;
     leaving = asking = nameError = false;
@@ -109,12 +115,19 @@
     leaving = true;
     const done = await act.run(fn);
     if (visit !== fresh) return;
+    if (done && near && !view.isNew) {
+      saved.widget = origin!.startsWith("/d/") ? page.params.id! : "";
+      deleting = false;
+      await tick();
+      return history.back();
+    }
     if (done) await goto(to(done.id), { replace: true });
     leaving = false;
   }
 
   let settings = $state<HTMLElement>();
   function save() {
+    if (act.pending || leaving) return;
     if (!name.trim()) {
       nameError = true;
       settings?.querySelector<HTMLInputElement>("#widget-name")?.focus();
@@ -162,7 +175,7 @@
   let W = $state(0);
   const span = $derived(((W - PAD * 2 + GAP) * width) / 12 - GAP);
   const room = $derived(W - SIDE - PAD * 2 - GAP);
-  const filled = $derived(table?.data.rows.length > 0);
+  const filled = $derived(table?.data.rows.length > (c.chart === "table" ? view.data.rows.length : 0));
   const beside = $derived(filled && c.chart !== "stat" && width <= 6 && room - span >= NUMBERS - 48);
   const below = $derived(filled && !beside && c.chart !== "table");
   const tall = $derived(c?.chart !== "stat" && !below);
@@ -181,8 +194,8 @@
       <Button variant="destructive-ghost" class="max-sm:hidden" onclick={() => (deleting = true)}>Delete</Button>
       <Button variant="ghost" size="icon" class="text-muted-foreground sm:hidden pointer-coarse:size-9" aria-label="Delete" onclick={() => (deleting = true)}><TrashIcon class="size-4" /></Button>
     {/if}
-    <Button href={back} variant="ghost" class="max-sm:hidden">Cancel</Button>
-    <Button href={back} variant="ghost" size="icon" class="text-muted-foreground sm:hidden pointer-coarse:size-9" aria-label="Cancel"><XIcon class="size-4" /></Button>
+    <Button href={back} variant="ghost" class="max-sm:hidden" disabled={act.pending}>Cancel</Button>
+    <Button href={back} variant="ghost" size="icon" class="text-muted-foreground -mr-1 sm:hidden pointer-coarse:size-9" aria-label="Cancel" disabled={act.pending}><XIcon class="size-4" /></Button>
     {#if view.start}
       <Button href={filledHref({ chart: "ranked" })} variant="outline" onclick={(e: MouseEvent) => begin(e, { chart: "ranked" })}>Start empty</Button>
     {:else}
@@ -198,7 +211,7 @@
 {:else}
   <div class="flex min-w-0 flex-1 flex-col lg:grid lg:h-[calc(100svh-3.5rem-1px)] lg:flex-none lg:grid-cols-[22.5rem_minmax(0,1fr)]" bind:clientWidth={W}>
     <div class="bg-card max-lg:order-2 max-lg:border-y lg:overflow-y-auto lg:border-r" bind:this={settings}>
-      <Settings {view} {set} {nameError} bind:name={() => name, (v) => { typed = v; nameError = false; }} bind:width={() => width, (v) => (picked = v)} />
+      <Settings {view} {set} {nameError} onenter={save} bind:name={() => name, (v) => { typed = v; nameError = false; }} bind:width={() => width, (v) => (picked = v)} />
     </div>
     <div class="min-w-0 max-lg:contents lg:gap-4 lg:p-6 {beside ? 'side lg:grid lg:min-h-0' : 'lg:flex lg:flex-col lg:overflow-y-auto'}">
       {#if view.data.missingRates}<NoRates class="max-lg:order-1 max-lg:mx-4 max-lg:mt-4 lg:col-span-full {beside ? 'lg:mb-4' : ''}" />{/if}
@@ -233,15 +246,15 @@
 <Confirm bind:open={asking} title="Leave without saving?" action="Leave" cancel="Stay" danger={false} onconfirm={leaveAnyway} />
 
 {#snippet places()}
-  <p>{#if view.alsoOn.length}It’s {view.onThisBoard ? "also " : ""}on {view.alsoOn.join(", ")}.{:else}Removed from the dashboard, it stays in Widgets.{/if}</p>
+  <p>{#if view.alsoOn.length}It’s {view.onThisBoard ? "also " : ""}on {view.alsoOn.join(", ")}.{:else}“Remove from dashboard” keeps it in Widgets.{/if}</p>
 {/snippet}
 
-<Popup bind:open={deleting} title="Delete “{view.name}”?" children={view.onThisBoard || view.alsoOn.length ? places : undefined}>
+<Popup bind:open={deleting} busy={act.pending} title="Delete “{view.name}”?" children={view.onThisBoard || view.alsoOn.length ? places : undefined}>
   {#snippet start()}
     {#if view.onThisBoard}<Button variant="outline" class="ml-2.5" disabled={act.pending} onclick={unplace}><span>Remove<span class="max-[23rem]:hidden">{" from dashboard"}</span></span></Button>{/if}
   {/snippet}
   {#snippet footer()}
-    <Button variant="ghost" class="max-sm:hidden" onclick={() => (deleting = false)}>Cancel</Button>
+    <Button variant="ghost" class="max-sm:hidden" disabled={act.pending} onclick={() => (deleting = false)}>Cancel</Button>
     <Button variant="destructive" disabled={act.pending} onclick={remove}>Delete</Button>
   {/snippet}
 </Popup>

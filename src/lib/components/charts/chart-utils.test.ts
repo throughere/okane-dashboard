@@ -52,10 +52,17 @@ test("compact money", () => {
   expect(axisText([0, 25_000_00, 50_000_00], UAH)).toEqual(["₴0", "₴25k", "₴50k"]);
   expect(axisText([0, 125_000_000], UAH)).toEqual(["₴0", "₴1.25M"]);
   expect(axisText([0, 250, 500, 750], UAH)).toEqual(["₴0", "₴2.50", "₴5.00", "₴7.50"]);
+  expect(axisText([0, 750_00, 1_000_00, 1_250_00], UAH)).toEqual(["₴0", "₴750", "₴1k", "₴1.25k"]);
 });
 
 test("small shares are never 0%", () => {
   expect([0, 0.001, 0.014, 0.998, 1].map(percent)).toEqual(["0%", "<1%", "1%", ">99%", "100%"]);
+});
+
+test("a debt has no share of a balance", () => {
+  const rows = [{ key: "a", label: "A", value: -900 }, { key: "b", label: "B", value: 300 }, { key: "c", label: "C", value: 100 }];
+  expect(pieSlices(rows, 6, true).map((s) => [s.key, s.size, s.value])).toEqual([["b", 300, 300], ["c", 100, 100], ["a", 0, -900]]);
+  expect(pieSlices(rows).map((s) => s.size)).toEqual([900, 300, 100]);
 });
 
 test("the last slice counts what the other row already holds", () => {
@@ -69,6 +76,12 @@ test("spending keeps its minus in words, a count and a zero don't have one", () 
   const out = moneyText(UAH, false, true), count = moneyText(UAH, true, true);
   expect([out.full(101_228), out.short(15_768_685), out.full(0)]).toEqual(["−₴1,012.28", "−₴158k", "₴0.00"]);
   expect(count.full(1_200)).toBe("1,200");
+});
+
+test("money in a tooltip is green or red, a balance and a count are plain", () => {
+  const net = moneyText(UAH), out = moneyText(UAH, false, true), balance = moneyText(UAH, false, false, true), count = moneyText(UAH, true);
+  expect([net.figure(5).ink, net.figure(-5).ink, net.figure(0).ink, out.figure(5).ink]).toEqual(["var(--viz-income)", "var(--viz-expense)", undefined, "var(--viz-expense)"]);
+  expect([balance.figure(5).ink, balance.figure(-5).ink, count.figure(5).ink]).toEqual([undefined, undefined, undefined]);
 });
 
 test("a scale doesn't leave a third of the chart empty", () => {

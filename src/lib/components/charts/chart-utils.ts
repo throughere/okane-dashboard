@@ -46,12 +46,13 @@ export function pickLabels(labels: string[], at: (i: number) => number, W: numbe
     }
     return picks;
   };
-  let step = 1;
+  let step = Math.ceil(labels.length / MOST);
   while (step < last && !every(step)) step++;
   const whole = Array.from({ length: step + 1 }, (_, j) => step + j).find((s) => last % s === 0 && every(s));
   return every(whole ?? step) ?? [spot(last)];
 }
 
+const MOST = 14;
 const TIME_KEY = /^\d{4}(-\d{2}){0,2}$/;
 
 export function axisLabels(rows: { key?: string; label: string }[], at: (i: number) => number, W: number, slot: number): AxisLabel[] {
@@ -130,15 +131,15 @@ function withSymbol(text: string, currency: number): string {
 
 export const compactCount = (n: number) => compact(n, (v, unit) => (unit && v < 100 ? 1 : 0));
 
-export const compactMoney = (minor: number, currency: number) =>
-  withSymbol(compact(fromMinor(minor, currency), (n, unit) => (unit ? (n < 100 ? 1 : 0) : n < 10 && n % 1 ? 2 : 0)), currency);
+export const compactMoney = (minor: number, currency: number, digits = 1) =>
+  withSymbol(compact(fromMinor(minor, currency), (n, unit) => (unit ? (n < 100 ? digits : digits - 1) : n < 10 && n % 1 ? 2 : 0)), currency);
 
-export function moneyText(currency: number, isCount = false, minus = false) {
+export function moneyText(currency: number, isCount = false, minus = false, plain = false) {
   const real = (v: number) => (minus && v ? -v : v);
-  return {
-    full: (v: number) => (isCount ? v.toLocaleString("en-GB") : formatMoney(real(v), currency)),
-    short: (v: number) => (isCount ? compactCount(v) : compactMoney(real(v), currency)),
-  };
+  const full = (v: number) => (isCount ? v.toLocaleString("en-GB") : formatMoney(real(v), currency));
+  const short = (v: number) => (isCount ? compactCount(v) : compactMoney(real(v), currency));
+  const ink = (v: number) => (isCount || plain || !v ? undefined : real(v) > 0 ? "var(--viz-income)" : "var(--viz-expense)");
+  return { full, short, figure: (v: number) => ({ value: full(v), short: short(v), ink: ink(v) }) };
 }
 
 export function axisText(ticks: number[], currency: number, isCount = false): string[] {
@@ -149,7 +150,8 @@ export function axisText(ticks: number[], currency: number, isCount = false): st
       return Math.abs(Number(n.toFixed(d)) - n) < 1e-7;
     });
   const d = [0, 1, 2, 3].find(exact) ?? 3;
-  return values.map((v) => (isCount ? compact(v, () => d) : withSymbol(compact(v, (_, unit) => (unit || !d ? d : Math.max(d, 2))), currency)));
+  const cents = values.some((v) => Math.abs(v) < 1000 && Math.abs(v - Math.round(v)) > 1e-7);
+  return values.map((v) => (isCount ? compact(v, () => d) : withSymbol(compact(v, (_, unit) => (unit ? d : cents ? Math.max(d, 2) : 0)), currency)));
 }
 
 export const percent = (share: number) => {
@@ -157,13 +159,13 @@ export const percent = (share: number) => {
   return n === 0 && share > 0 ? "<1%" : n === 100 && share < 1 ? ">99%" : `${n}%`;
 };
 
-export const sliceColour = (slices: Slice[], s: Slice) => (s.key === "__rest" ? "var(--viz-neutral)" : SERIES[slices.indexOf(s) % SERIES.length]);
+export const sliceColour = (slices: Slice[], s: Slice) => (s.key === "__rest" || !s.size ? "var(--viz-neutral)" : SERIES[slices.indexOf(s) % SERIES.length]);
 
-export const seriesColour = (names: string[], i: number) => (names[i] === "Other" ? "var(--viz-neutral)" : SERIES[i % SERIES.length]);
+export const seriesColour = (names: string[], i: number) => (names[i] === "Other" ? "var(--viz-neutral)" : (SERIES[i] ?? "var(--viz-neutral)"));
 
 export function barWidth(slot: number, count: number, paired = false): number {
   const room = paired ? slot / 2 - Math.min(6, slot * 0.15) : slot * (slot < 6 ? 0.75 : 0.6);
-  return Math.max(0.5, Math.min(room, Math.max(24, 72 - 8 * count)));
+  return Math.max(0.5, Math.min(room, Math.max(24, 72 - 8 * count, Math.min(48, slot * (paired ? 0.3 : 0.4)))));
 }
 
 export function valueLabels(texts: string[], slot: number): { texts: string[]; size: number } | null {
@@ -172,27 +174,28 @@ export function valueLabels(texts: string[], slot: number): { texts: string[]; s
   return null;
 }
 
-export function stackLines(names: string[], values: number[], total: number, full: (v: number) => string, short: (v: number) => string): TipLine[] {
-  const line = (label: string, v: number) => ({ label, value: full(v), short: short(v) });
+export function stackLines(names: string[], values: number[], total: number, figure: (v: number) => TipLine): TipLine[] {
   return [
-    ...names.flatMap((n, i) => (values[i] ? [{ ...line(n, values[i]), colour: seriesColour(names, i) }] : [])),
-    { ...line("Total", total), total: true },
+    ...names.flatMap((n, i) => (values[i] ? [{ ...figure(values[i]), label: n, colour: seriesColour(names, i) }] : [])),
+    { ...figure(total), label: "Total", total: true },
   ];
 }
 
 type Sliceable = { key: string; label: string; value: number };
 
-export function topSlices<R extends Sliceable>(rows: R[], n: number): { top: R[]; rest: R[] } {
-  const ranked = rows.filter((r) => r.key !== "__other").toSorted((a, b) => Math.abs(b.value) - Math.abs(a.value));
+export function topSlices<R extends Sliceable>(rows: R[], n: number, size = (r: Sliceable) => Math.abs(r.value)): { top: R[]; rest: R[] } {
+  const ranked = rows.filter((r) => r.key !== "__other").toSorted((a, b) => size(b) - size(a));
   const keep = new Set(ranked.slice(0, n));
   return { top: rows.filter((r) => keep.has(r)), rest: rows.filter((r) => !keep.has(r)) };
 }
 
 export type Slice = { key: string; label: string; value: number; size: number; drill?: string };
 
-export function pieSlices(rows: Sliceable[], n = 6): Slice[] {
-  const { top, rest } = topSlices(rows.filter((r) => r.value !== 0), n);
-  const slices: Slice[] = top.map((r) => ({ key: r.key, label: r.label, value: r.value, size: Math.abs(r.value), drill: r.key }));
+export function pieSlices(rows: Sliceable[], n = 6, balance = false): Slice[] {
+  const size = (r: Sliceable) => (balance ? Math.max(0, r.value) : Math.abs(r.value));
+  const { top, rest } = topSlices(rows.filter((r) => r.value !== 0), n, size);
+  const slices: Slice[] = top.map((r) => ({ key: r.key, label: r.label, value: r.value, size: size(r), drill: r.key }));
+  if (balance) slices.sort((a, b) => Number(!a.size) - Number(!b.size));
   if (!rest.length) return slices;
   const lone = rest.length === 1 && rest[0].key !== "__other" ? rest[0] : null;
   const held = rest.reduce((a, r) => a + (r.key === "__other" ? Number(/\((\d+)\)$/.exec(r.label)?.[1] ?? 1) : 1), 0);
@@ -203,7 +206,7 @@ export function pieSlices(rows: Sliceable[], n = 6): Slice[] {
       key: "__rest",
       label,
       value: rest.reduce((a, r) => a + r.value, 0),
-      size: rest.reduce((a, r) => a + Math.abs(r.value), 0),
+      size: rest.reduce((a, r) => a + size(r), 0),
       drill: lone?.key,
     },
   ];
@@ -233,7 +236,7 @@ export const inkOn = (fill: string, hue = "") =>
 
 export type Box = { x0: number; x1: number; y0: number; y1: number };
 
-export type TipLine = { label?: string; value: string; short?: string; colour?: string; strong?: boolean; total?: boolean };
+export type TipLine = { label?: string; value: string; short?: string; ink?: string; colour?: string; strong?: boolean; total?: boolean };
 
 export type Tip = {
   title: string;

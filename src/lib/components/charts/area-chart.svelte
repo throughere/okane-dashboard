@@ -12,6 +12,7 @@
     currency,
     isCount = false,
     minus = false,
+    plain = false,
     height,
     hue = "var(--series-1)",
     hrefFor,
@@ -23,6 +24,7 @@
     currency: number;
     isCount?: boolean;
     minus?: boolean;
+    plain?: boolean;
     height?: number;
     hue?: string;
     hrefFor?: (key: string) => string | undefined;
@@ -33,7 +35,7 @@
   const hover = new Hover<number>();
 
   const stacked = $derived(!!names?.length && !!values);
-  const { full, short } = $derived(moneyText(currency, isCount, minus));
+  const { full, short, figure } = $derived(moneyText(currency, isCount, minus, plain));
 
   const tops = $derived(
     rows.map((r) => {
@@ -70,7 +72,7 @@
     return {
       title: r.label,
       mark: { x0: x(i) - 5, x1: x(i) + 5, y0: y(totals[i]) - 5, y1: (stacked ? y(0) : y(totals[i])) + 5 },
-      lines: stacked ? stackLines(names!, values![r.key] ?? [], totals[i], full, short) : [{ value: full(r.value), short: short(r.value), strong: true }],
+      lines: stacked ? stackLines(names!, values![r.key] ?? [], totals[i], figure) : [{ ...figure(r.value), strong: true }],
       floor: 12 + plotH - 4,
       busy: (from, to) => {
         const ys = totals.flatMap((t, j) => (x(j) >= from - step && x(j) <= to + step ? [y(t)] : []));
@@ -99,7 +101,7 @@
         <line x1={x(shown)} x2={x(shown)} y1={12} y2={12 + plotH} stroke="var(--viz-axis)" stroke-opacity="0.5" />
       {/if}
       {#each tops[shown] as t, si (si)}
-        <circle cx={x(shown)} cy={y(t)} r="4.5" fill={colour(si)} stroke="var(--card)" stroke-width="2" />
+        {#if !stacked || values![rows[shown].key]?.[si]}<circle cx={x(shown)} cy={y(t)} r="4.5" fill={colour(si)} stroke="var(--card)" stroke-width="2" />{/if}
       {/each}
       {#if ending && hover.at === null}
         <text x={x(shown) + 9} y={y(totals[shown]) + 4.5} font-size="13" font-weight="600" fill="var(--foreground)" class="num">{ending}</text>

@@ -1,9 +1,9 @@
 import { RATE_CURRENCIES, UAH, USD, displayChoices, isDisplayCurrency } from "#lib/currency.ts";
 import { STARTERS, chartWidth, rangeKey, type Starter } from "#lib/catalog.ts";
-import { isPaired, isPeriod, sortFor } from "#lib/choices.ts";
+import { canRun, isPaired, isPeriod, sortFor } from "#lib/choices.ts";
 import { parseDrill, splitDrill } from "#lib/drill.ts";
 import { FIELDS, OPS } from "#lib/rules/match.ts";
-import { local, pgStamp, ymd } from "./clock.ts";
+import { local, minusMonths, pgStamp, ymd } from "./clock.ts";
 import { converter } from "./fx.ts";
 import { buildLedger, ruleName, type Ledger, type LedgerOptions } from "./ledger.ts";
 import { isMirror } from "./mirrors.ts";
@@ -58,6 +58,11 @@ export function home(s: Source): never {
   throw new Redirect(307, `/d/${first?.id ?? ""}`);
 }
 
+function toAdd(net: number, income: number, expense: number) {
+  const rest = net - income;
+  return expense && rest <= 0 ? { income, expense: rest } : { income: net - expense, expense };
+}
+
 export function accounts(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const q = searchOf(p);
@@ -75,6 +80,7 @@ export function accounts(s: Source, p: Params = {}) {
       const flow = by.get(a.id)!;
       const known = Object.values(own).every((v) => v === 0) || convert(1, a.body.currency, show, null) != null;
       const inShown = (v: number) => (known && v ? convert(v, a.body.currency, show, null)! : v);
+      const opening = inShown(flow.opening), net = inShown(flow.balance);
       return {
         id: a.id,
         externalId: a.body.externalId,
@@ -88,13 +94,12 @@ export function accounts(s: Source, p: Params = {}) {
         ...own,
         shown: {
           currency: known ? show : a.body.currency,
-          opening: inShown(flow.opening),
-          net: inShown(flow.balance),
+          opening,
+          net,
           own: { opening: flow.opening, net: flow.balance },
           lastAt: flow.lastAt == null ? null : pgStamp(flow.lastAt),
           transactions: flow.transactions,
-          income: inShown(flow.income),
-          expense: inShown(flow.expense),
+          ...toAdd(net - opening, inShown(flow.income), inShown(flow.expense)),
           steps: flow.steps.map((x) => ({ transactions: x.transactions, income: inShown(x.income), expense: inShown(x.expense), balance: inShown(x.balance) })),
         },
         firstAt: t?.firstAt == null ? null : pgStamp(t.firstAt),
@@ -193,9 +198,7 @@ export function rates(s: Source, p: Params = {}) {
   const previous = recent.at(-2) ?? null;
   const unit = rateUnit(latest?.rate);
 
-  const since = new Date(l.now);
-  since.setUTCMonth(since.getUTCMonth() - months);
-  const from = months ? since.toISOString().slice(0, 10) : "0000-01-01";
+  const from = months ? new Date(minusMonths(l.now, months)).toISOString().slice(0, 10) : "0000-01-01";
   const series = all.filter((r) => r.day >= from);
 
   let stats: { high: DayRate; low: DayRate; average: number } | null = null;
@@ -305,8 +308,7 @@ export function connections(s: Source, p: Params = {}) {
     return [a.id, {
       ...t,
       currency: known ? show : currency,
-      income: inShown(t.income),
-      expense: inShown(t.expense),
+      ...toAdd(inShown(t.net), inShown(t.income), inShown(t.expense)),
       net: inShown(t.net),
       own: known && show !== currency && t.net ? { currency, net: t.net } : null,
       importedAt: isMirror(externalId) ? null : newest(lastSyncedAt, t.importedAt),
@@ -345,7 +347,9 @@ export function connections(s: Source, p: Params = {}) {
 
 const EVERY: Partial<Record<string, string>> = { day: "daily", month: "monthly", year: "yearly" };
 
-function describe(c: ReportConfig) {
+const describe = (c: ReportConfig) => `${whatOf(c)}${c.cumulative && canRun(c) ? ", running total" : ""}`;
+
+function whatOf(c: ReportConfig) {
   const by = GROUP_LABELS[c.group].toLowerCase();
   const what = isPaired(c) ? "Income vs spending" : METRICS.find((m) => m.id === c.metric)!.label;
   if (c.chart === "stat") return what;
@@ -540,7 +544,7 @@ export function report(s: Source, p: Params) {
   const configKeys = [...q.keys()].filter((k) => k !== "on");
   return {
     start: id === "new" && configKeys.length === 0,
-    suggestedName: existing && existing.name !== describe(existing.config) ? existing.name : q.get("name") || describe(config),
+    suggestedName: existing && (!configKeys.length || ![describe(existing.config), whatOf(existing.config)].includes(existing.name)) ? existing.name : q.get("name") || describe(config),
     isNew: id === "new",
     alsoOn: showing.filter((d) => d.id !== board?.id).map((d) => d.name),
     onThisBoard: showing.some((d) => d.id === board?.id),

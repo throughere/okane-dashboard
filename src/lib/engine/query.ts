@@ -1,6 +1,7 @@
 import { cleanConds, orGroups, type FilterCond } from "#lib/filters.ts";
 import { UAH, isDisplayCurrency } from "#lib/currency.ts";
 import type { DrillSpec } from "#lib/drill.ts";
+import { fold } from "#lib/fold.ts";
 import { addDays, isDay } from "./clock.ts";
 import { collate } from "./collate.ts";
 import { valueIn, type Ledger, type Tx } from "./ledger.ts";
@@ -75,20 +76,6 @@ function condsTest(conds?: FilterCond[]) {
   return (t: Tx) => groups.some((g) => g.every((test) => test(t)));
 }
 
-export function likeRegex(pattern: string) {
-  let src = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "\\" && i + 1 < pattern.length) src += escape(pattern[++i]);
-    else if (ch === "%") src += "[\\s\\S]*";
-    else if (ch === "_") src += "[\\s\\S]";
-    else src += escape(ch);
-  }
-  return new RegExp(`^${src}$`, "u");
-}
-
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-
 export function where(f: Filters = {}): (t: Tx) => boolean {
   const tests: ((t: Tx) => boolean)[] = [];
   if (isDay(f.from)) { const from = f.from; tests.push((t) => t.day >= from); }
@@ -100,8 +87,8 @@ export function where(f: Filters = {}): (t: Tx) => boolean {
   if (f.direction === "in") tests.push((t) => t.amount > 0);
   if (f.direction === "out") tests.push((t) => t.amount < 0);
   if (f.search) {
-    const re = likeRegex(`%${f.search.toLowerCase()}%`);
-    tests.push((t) => re.test((t.description ?? "").toLowerCase()));
+    const words = fold(f.search);
+    tests.push((t) => fold(t.description ?? "").includes(words));
   }
   return (t) => tests.every((test) => test(t));
 }
@@ -139,6 +126,9 @@ export function aggregate(l: Ledger, group: GroupKey, filters: Filters = {}, shi
 export function aggregate2(l: Ledger, group: GroupKey, split: GroupKey, filters: Filters = {}, shift?: PeriodShift) {
   return sums(l, filters, { key: groupExpr(group, shift), sub: groupExpr(split, shift) }, both(shiftCut(group, shift), shiftCut(split, shift)));
 }
+
+export const aggregateHeld = (l: Ledger, group: GroupKey, filters: Filters) =>
+  sums(l, filters, { key: GROUPS[group], sub: (t) => t.account.id });
 
 export function totals(l: Ledger, filters: Filters = {}, scope?: (t: Tx) => boolean) {
   const to = filters.convertTo;

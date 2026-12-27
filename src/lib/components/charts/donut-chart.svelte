@@ -23,7 +23,7 @@
   let H = $state(0);
   const hover = new Hover<string>();
 
-  const slices = $derived(pieSlices(rows));
+  const slices = $derived(pieSlices(rows, 6, tone === "plain"));
   const total = $derived(slices.reduce((a, s) => a + s.size, 0) || 1);
   const over = $derived(slices.find((s) => s.key === hover.at));
 
@@ -49,9 +49,10 @@
   {#if W}
     <div class="relative grid shrink-0 place-items-center {wide ? 'self-stretch' : ''}" style="width: {D}px; min-height: {low}px" bind:clientHeight={H}>
       <svg width={D} height={D} role="img" aria-roledescription="Donut chart" aria-label={name} class="absolute">
+        {#if !slices.some((s) => s.size)}<path d={arc(0, 1, R - 3)} class="fill-muted" />{/if}
         {#each slices as s, i (s.key)}
           {@const href = s.drill ? hrefFor?.(s.drill) : undefined}
-          {@const d = arc(starts[i], s.size / total, over === s ? R : R - 3)}
+          {@const d = s.size ? arc(starts[i], s.size / total, over === s ? R : R - 3) : ""}
           {@const opacity = !over || over === s ? 1 : 0.45}
           {#if href}
             <a {href} tabindex="-1" aria-hidden="true" class="outline-none" {...hover.on(s.key)}><path {d} fill={sliceColour(slices, s)} {opacity} /></a>
@@ -62,7 +63,7 @@
       </svg>
       {#if over}
         <div class="pointer-events-none absolute grid justify-items-center text-center" style="width: {r0 * 1.7}px">
-          <span class="num text-lg leading-6 font-semibold">{percent(over.size / total)}</span>
+          {#if over.size}<span class="num text-lg leading-6 font-semibold">{percent(over.size / total)}</span>{/if}
           <span class="text-muted-foreground max-w-full truncate text-xs">{over.label}</span>
         </div>
       {/if}

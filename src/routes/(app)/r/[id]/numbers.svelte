@@ -30,7 +30,7 @@
 </script>
 
 {#snippet amounts(r: { count: number; income: number; expense: number; value: number }, plain: "auto" | "plain")}
-  {#if !isCount}<td class="num {cell} text-muted-foreground @max-[26rem]:hidden">{r.count.toLocaleString("en-GB")}</td>{/if}
+  {#if !isCount}<td class="num {cell} @max-[26rem]:hidden">{r.count.toLocaleString("en-GB")}</td>{/if}
   {#if flows}
     <td class="{cell} @max-2xl:hidden"><Money value={r.income} currency={data.currency} /></td>
     <td class="{cell} @max-2xl:hidden"><Money value={r.expense} currency={data.currency} /></td>
@@ -45,7 +45,7 @@
     <table class="table-lines h-full w-full text-[0.9375rem]">
       <thead class="bg-card sticky top-0 z-10">
         <tr class="th h-10 shadow-[inset_0_-1px_0_var(--border)]">
-          <th class="w-full pl-4 font-medium">{groupLabel}</th>
+          <th class="w-full pl-4 font-medium @2xl:w-1/3">{groupLabel}</th>
           {#if !isCount}<th class="text-right font-medium @max-[26rem]:hidden">Transactions</th>{/if}
           {#if flows}
             <th class="text-right font-medium @max-2xl:hidden">Income</th>
@@ -64,7 +64,7 @@
             {@render amounts(r, tone)}
           </tr>
         {/each}
-        <tr class="h-full max-lg:hidden" aria-hidden="true">
+        <tr class="max-lg:hidden" aria-hidden="true">
           <td class="p-0"></td>
           {#if !isCount}<td class="p-0 @max-[26rem]:hidden"></td>{/if}
           {#if flows}<td class="p-0 @max-2xl:hidden"></td><td class="p-0 @max-2xl:hidden"></td>{/if}

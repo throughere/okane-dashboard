@@ -8,7 +8,7 @@ import { addDays, isDay, ymd } from "./clock.ts";
 import { converter } from "./fx.ts";
 import type { Ledger } from "./ledger.ts";
 import { PROVIDER_LABELS } from "./providers.ts";
-import { UNCATEGORISED, aggregate, aggregate2, totals, isGroupKey, shiftCut, type Filters, type GroupKey } from "./query.ts";
+import { UNCATEGORISED, aggregate, aggregate2, aggregateHeld, totals, isGroupKey, shiftCut, type Filters, type GroupKey } from "./query.ts";
 
 export type ChartKind = "bars" | "stacked" | "line" | "area" | "ranked" | "donut" | "split" | "treemap" | "table" | "stat" | "heatmap";
 
@@ -185,7 +185,7 @@ export function parseConfig(raw: unknown, base: ReportConfig = DEFAULT_CONFIG): 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export type Window = { from: string | null; to: string | null; label: string };
+export type Window = { from: string | null; to: string | null; end?: string; label: string };
 
 export function resolveRange(r: RangeSpec, inherited: RangeSpec | undefined, today: string, format: DateFormat = DEFAULT_DATE_FORMAT): Window {
   if (r.mode === "inherit") return resolveRange(inherited && inherited.mode !== "inherit" ? inherited : DEFAULT_RANGE, undefined, today, format);
@@ -210,8 +210,8 @@ export function resolveRange(r: RangeSpec, inherited: RangeSpec | undefined, tod
         : { from: ymd(y, m - 1, 1), to: ymd(y, m, 0), label: "Last month" };
     case "todate":
       return r.unit === "year"
-        ? { from: ymd(y, 1, 1), to: today, label: "This year" }
-        : { from: ymd(y, m, 1), to: today, label: "This month" };
+        ? { from: ymd(y, 1, 1), to: today, end: ymd(y, 12, 31), label: "This year" }
+        : { from: ymd(y, m, 1), to: today, end: ymd(y, m + 1, 0), label: "This month" };
     case "live":
       return {
         from: r.unit === "year" ? ymd(y - (r.n - 1), 1, 1) : ymd(y, m - (r.n - 1), 1),
@@ -230,7 +230,7 @@ export function windowOf(c: Pick<ReportConfig, "range" | "offset">, inherited: R
   const label = from && to
     ? formatRange(from, to, format)
     : from ? `From ${formatDate(from, format)}` : to ? `Until ${formatDate(to, format)}` : r.label;
-  return { from, to, label };
+  return { from, to, end: r.end && addDays(r.end, e), label };
 }
 
 export function configFilters(c: ReportConfig, inherited: RangeSpec | undefined, today: string): Filters {
@@ -330,12 +330,17 @@ function arrange(rows: Row[], c: ReportConfig): Row[] {
   ];
 }
 
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+const yearBefore = (y: number, m: number, d: number) => ymd(y - 1, m, Math.min(d, daysIn(y - 1, m)));
+
 function previousWindow(from: string | null, to: string | null, mode: "prev" | "yoy", today: string) {
   const whole = previousWholeWindow(from, to, mode);
   if (!whole || !from || !to) return whole;
   if (today < from || today >= to) return whole;
   const elapsed = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-  const cut = addDays(whole.from, elapsed);
+  const [y, m, d] = today.split("-").map(Number);
+  const cut = mode === "yoy" ? yearBefore(y, m, d) : addDays(whole.from, elapsed);
   return { from: whole.from, to: cut < whole.to ? cut : whole.to };
 }
 
@@ -343,11 +348,12 @@ function previousWholeWindow(from: string | null, to: string | null, mode: "prev
   if (!from || !to) return null;
   const [fy, fm, fd] = from.split("-").map(Number);
   const [ty, tm, td] = to.split("-").map(Number);
-  if (mode === "prev" && fd === 1 && td === new Date(Date.UTC(ty, tm, 0)).getUTCDate()) {
+  const wholeMonth = td === daysIn(ty, tm);
+  if (mode === "prev" && fd === 1 && wholeMonth) {
     const months = ty * 12 + tm - (fy * 12 + fm) + 1;
     return { from: ymd(fy, fm - months, 1), to: ymd(fy, fm, 0) };
   }
-  if (mode === "yoy") return { from: ymd(fy - 1, fm, fd), to: ymd(ty - 1, tm, td) };
+  if (mode === "yoy") return { from: yearBefore(fy, fm, fd), to: yearBefore(ty, tm, wholeMonth ? 31 : td) };
   const span = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`);
   const end = addDays(from, -1);
   return { from: addDays(end, -Math.round(span / 86_400_000)), to: end };
@@ -359,10 +365,14 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
   const config = { ...saved, display: { ...saved.display, currency } };
   const filters = configFilters(config, inherited, today);
   const range = windowOf(config, inherited, today, l.dateFormat);
-  if (config.metric === "balance") return runBalance(l, config, filters, range);
+  if (config.metric === "balance") {
+    const data = runBalance(l, config, filters, range);
+    if (config.chart !== "stat" || data.rows.length > 2) return data;
+    return { ...data, trend: runBalance(l, { ...config, group: "day", chart: "line" }, filters, range).rows.map((r) => r.value) };
+  }
 
   const shift = config.monthShift;
-  const prevWindow = config.compare !== "none" ? previousWindow(range.from, range.to, config.compare, today) : null;
+  const prevWindow = config.compare !== "none" ? previousWindow(range.from, range.end ?? range.to, config.compare, range.end && range.to && range.to < today ? range.to : today) : null;
   const buckets = aggregate(l, config.group, filters, shift);
   const shown = shiftCut(config.group, shift);
   const sums = totals(l, filters, shown);
@@ -386,7 +396,7 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
   }));
   let rows = rowsOf(config.group, buckets);
   if (isPeriod(config.group) && config.chart !== "heatmap") rows = everyPeriod(l, rows, config.group, range, shift?.start);
-  else rows = rows.filter((r) => r.value !== 0);
+  else rows = rows.filter((r) => r.value !== 0 || (config.metric === "net" && config.chart === "bars" && !config.display.single && r.income !== 0));
   if (config.group === "weekday" && ["bars", "stacked"].includes(config.chart) && rows.length)
     rows = WEEKDAYS.map((day, i) => rows.find((r) => r.key === String(i + 1)) ?? empty(String(i + 1), day));
 
@@ -418,14 +428,14 @@ export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec,
       : Math.abs(c.total);
     const bySub = new Map<string, number>();
     for (const c of cells) bySub.set(c.sub, (bySub.get(c.sub) ?? 0) + size(c));
-    const ranked = [...bySub.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
-    const top = ranked.slice(0, 6);
-    const names = [...top.map((k) => prettyKey(split, k, l.dateFormat)), ...(ranked.length > 6 ? ["Other"] : [])];
+    const ranked = [...bySub.entries()].filter(([, v]) => v).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const top = ranked.slice(0, ranked.length === 7 ? 7 : 6);
+    const names = [...top.map((k) => prettyKey(split, k, l.dateFormat)), ...(ranked.length > top.length ? ["Other"] : [])];
     const values: Record<string, number[]> = {};
     for (const r of rows) values[r.key] = names.map(() => 0);
     for (const c of cells) {
       const row = values[c.key] ?? values.__other;
-      if (!row) continue;
+      if (!row || !size(c)) continue;
       const i = top.indexOf(c.sub);
       row[i === -1 ? names.length - 1 : i] += size(c);
     }
@@ -475,8 +485,8 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
   const target = shownCurrency(config);
   const convert = converter(l.fx);
   let missingRates = false;
-  const value = (amount: number, cur: number, day: string) => {
-    const v = convert(amount, cur, target, day);
+  const inTarget = (accountId: string, amount: number, day: string) => {
+    const v = convert(amount, l.accountById.get(accountId)!.body.currency, target, day);
     if (v == null) missingRates = true;
     return v ?? 0;
   };
@@ -489,24 +499,19 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
     rangeLabel: range.label,
     missingRates,
   });
-  const cells = aggregate2(l, group, "currency", scope);
+  const cells = aggregateHeld(l, group, scope);
+  const flows = aggregate(l, group, { ...scope, from: HOLDERS.includes(group) ? range.from : null, convertTo: target });
+  if (flows.some((f) => f.missing)) missingRates = true;
 
   if (HOLDERS.includes(group)) {
     const rows = new Map<string, Row>();
-    const sums = new Map<number, number>();
     for (const c of cells) {
       const r = rows.get(c.key) ?? empty(c.key, prettyKey(group, c.key, l.dateFormat));
-      r.value += value(c.total, Number(c.sub), limit);
+      r.value += inTarget(c.sub, c.total, limit);
       rows.set(c.key, r);
-      sums.set(Number(c.sub), (sums.get(Number(c.sub)) ?? 0) + c.total);
     }
-    for (const c of range.from ? aggregate2(l, group, "currency", { ...scope, from: range.from }) : cells) {
-      const r = rows.get(c.key)!;
-      r.income += value(c.income, Number(c.sub), limit);
-      r.expense += value(c.expense, Number(c.sub), limit);
-      r.count += c.count;
-    }
-    const total = [...sums].reduce((a, [cur, v]) => a + value(v, cur, limit), 0);
+    for (const { key, income, expense, count } of flows) Object.assign(rows.get(key)!, { income, expense, count });
+    const total = [...rows.values()].reduce((a, r) => a + r.value, 0);
     return done([...rows.values()].filter((r) => r.value !== 0), total, null);
   }
 
@@ -519,18 +524,13 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
   for (let k = seen[0]; k && k <= endKey; k = nextKey(k)) periods.push(k);
 
   const byKey = Map.groupBy(cells, (c) => c.key);
-  const held = new Map<number, number>();
+  const moved = new Map(flows.map((f) => [f.key, f]));
+  const held = new Map<string, number>();
   const all = periods.map((key) => {
     const close = lastDay(key) < limit ? lastDay(key) : limit;
-    let income = 0, expense = 0, count = 0;
-    for (const c of byKey.get(key) ?? []) {
-      const cur = Number(c.sub);
-      held.set(cur, (held.get(cur) ?? 0) + c.total);
-      income += value(c.income, cur, close);
-      expense += value(c.expense, cur, close);
-      count += c.count;
-    }
-    const balance = [...held].reduce((a, [cur, v]) => a + value(v, cur, close), 0);
+    const { income = 0, expense = 0, count = 0 } = moved.get(key) ?? {};
+    for (const c of byKey.get(key) ?? []) held.set(c.sub, (held.get(c.sub) ?? 0) + c.total);
+    const balance = [...held].reduce((a, [account, v]) => a + inTarget(account, v, close), 0);
     return { key, label: prettyKey(group, key, l.dateFormat), value: balance, income, expense, count };
   });
 

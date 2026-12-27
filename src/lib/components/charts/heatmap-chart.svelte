@@ -40,7 +40,7 @@
   const peak = $derived(Math.max(1, ...cells.map((r) => Math.abs(r.value))));
   const fill = (r: Row | undefined) => (r?.value ? heat(hue, Math.sqrt(Math.abs(r.value) / peak)) : "var(--muted)");
   const ink = (r: Row | undefined) => (r?.value ? inkOn(fill(r), hue) : "var(--foreground)");
-  const { full, short } = $derived(moneyText(currency, isCount, minus));
+  const { full, short, figure } = $derived(moneyText(currency, isCount, minus));
   const amounts = $derived(cells.map((r) => short(r.value)));
   const link = (key: string) => (byKey.has(key) ? hrefFor?.(key) : undefined);
 
@@ -69,8 +69,8 @@
   const between = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 
   const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const dayName = (key: string) =>
-    `${new Date(`${key}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })} ${showDay(key)}`;
+  const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const dayName = (key: string) => `${WEEK[new Date(`${key}T00:00:00Z`).getUTCDay()]} ${showDay(key)}`;
   const weeks = $derived.by(() => {
     if (group !== "day" || !cells.length) return [];
     const from = cells[0].key;
@@ -92,7 +92,8 @@
   const least = $derived(W < 480 ? 14 : 10);
   const lowest = $derived(Math.min(28, Math.floor(widthFrom(least))));
   const tall = $derived(Math.floor((H - TOP - FOOT) / 7) - GAP);
-  const cellW = $derived(widthFrom(between(tall, least, 18)));
+  const each = $derived((W - LEFT + GAP) / Math.max(weeks.length, 1) - GAP);
+  const cellW = $derived(W >= 480 && each >= 7 && tall <= each * 1.5 ? Math.min(each, 120) : widthFrom(between(tall, least, 18)));
   const cellH = $derived(between(tall, lowest, Math.min(44, Math.floor(cellW * 1.5))));
   const across = $derived(weeks.length * (cellW + GAP) - GAP);
   const manyYears = $derived(weeks.length > 54);
@@ -152,7 +153,7 @@
       note: r?.count && !isCount ? count(r.count, "transaction") : undefined,
       mark: place,
       near: true,
-      lines: r?.count || r?.value ? [{ value: full(r.value), short: short(r.value), strong: true }] : [{ value: "Nothing" }],
+      lines: r?.count || r?.value ? [{ ...figure(r.value), strong: true }] : [{ value: "Nothing" }],
     };
   });
 </script>
@@ -193,7 +194,7 @@
       </div>
     </div>
     {#if legend}
-      <div class="text-muted-foreground mt-2 flex items-center justify-end gap-1 text-[0.8125rem]">
+      <div class="text-muted-foreground mt-2 flex max-w-full items-center justify-end gap-1 text-[0.8125rem]" style="width: {LEFT + across}px">
         Less
         {#each [0, 0.25, 0.5, 0.75, 1] as s (s)}<i class="size-2.5 rounded-[2px]" style="background: {s ? heat(hue, s) : 'var(--muted)'}"></i>{/each}
         More
@@ -238,7 +239,7 @@
           style="height: {tileH}px; background: {fill(r)}; color: {ink(r)}"
           {...hover.on(r.key)}
         >
-          <span class="truncate text-xs font-medium">{tileW < 34 ? r.label[0] : r.label}</span>
+          <span class="truncate text-xs font-medium">{tileW < 40 ? r.label[0] : r.label}</span>
           {#if paid}<span class="num" style="font-size: {paid.size}px">{paid.texts[i]}</span>{/if}
         </svelte:element>
       {/each}

@@ -99,6 +99,7 @@ test("amounts are compared in the shown currency and marks add up", () => {
   expect(names("c=980&min=1308.68&max=1308.68")).toEqual(["Lunch"]);
   expect(names("c=980&min=1500&max=100")).toEqual(["Bistro", "Lunch"]);
   expect(find("c=999")).toMatchObject({ show: 980 });
+  expect([find("min=1&mc=978").show, find("max=1&mc=978").show, find("mc=978").show, find("min=1&mc=978&c=980").show]).toEqual([978, 978, 980, 980]);
   expect(names("only=note")).toEqual(["Bakery"]);
   expect(names("only=excluded&only=information")).toEqual(["Hold", "Shop"]);
   expect(names("sort=amount:desc")).toEqual(["Employer", "Bakery", "Shop", "Hold", "Bistro", "Lunch"]);

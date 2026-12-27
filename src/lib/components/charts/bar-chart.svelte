@@ -2,7 +2,7 @@
   import ChartAxes from "./chart-axes.svelte";
   import ChartFrame from "./chart-frame.svelte";
   import { Hover } from "./hover.svelte.ts";
-  import { moneyText, axisLabels, axisText, barWidth, colPath, colPathDown, niceScale, tickCount, valueLabels, widest, type Tip } from "./chart-utils.ts";
+  import { moneyText, axisLabels, axisText, barWidth, colPath, colPathDown, niceScale, tickCount, valueLabels, widest, type Tip, type TipLine } from "./chart-utils.ts";
 
   type Bar = { key: string; label: string; value: number; income: number; expense: number };
 
@@ -14,6 +14,7 @@
     mode = "paired",
     isCount = false,
     minus = false,
+    plain = false,
     hue,
     partialLast = false,
     showValues = false,
@@ -27,11 +28,12 @@
     mode?: "paired" | "net";
     isCount?: boolean;
     minus?: boolean;
+    plain?: boolean;
     hue?: string;
     partialLast?: boolean;
     showValues?: boolean;
     hrefFor?: (key: string) => string | undefined;
-    notes?: (key: string) => { label: string; value: string; strong: boolean }[];
+    notes?: (key: string) => TipLine[];
   } = $props();
 
   let W = $state(0);
@@ -41,7 +43,7 @@
   const paired = $derived(mode === "paired");
   const values = $derived(paired ? rows.flatMap((r) => [r.income, Math.abs(r.expense)]) : rows.map((r) => r.value));
   const low = $derived(Math.min(0, ...values));
-  const { full, short } = $derived(moneyText(currency, isCount, minus));
+  const { full, short, figure } = $derived(moneyText(currency, isCount, minus, plain));
 
   const bottom = $derived(showValues && !paired && low < 0 ? 46 : 32);
   const plotH = $derived(H - 18 - bottom);
@@ -70,7 +72,6 @@
     if (i === null || !r) return null;
     const half = Math.max(paired ? barW + 1 : barW / 2, amounts ? widest([amounts.texts[i]], amounts.size) / 2 : 0);
     const ends = paired ? [y(r.income), y(Math.abs(r.expense)), base] : [y(r.value), base];
-    const line = (value: number, extra: object = {}) => ({ value: full(value), short: short(value), ...extra });
     const own = notes?.(r.key) ?? [];
     return {
       title: r.label,
@@ -78,11 +79,11 @@
       mark: { x0: x(i) - half, x1: x(i) + half, y0: Math.min(...ends), y1: Math.max(...ends) },
       lines: paired
         ? [
-            line(r.income, { label: "Income", colour: "var(--viz-income)" }),
-            line(r.expense, { label: "Spending", colour: "var(--viz-expense)" }),
-            line(r.income + r.expense, { label: "Net", total: true }),
+            { ...figure(r.income), label: "Income", colour: "var(--viz-income)" },
+            { ...figure(r.expense), label: "Spending", colour: "var(--viz-expense)" },
+            { ...figure(r.income + r.expense), label: "Net", total: true },
           ]
-        : own.length ? own : [line(r.value, { strong: true })],
+        : own.length ? own : [{ ...figure(r.value), strong: true }],
     };
   });
 </script>

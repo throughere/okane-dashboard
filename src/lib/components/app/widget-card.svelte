@@ -82,11 +82,9 @@
   const hint = $derived(filterNote ? `${name}\n${filterNote}` : name);
 
   const btn = "size-6";
-  const room = $derived(
-    editHref && onaction
-      ? "[--tools:5.75rem] @max-xs:[--tools:4.25rem] pointer-coarse:[--tools:2.75rem] group-hover/panel:pr-(--tools) group-has-[[data-tools]:focus-within]/panel:pr-(--tools) group-has-[[data-state=open]]/panel:pr-(--tools) pointer-coarse:pr-(--tools)"
-      : "",
-  );
+  const tools = $derived(!!editHref && !!onaction);
+  const size = "[--tools:5.75rem] @max-xs:[--tools:4.25rem] pointer-coarse:[--tools:2.75rem] pointer-coarse:pr-(--tools)";
+  const room = "not-pointer-coarse:group-hover/panel:pr-(--tools) not-pointer-coarse:group-has-[[data-tools]:focus-within]/panel:pr-(--tools) not-pointer-coarse:group-has-[[data-state=open]]/panel:pr-(--tools)";
   const title = "min-w-0 truncate max-sm:line-clamp-2 max-sm:wrap-anywhere max-sm:whitespace-normal";
 </script>
 
@@ -114,14 +112,14 @@
       opacity-0 group-hover/panel:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:opacity-100"
   >
     {@render grip()}
-    <a href={editHref} class="text-muted-foreground hover:text-foreground hover:bg-muted grid {btn} place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:hidden @max-xs:hidden" aria-label="Edit" title="Edit">
+    <a href={editHref} class="text-muted-foreground hover:text-foreground hover:bg-muted grid {btn} place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:hidden @max-xs:hidden" aria-label="Edit {name}" title="Edit">
       <PencilIcon class="size-3.5" />
     </a>
     <WidgetMenu {name} {editHref} {boards} {on} {width} {columns} full={Math.max(6, chartWidth(chart))} {first} {last} {onaction} class="{btn} pointer-coarse:size-11" />
   </div>{/if}
 
   {#if chart === "stat"}
-    <header class="flex min-w-0 items-center gap-1.5 px-4 pt-4 max-sm:max-h-[3.8125rem] max-sm:flex-1 max-sm:items-start {room}">
+    <header class="flex min-w-0 items-center gap-1.5 px-4 pt-4 max-sm:max-h-[3.8125rem] max-sm:flex-1 max-sm:items-start {tools ? `${size} ${room}` : ''}">
       <h2 class="text-muted-foreground text-[0.9375rem] font-medium {title}" title={hint}>
         {name}{#if period}<span class="font-normal">{` · ${period}`}</span>{/if}
       </h2>
@@ -131,9 +129,9 @@
       <WidgetBody {name} {data} {chart} {metric} {group} {drillHref} changeInline={false} />
     </div>
   {:else}
-    <header class="grid min-w-0 gap-1 px-4 pt-4 pb-4 {room}">
-      <h2 class="text-sm leading-5 font-semibold tracking-[-0.01em] {title}" title={hint}>{name}</h2>
-      <p class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs max-sm:text-[0.8125rem]">
+    <header class="grid min-w-0 gap-1 px-4 pt-4 pb-4 {tools ? size : ''}">
+      <h2 class="text-sm leading-5 font-semibold tracking-[-0.01em] {title} {tools ? room : ''}" title={hint}>{name}</h2>
+      <p class="text-muted-foreground flex min-w-0 items-center gap-x-1.5 text-xs @max-[16rem]:flex-wrap">
         {#if chart !== "table" && total !== null}
           {@const totalHref = drillHref(null)}
           <svelte:element this={totalHref ? "a" : "span"} href={totalHref} class="relative shrink-0 {totalHref ? '-mx-1 rounded-xs px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-1 pointer-coarse:after:-bottom-3' : ''}">
@@ -143,8 +141,8 @@
           </svelte:element>
         {/if}
         {#if period}
-          {#if chart !== "table" && total !== null}<span aria-hidden="true">·</span>{/if}
-          <span class="truncate">{period}</span>
+          {#if chart !== "table" && total !== null}<span aria-hidden="true" class="@max-[16rem]:hidden">·</span>{/if}
+          <span class="truncate @max-[16rem]:basis-full">{period}</span>
         {/if}
       </p>
     </header>
