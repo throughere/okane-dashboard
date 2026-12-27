@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Bodies, Doc, Store } from "#lib/engine/model.ts";
-import { planImport, readStatements } from "./import.ts";
+import { accountOf, belongsTo, planImport, readStatements } from "./import.ts";
 import type { Plan } from "./plan.ts";
 
 const EN = `"Date and time",Description,MCC,"Card currency amount, (UAH)","Operation amount","Operation currency","Exchange rate","Commission, (UAH)","Cashback amount, (UAH)",Balance`;
@@ -190,6 +190,39 @@ describe("import", () => {
     }
     const added = r.plan.puts.filter((p) => p.kind === "account" && !s.docs.account!.some((a) => a.id === p.id));
     expect(added.map((p) => p.body)).toMatchObject([{ title: "White", currency: 980 }]);
+  });
+
+  test("a file belongs to the account it was imported to before, not to another one", async () => {
+    const file = { ...(await parseMonobank(csv(EN, ...ROWS))), part: "Card *1111" }, other = { ...file, part: "Card *2222" };
+    expect(belongsTo(store(), "black", { ...file, part: null })).toBe(true);
+    expect(belongsTo(store(), "black", file)).toBe(false);
+    expect(belongsTo(store([tx("t2", "2025-12-27T19:00:20.000Z", -2000)]), "black", file)).toBe(true);
+    const after = applied(store(), (await planImport(store(), "m", [{ statement: file, target: black }])).plan);
+    expect(after.docs.account!.find((a) => a.id === "black")!.body.part).toBe("Card *1111");
+    expect([belongsTo(after, "black", file), belongsTo(after, "black", other), belongsTo(after, "black", { ...file, part: null })]).toEqual([true, false, false]);
+    const both = await planImport(store(), "m", [file, other].map((statement) => ({ statement, target: black })));
+    expect(applied(store(), both.plan).docs.account!.find((a) => a.id === "black")!.body.part).toBeUndefined();
+  });
+
+  test("another card’s file for the same days isn’t taken for the only account", async () => {
+    const file = await parseMonobank(csv(EN, ...ROWS));
+    const spent = (n: number) => tx(`o${n}`, `2025-12-28T10:0${n}:00.000Z`, -500 - n);
+    expect(belongsTo(store([spent(1), spent(2)]), "black", file)).toBe(false);
+    expect(belongsTo(store([spent(1), tx("t2", "2025-12-27T19:00:20.000Z", -2000), tx("t3", "2025-12-31T00:00:10.000Z", 8442)]), "black", file)).toBe(true);
+    expect(belongsTo(store([tx("old", "2020-01-01T00:00:00.000Z", -100)]), "black", file)).toBe(true);
+  });
+
+  test("a file finds the only account that already has its transactions", async () => {
+    const file = await parseMonobank(csv(EN, ...ROWS)), row = tx("t2", "2025-12-27T19:00:20.000Z", -2000);
+    expect(accountOf(store(), "m", file)).toBeNull();
+    expect(accountOf(store([row]), "m", file)).toBe("black");
+    expect(accountOf(store([row]), "other", file)).toBeNull();
+    const white = doc("white", "m", { ...store().docs.account!.find((a) => a.id === "black")!.body, externalId: "white" });
+    const two = (more: Doc<Bodies["transaction"]>[]) => { const s = store([row, ...more]); return { ...s, docs: { ...s.docs, account: [...s.docs.account!, white] } }; };
+    expect(accountOf(two([]), "m", file)).toBe("black");
+    expect(accountOf(two([{ ...tx("t3", "2025-12-27T19:00:20.000Z", -2000), parentId: "white" }]), "m", file)).toBeNull();
+    const [last] = file.rows.map((r) => r.date).sort((a, b) => +b - +a);
+    expect(accountOf(store([row, ...[1, 2].map((n) => tx(`o${n}`, last.toISOString(), -77700 - n))]), "m", file)).toBeNull();
   });
 
   test("accounts drafted in the dialog are created only when used, and stored ones can be renamed", async () => {

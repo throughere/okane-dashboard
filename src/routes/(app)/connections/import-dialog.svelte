@@ -12,7 +12,7 @@
   import { showRange } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { localDay } from "#lib/time.ts";
-  import { planImport, previewStatements, sameName, type AccountDraft, type ImportPlan, type PreviewCounts, type PreviewStatus, type Statement } from "#lib/bank/index.ts";
+  import { accountOf, belongsTo, planImport, previewStatements, sameName, type AccountDraft, type ImportPlan, type PreviewCounts, type PreviewStatus, type Statement } from "#lib/bank/index.ts";
   import type { Tx } from "#lib/engine/ledger.ts";
   import PreviewDialog, { FOCUS, showPreview } from "./preview-dialog.svelte";
   import PreviewTable from "./preview-table.svelte";
@@ -27,7 +27,7 @@
     onconfirm,
     onclose,
   }: {
-    conn: { id: string; label: string; provider: string };
+    conn: { id: string; label: string; provider: string; accounts: { id: string }[] };
     files: Picked[];
     busy: boolean;
     failed: string | null;
@@ -35,7 +35,7 @@
     onclose: () => void;
   } = $props();
 
-  type Entry = AccountDraft & { was: string | null; before: string };
+  type Entry = AccountDraft & { was: string | null; before: string; given: string; part: string };
   type Tab = {
     id: string;
     title: string;
@@ -50,14 +50,24 @@
 
   const currencies = $derived([...new Set(files.map((f) => f.statement.currency))]);
   const filesIn = (currency: number) => files.flatMap((f, n) => (f.statement.currency === currency ? [n] : []));
-  const blank = (currency: number): Entry => ({ id: crypto.randomUUID(), title: "", currency, was: null, before: "" });
+  const blank = (currency: number, title = "", part = ""): Entry => ({ id: crypto.randomUUID(), title, currency, was: null, before: title, given: title, part });
+  const partsIn = (currency: number) => [...new Set(filesIn(currency).map((n) => files[n].statement.part ?? ""))];
 
   function startingAccounts(): Entry[] {
-    const stored = db.ledger.accounts
-      .filter((a) => a.parentId === conn.id && currencies.includes(a.body.currency))
-      .map((a) => ({ id: a.id, title: a.label, currency: a.body.currency, was: a.label, before: a.label }));
+    const all = db.ledger.accounts.filter((a) => a.parentId === conn.id);
+    const place = new Map(conn.accounts.map((a, i) => [a.id, i]));
+    const stored = all
+      .filter((a) => currencies.includes(a.body.currency))
+      .sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0))
+      .map((a) => ({ id: a.id, title: a.label, currency: a.body.currency, was: a.label, before: a.label, given: a.label, part: "" }));
+    const names = all.map((a) => a.label);
+    const suggest = (part: string, currency: number) => {
+      const free = [part, `${part} ${currencyAlpha(currency)}`].find((name) => !names.some((n) => sameName(n, name))) ?? "";
+      names.push(free);
+      return blank(currency, free, part);
+    };
     const missing = currencies.filter((c) => !stored.some((a) => a.currency === c));
-    return [...stored, ...missing.map(blank)];
+    return [...stored, ...missing.flatMap((c) => (partsIn(c).length > 1 ? partsIn(c).map((part) => (part ? suggest(part, c) : blank(c))) : [blank(c)]))];
   }
 
   let accounts = $state(startingAccounts());
@@ -94,7 +104,8 @@
     const left = filesIn(currency).filter((n) => !picks[n]);
     if (left.length === 1 && added.length === 1) return assign(left, added[0].id);
     const own = left.filter((n) => files[n].statement.part !== "Savings");
-    if (named.length === 1 && new Set(own.map((n) => files[n].statement.part)).size === 1) assign(own, named[0].id);
+    if (named.length !== 1 || new Set(own.map((n) => files[n].statement.part)).size !== 1) return;
+    if (named[0].was == null ? !named[0].given : own.every((n) => belongsTo(db.store, named[0].id, files[n].statement))) assign(own, named[0].id);
   }
 
   function period(s: Statement) {
@@ -180,7 +191,7 @@
   }
 
   async function addAccount() {
-    const a = blank(currencies.find((c) => !accounts.some((o) => o.currency === c)) ?? currencies[0]);
+    const a = blank(currencies.find((c) => !accounts.some((o) => o.currency === c)) ?? waiting[0]?.currency ?? currencies[0]);
     accounts.push(a);
     await tick();
     focusOn(`i-name-${a.id}`);
@@ -219,20 +230,25 @@
   }
 
   function startingPicks() {
+    files.forEach(({ statement }, n) => {
+      const { part, currency } = statement;
+      const id = accountOf(db.store, conn.id, statement) ?? (part && accounts.find((a) => a.was == null && a.part === part && a.currency === currency)?.id);
+      if (id) assign([n], id);
+    });
     currencies.forEach(pickObvious);
     nextTab = UNASSIGNED;
     return [...picks];
   }
 
   const preset = startingPicks();
-  const dirty = $derived(picks.some((id, n) => id !== preset[n]) || accounts.some(changed));
+  const dirty = $derived(picks.some((id, n) => id !== preset[n]) || accounts.some((a) => nameOf(a) !== a.given));
 
   function onEscape(e: KeyboardEvent) {
     const focused = document.activeElement?.id;
     const a = accounts.find((o) => focused === `i-name-${o.id}`);
     if (a && a.title !== a.before) a.title = a.before;
     else if (a && !a.title.trim() && !onlyOne(a)) removeAccount(a);
-    else if (dirty && focused !== "i-cancel") focusOn("i-cancel");
+    else if (dirty && focused !== "i-cancel" && !onTouch()) focusOn("i-cancel");
     else return;
     e.preventDefault();
   }
@@ -246,6 +262,8 @@
   const error = $derived(problem ?? (waiting.length || idle ? null : failed));
   const note = $derived.by(() => {
     if (!accounts.some(nameOf)) return "Name an account to start";
+    const unnamed = waiting.find((s) => !optionsFor(s.currency).length);
+    if (unnamed) return `Name the ${currencyAlpha(unnamed.currency)} account`;
     if (waiting.length) return waiting.length === 1 ? "Choose an account" : "Choose accounts";
     if (idle) return "Nothing new to import";
     const added = plan?.accounts.filter((a) => a.isNew).length;
@@ -267,7 +285,7 @@
 <PreviewDialog
   title="Import {count(new Set(files.map((f) => f.name)).size, 'file')}" about={conn.label} {lead} {short}
   {tabs} current={tab?.id} onselect={showTab} {busy} guarded={dirty} {error} {note} {action}
-  {idle} ready={!planning && !problem && !waiting.length && !!changes}
+  {idle} destructive={!!plan?.removed && !plan.added} ready={!planning && !problem && !waiting.length && !!changes}
   onconfirm={() => plan && onconfirm(plan)} {onclose} onopen={onOpen} onescape={onEscape}
 >
   {#if tab}
@@ -295,7 +313,7 @@
               {@const title = a.title.trim()}
               {@const taken = isTaken(a)}
               {@const renamed = a.was != null && changed(a)}
-              {@const tag = taken ? "Already exists" : renamed ? `Was ${a.was}` : title && !waiting.length && !inUse(a) ? "Not added" : null}
+              {@const tag = taken ? (inUse(a) ? null : "Already exists") : renamed ? `Was ${a.was}` : title && !waiting.length && !inUse(a) ? "Not added" : null}
               <tr class="border-b">
                 <td class="p-0!">
                   <div class="flex flex-wrap items-center ring-inset {taken ? 'ring-destructive ring-2' : 'has-[input:focus-visible]:ring-ring has-[input:focus-visible]:ring-2'}">

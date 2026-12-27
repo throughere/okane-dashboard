@@ -4,7 +4,7 @@ import { pgStamp } from "#lib/engine/clock.ts";
 import { currencyAlpha } from "#lib/currency.ts";
 import { ensureAccount, sameName, type Account, type Transaction } from "./accounts.ts";
 import { Draft, iso, type Plan } from "./plan.ts";
-import { OWN_IN, OWN_OUT } from "./mirrors.ts";
+import { OWN_IN, OWN_OUT } from "#lib/engine/mirrors.ts";
 import { countRows, ledgerRows, type PreviewCounts, type PreviewRow, type PreviewStatus } from "./preview.ts";
 import { parseAirBank } from "./air-bank.ts";
 import { parseCeskaSporitelna } from "./ceska-sporitelna.ts";
@@ -60,6 +60,8 @@ async function idOf(provider: string, key: string, n: number) {
 const isEdited = ({ body: { edit } }: Transaction) =>
   !!edit && (edit.amount != null || edit.date != null || edit.description != null || !!edit.note || !!edit.excluded);
 
+const ownCategory = (r: StatementRow) => (r.ownTransfer ? (r.amount < 0n ? OWN_OUT : OWN_IN) : null);
+
 const bodyOf = (r: StatementRow, currency: number, externalId: string, importedAt?: string): Bodies["transaction"] => ({
   externalId,
   date: iso(r.date),
@@ -69,10 +71,10 @@ const bodyOf = (r: StatementRow, currency: number, externalId: string, importedA
   originalCurrency: r.originalCurrency,
   description: r.description,
   mcc: r.mcc,
-  category: r.category,
+  category: ownCategory(r) ?? r.category,
   status: "booked",
   commission: r.commission == null ? null : Number(r.commission),
-  edit: r.ownTransfer ? { category: r.amount < 0n ? OWN_OUT : OWN_IN } : null,
+  edit: r.ownTransfer ? { category: ownCategory(r) } : null,
   ...(importedAt && { importedAt }),
 });
 
@@ -85,6 +87,38 @@ export function previewStatements(store: Store, connectionId: string, statements
   const rows = statements.flatMap(({ currency, rows }, f) =>
     rows.map((r, n) => doc(`${f}:${n}`, account.id, bodyOf(r, currency, `${f}:${n}`))));
   return ledgerRows(store, [connection], account, rows);
+}
+
+export function belongsTo(store: Store, accountId: string, { part, rows }: Statement): boolean {
+  const account = store.docs.account?.find((a) => a.id === accountId);
+  if (!account) return false;
+  if ((part ?? null) !== (account.body.part ?? null)) return part != null && !account.body.part && holds(store, accountId, rows);
+  if (part != null) return true;
+  const { listed, near } = sharedDays(store, accountId, rows);
+  return !near || listed > 0;
+}
+
+function sharedDays(store: Store, accountId: string, rows: StatementRow[]) {
+  const keys = new Set(rows.map((r) => keyOf(r.date.getTime(), r.amount)));
+  const days = rows.map((r) => r.date.getTime()).sort((a, b) => a - b);
+  const near = (store.docs.transaction ?? []).flatMap(({ parentId, body }) => {
+    const at = Date.parse(body.date);
+    return parentId === accountId && at >= days[0] && at <= days[days.length - 1] ? [keyOf(at, body.amount)] : [];
+  });
+  return { listed: near.filter((key) => keys.has(key)).length, near: near.length };
+}
+
+function holds(store: Store, accountId: string, rows: StatementRow[]): boolean {
+  const { listed, near } = sharedDays(store, accountId, rows);
+  return listed * 2 > near;
+}
+
+export function accountOf(store: Store, connectionId: string, { part, currency, rows }: Statement): string | null {
+  const accounts = (store.docs.account ?? []).filter((a) => a.parentId === connectionId && a.body.currency === currency);
+  const same = part ? accounts.filter((a) => a.body.part === part) : [];
+  if (same.length) return same.length === 1 ? same[0].id : null;
+  const kept = accounts.filter((a) => !(part && a.body.part) && holds(store, a.id, rows));
+  return kept.length === 1 ? kept[0].id : null;
 }
 
 export async function planImport(
@@ -205,7 +239,8 @@ export async function planImport(
     const rows = ledgerRows(store, [conn], account, shown).map((tx) => ({ tx, status: statuses.get(tx.id)! }));
 
     accounts.push({ id: account.id, title: account.body.title ?? account.body.externalId, currency, isNew, rows, counts: countRows(rows) });
-    draft.put("account", { id: account.id, parentId: connectionId, refId: account.refId, ext: account.ext, body: { ...account.body, lastSyncedAt: importedAt } });
+    const [part, ...others] = new Set(statements.map((s) => s.part));
+    draft.put("account", { id: account.id, parentId: connectionId, refId: account.refId, ext: account.ext, body: { ...account.body, ...(part && !others.length && { part }), lastSyncedAt: importedAt } });
   }
 
   draft.put("connection", { id: conn.id, parentId: null, ext: null, body: { ...conn.body, lastSyncedAt: importedAt } });

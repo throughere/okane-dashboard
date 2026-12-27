@@ -27,7 +27,7 @@ const placeOf = (text: string) => {
 
 export async function parseOtp(input: FileInput): Promise<Statement[]> {
   const table = readTable(readXlsx(await bytesOf(input)) ?? [], COLUMNS);
-  if (!table) throw notStatement("otp", "Excel in Ukrainian");
+  if (!table) throw notStatement("otp");
   const iban = table.preamble.flat().map((cell) => cell.replace(/\s/g, "")).find((cell) => /^UA\d{27}$/.test(cell));
 
   return toStatements(table.rows.flatMap((r) => {

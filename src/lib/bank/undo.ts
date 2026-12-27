@@ -1,8 +1,7 @@
 import type { Store } from "#lib/engine/model.ts";
 import type { Tx } from "#lib/engine/ledger.ts";
-import { isMirror } from "#lib/engine/mirrors.ts";
+import { changedByHand, isMirror } from "#lib/engine/mirrors.ts";
 import type { Transaction } from "./accounts.ts";
-import { OWN_IN, OWN_OUT } from "./mirrors.ts";
 import { Draft, type Plan } from "./plan.ts";
 import { countRows, ledgerRows, type PreviewCounts, type PreviewRow } from "./preview.ts";
 
@@ -35,9 +34,6 @@ function importTimes(transactions: Transaction[]) {
   return times;
 }
 
-const changedByHand = ({ body: { edit } }: Transaction) =>
-  Object.entries(edit ?? {}).some(([key, v]) => v != null && !(key === "category" && (v === OWN_IN || v === OWN_OUT)));
-
 const balanceOf = (txs: Tx[]) => txs.reduce((sum, t) => sum + (t.moved ? t.amount : 0), 0);
 
 export function planUndo(store: Store, connectionId: string): UndoPlan | null {
@@ -61,7 +57,7 @@ export function planUndo(store: Store, connectionId: string): UndoPlan | null {
     if (undone.size) {
       const txs = ledgerRows(store, [conn], account, all);
       const rows = txs.filter((t) => undone.has(t.id)).map((tx) => ({ tx, status: "missing" as const }));
-      changed += all.filter((t) => undone.has(t.id) && changedByHand(t)).length;
+      changed += all.filter((t) => undone.has(t.id) && changedByHand(t.body)).length;
       accounts.push({
         id: account.id,
         title: account.body.title ?? account.body.externalId,
@@ -77,10 +73,10 @@ export function planUndo(store: Store, connectionId: string): UndoPlan | null {
       continue;
     }
     for (const id of undone) draft.remove(id);
-    const { lastSyncedAt } = account.body;
+    const { part, lastSyncedAt, ...rest } = account.body;
     if (!lastSyncedAt || (before && lastSyncedAt <= before)) continue;
-    const { parentId, refId, ext, body } = account;
-    draft.put("account", { id: account.id, parentId, refId, ext, body: { ...body, lastSyncedAt: latest(kept.flatMap((t) => times.get(t.id) ?? [])) } });
+    const { parentId, refId, ext } = account;
+    draft.put("account", { id: account.id, parentId, refId, ext, body: { ...rest, ...(part && !undone.size && { part }), lastSyncedAt: latest(kept.flatMap((t) => times.get(t.id) ?? [])) } });
   }
   draft.put("connection", { id: conn.id, parentId: null, ext: null, body: { ...conn.body, lastSyncedAt: before } });
   accounts.sort((a, b) => b.rows.length - a.rows.length);

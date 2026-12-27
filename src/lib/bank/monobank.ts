@@ -16,7 +16,7 @@ const COLUMNS = {
 
 export async function parseMonobank(input: FileInput): Promise<Statement[]> {
   const table = readTable(parseCsv(new TextDecoder().decode(await bytesOf(input))), COLUMNS);
-  if (!table) throw notStatement("monobank", "CSV in English or Ukrainian");
+  if (!table) throw notStatement("monobank");
 
   const [, code] = /\(([a-z]{3})\)$/i.exec(table.header("amount"))!;
   const currency = currencyCode(code);

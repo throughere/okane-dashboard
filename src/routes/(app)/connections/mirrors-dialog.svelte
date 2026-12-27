@@ -106,7 +106,6 @@
         </tbody>
       </table>
     </div>
-    <p class="text-muted-foreground text-sm">Untick to skip</p>
   </section>
 {/snippet}
 

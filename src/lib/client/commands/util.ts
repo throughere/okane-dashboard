@@ -135,7 +135,8 @@ export function int(v: unknown, key: string, opts: { fallback: number; min?: num
   const s = text(v);
   if (s === "") return opts.fallback;
   const n = Number(s);
-  if (!Number.isInteger(n) || (opts.min != null && n < opts.min)) fail(`${key} must be a whole number`, key.toLowerCase());
+  if (!Number.isInteger(n)) fail(`${key} must be a whole number`, key.toLowerCase());
+  if (opts.min != null && n < opts.min) fail(`${key} can’t be less than ${opts.min.toLocaleString("en-GB")}`, key.toLowerCase());
   if (opts.max != null && n > opts.max) fail(`${key} can’t be more than ${opts.max.toLocaleString("en-GB")}`, key.toLowerCase());
   return n;
 }

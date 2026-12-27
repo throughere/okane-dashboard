@@ -80,7 +80,11 @@
   }
 
   $effect(() => {
-    if (current) strip?.querySelector("[aria-checked=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const on = current && strip?.querySelector("[aria-checked=true]");
+    if (!on || !strip) return;
+    const tab = on.getBoundingClientRect(), room = strip.getBoundingClientRect(), side = 20;
+    if (tab.left < room.left + side) strip.scrollLeft += tab.left - room.left - side;
+    else if (tab.right > room.right - side) strip.scrollLeft += tab.right - room.right + side;
   });
 </script>
 
@@ -98,7 +102,7 @@
     {@render aside()}
   </aside>
   {#snippet footer()}
-    {#if note && !error}<p role="status" class="text-muted-foreground mr-1 text-sm max-[22rem]:mr-0 max-[22rem]:basis-full max-[22rem]:text-right">{note}</p>{/if}
+    {#if note && !error}<p role="status" class="text-muted-foreground mr-1 text-sm max-sm:mr-0">{note}</p>{/if}
     {#if idle}
       <Button id="i-cancel" onclick={() => (open = false)}>Close</Button>
     {:else}

@@ -14,6 +14,7 @@ import { deviceNow } from "#lib/time.ts";
 import { ruleName } from "#lib/engine/ledger.ts";
 import { CATEGORY_COLORS, categoryColor, oneEmoji } from "#lib/category-look.ts";
 import { DATE_FORMATS } from "#lib/dates.ts";
+import { hasWords } from "#lib/fold.ts";
 import type { FilterCond, FilterField } from "#lib/filters.ts";
 import { FIELDS, OPS } from "#lib/rules/match.ts";
 import {
@@ -25,8 +26,9 @@ import {
   type Change, type PhotoChange, type Put,
 } from "#lib/client/commands/index.ts";
 import {
-  describeMirror, emptyPlan, planImport, planMirrors, planUndo, PROVIDERS, readStatements, type MirrorName, type Statement,
+  emptyPlan, planImport, planMirrors, planUndo, PROVIDERS, readStatements, type MirrorName, type MirrorResult, type Statement,
 } from "#lib/bank/index.ts";
+import { sameName } from "#lib/bank/accounts.ts";
 import { b64u, handoffKeys, openHandoff, wipe } from "#lib/crypto/index.ts";
 import { createApi } from "#lib/client/api.ts";
 import { askPassword, errorText, listed, send, signIn, tokenLogout, tokenSession, UsageError, type Session } from "./_cli.ts";
@@ -35,6 +37,7 @@ import {
 } from "./_widgets.ts";
 
 const ME = process.env.OKANE_CLI_NAME || "bun run okane";
+const NO_RATES = `Some amounts have no exchange rate. Update rates: ${ME} rates refresh`;
 const SITE = process.env.OKANE_CLI_SITE || "http://localhost:5174";
 
 const fieldName = (id: string) => ({ description: "payee", provider: "bank", categoryGroup: "group" })[id] ?? id;
@@ -90,9 +93,9 @@ Change (add --dry to see what would change, without saving)
                          change one or several transactions
       --category <name> --payee <name> --note <text> --amount -120.50
       --date "2026-12-01 14:30" --left-out yes|no
-      --status booked|pending|information
+      --status completed|pending|info-only
   tx revert <id> [<id> ...]
-                         back to the bank’s values
+                         undo your edits
   tx add                 add a cash entry
       --account <cash account> --amount -120.50
       --date 2026-12-01 --payee <name> --category <name> --note <text>
@@ -125,12 +128,12 @@ Change (add --dry to see what would change, without saving)
   accounts rename <account> <new name>
   accounts add-cash <name> [--currency UAH]
   accounts delete <account> --yes
-  connections add <bank> [--label <name>]
+  connections add <bank> [--name <name>]
                          ${PROVIDERS.slice(0, 3).map((p) => p.id).join(", ")},
                          ${PROVIDERS.slice(3).map((p) => p.id).join(", ")}
   connections rename <connection> <new name>
   connections undo <connection> --yes
-                         take back the last import
+                         undo the last import
   connections delete <connection> --yes
   import <file>          add transactions from a bank statement
       --connection <connection>
@@ -180,8 +183,8 @@ Settings of a widget
       --sort     ${SORT_WORDS.join(", ")}
       --limit 10|all --currency USD|dashboard --running-total yes|no
       --columns both|net --amounts yes|no
-      --shift -5,-5         start and end of the period, days later
-      --month-shift -5,-5   start and end of each month, days later
+      --shift -5,-5         move the start and end of the period, days
+      --month-shift -5,-5   move the start and end of each month, days
       --search <text in payee>
       --only "category Groceries" [--only ...]     category, group,
       --except "account Black" [--except ...]      bank or account
@@ -292,7 +295,7 @@ type Row = Record<string, unknown>;
 const MONEY = new Set(["amount", "balance", "income", "spending", "net", "price", "newToday", "usedToday", "leftToPay", "sold"]);
 const HEADERS: Record<string, string> = {
   id: "ID", last: "Last used", latest: "Last used", imported: "Last import", leftOut: "Left out",
-  newToday: "New today", usedToday: "Used today", leftToPay: "Left to pay", categoryGroup: "Group", provider: "Bank", mcc: "Shop type", count: "Transactions",
+  newToday: "New today", usedToday: "Used today", leftToPay: "Left to pay", categoryGroup: "Group", provider: "Bank", mcc: "Shop type", count: "Transactions", kind: "Type", icon: "Emoji", sets: "Then",
 };
 const EMPTY: Record<string, string> = { payee: "No payee", category: "Uncategorised", group: "No group" };
 
@@ -353,6 +356,11 @@ const day = (v: string | undefined, name: string) => {
   if (v !== undefined && !isDay(v)) throw new UsageError(`--${name} needs a date like 2026-12-01`);
   return v;
 };
+
+const dayAndTime = (v: string | undefined) => (day(v?.slice(0, 10), "date"), v);
+
+const bankOf = (name: string) =>
+  PROVIDERS.find((p) => p.id === name.toLowerCase() || sameName(p.label, name))?.id ?? fail(`No bank “${name}”. Choose from ${PROVIDERS.map((p) => p.id).join(", ")}`);
 
 function numberOf(v: string | undefined, name: string): number | undefined {
   if (v === undefined) return undefined;
@@ -425,7 +433,7 @@ function kindOf(v: string | undefined) {
 
 function currencyOf(alpha: string | undefined, fallback = UAH): number {
   if (!alpha) return fallback;
-  return currencyCode(alpha.trim().toUpperCase()) ?? fail(`Unknown currency “${alpha}”`);
+  return currencyCode(alpha.trim().toUpperCase()) ?? fail(`No currency “${alpha}”. Use a code like EUR`);
 }
 
 function displayCurrency(alpha: string): number {
@@ -546,6 +554,8 @@ function lookOf(v: Record<string, any>) {
 const details = (lines: [string, unknown][]) =>
   lines.filter(([, v]) => !isEmpty(v)).map(([k, v]) => `${k.padEnd(15)}  ${String(v).replace(/[\s\p{Cc}]+/gu, " ")}`).join("\n");
 
+const mirrorLine = (r: MirrorResult) => `${r.title}: ${count(r.rows, "transaction")}, ${sumText(Number(r.held), r.currency)}`;
+
 const sumText = (minor: number, currency: number) => `${signed(fromMinor(minor, currency), currencyAlpha(currency))} ${currencyAlpha(currency)}`;
 
 const changes = (options: Record<string, unknown>, values: Record<string, any>) => {
@@ -565,7 +575,7 @@ async function photoOf(v: string | undefined): Promise<PhotoChange | undefined> 
   }
   const type = PHOTOS.find(([, start]) => start.test(bytes.subarray(0, 12).toString("hex")))?.[0];
   if (!type) fail("The photo must be JPEG, PNG or WebP");
-  if (bytes.length > 1_500_000) fail("This photo is too big. It can be up to 1.5 MB");
+  if (bytes.length > 1_500_000) fail("This photo is too big. It can be up to 1.5 MB.");
   return photoChange({ file: new Blob([new Uint8Array(bytes)], { type }) });
 }
 
@@ -652,6 +662,9 @@ type Command = {
 };
 
 const ALIASES: Record<string, string> = { transactions: "tx", group: "groups", category: "categories", rule: "rules", account: "accounts", connection: "connections", rate: "rates", transaction: "tx", thing: "things", dashboard: "dashboards", widget: "widgets" };
+
+const STATUS_WORDS: Record<string, string> = { completed: "booked", pending: "pending", "info-only": "information" };
+const wordOf = (status: string) => Object.keys(STATUS_WORDS).find((k) => STATUS_WORDS[k] === status)!.replace("-", " ");
 
 const TX_SET = {
   category: { type: "string" }, payee: { type: "string" }, note: { type: "string" }, "left-out": { type: "string" },
@@ -743,8 +756,8 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   "connections add": {
-    args: 1, writes: true, options: { label: { type: "string" } },
-    run: async ({ s, values, positionals: [bank], dry }) => said(await write(s, createConnection(s.ledger, { provider: bank, label: values.label }), dry)),
+    args: 1, writes: true, options: { name: { type: "string" }, label: { type: "string" } },
+    run: async ({ s, values, positionals: [bank], dry }) => said(await write(s, createConnection(s.ledger, { provider: bankOf(bank), label: values.name ?? values.label }), dry)),
   },
   "connections rename": {
     args: 2, writes: true,
@@ -756,10 +769,9 @@ const COMMANDS: Record<string, Command> = {
       const c = connectionOf(s.ledger, ref);
       const undo = planUndo(s.store, c.id);
       if (!undo) return said("Nothing to undo");
-      const rows = undo.accounts.map((a) => `${count(a.rows.length, "transaction")} from ${a.title}`);
       const edited = undo.changed ? `, ${undo.changed.toLocaleString("en-GB")} of them edited` : "";
       if (dry) return said(s.would(undo.plan));
-      if (!values.yes) fail(`Undo the last import of “${c.body.label}” with ${listed(rows)}${edited}? Add --yes`);
+      if (!values.yes) fail(`Undo the last import of “${c.body.label}”? It deletes ${count(undo.removed, "transaction")}${edited}. Add --yes`);
       await s.commitPlan(undo.plan);
       return said("Import undone", { removed: undo.removed });
     },
@@ -818,13 +830,14 @@ const COMMANDS: Record<string, Command> = {
       const lines: [string, unknown][] = [
         ["Date", json.date],
         ["Amount", sumText(t.amount, t.currency)],
-        ["Paid in", b.originalCurrency != null && b.originalCurrency !== t.currency ? sumText(b.originalAmount ?? 0, b.originalCurrency) : null],
+        ["Original amount", b.originalCurrency != null && b.originalCurrency !== t.currency ? sumText(b.originalAmount ?? 0, b.originalCurrency) : null],
         ["Payee", json.payee || EMPTY.payee],
         ["Category", json.category ?? EMPTY.category],
         [json.rules.length > 1 ? "Rules" : "Rule", json.rules.join(", ")],
         ["Account", t.account.label],
         ["Note", json.note],
         ["Left out", t.excluded ? "yes" : null],
+        ["Status", t.status === "booked" ? null : wordOf(t.status)],
         ["Shop type", b.mcc],
         ["Bank’s date", other(pgStamp(Date.parse(b.date)).slice(0, 16), json.date)],
         ["Bank’s amount", other(sumText(b.amount, b.currency), sumText(t.amount, t.currency))],
@@ -841,7 +854,8 @@ const COMMANDS: Record<string, Command> = {
     run: async ({ s, values, positionals, dry }) => {
       changes(TX_SET, values);
       const l = s.ledger;
-      if (values.status !== undefined && !STATUSES.includes(values.status)) throw new UsageError(`--status can be ${STATUSES.join(", ")}`);
+      const status = values.status && (STATUS_WORDS[values.status] ?? values.status);
+      if (status !== undefined && !STATUSES.includes(status)) throw new UsageError(`--status can be ${Object.keys(STATUS_WORDS).join(", ")}`);
       const category = values.category ? categoryOf(l, values.category).body.name : values.category;
       const leftOut = yesNo(values["left-out"], "left-out");
       const ids = [...new Set(positionals)].map((id) => txOf(l, id).id);
@@ -849,11 +863,11 @@ const COMMANDS: Record<string, Command> = {
         const t = l.txById.get(id)!;
         return saveOverride(l, {
           id,
-          date: values.date ?? new Date(t.at).toISOString(),
+          date: dayAndTime(values.date) ?? new Date(t.at).toISOString(),
           amount: values.amount ?? String(fromMinor(t.amount, t.currency)),
           description: values.payee ?? t.description ?? "",
           category: category ?? t.category ?? "",
-          status: values.status ?? t.status,
+          status: status ?? t.status,
           note: values.note ?? t.doc.body.edit?.note ?? "",
           excluded: leftOut ?? t.excluded,
         });
@@ -885,7 +899,7 @@ const COMMANDS: Record<string, Command> = {
       if (!values.account || values.amount === undefined) throw new UsageError("Add --account and --amount");
       const a = oneAccount(s.ledger, values.account);
       const c = createManualTransaction(s.ledger, {
-        accountId: a.id, amount: values.amount, date: values.date ?? deviceNow(),
+        accountId: a.id, amount: values.amount, date: dayAndTime(values.date) ?? deviceNow(),
         description: values.payee, category: values.category && categoryOf(s.ledger, values.category).body.name,
       });
       if (values.note?.trim()) (c.puts[0] as Put<"transaction">).body.edit = { note: values.note.trim() };
@@ -907,7 +921,7 @@ const COMMANDS: Record<string, Command> = {
       const limit = wholeOf(values.limit, "limit", 1) ?? 30;
       const key = jsonName(by), unit = currencyAlpha(to);
       const shown = (time ? rows.slice(-limit) : rows.slice(0, limit)).map((r) => ({
-        [key]: by === "account" || by === "description" ? r.key || "—" : prettyKey(by as GroupKey, r.key, "YYYY-MM-DD"),
+        [key]: by === "month" ? r.key : by === "account" || by === "description" ? r.key || "—" : prettyKey(by as GroupKey, r.key, "YYYY-MM-DD"),
         income: money(r.income, to), spending: money(r.expense, to), net: money(r.total, to), count: r.count,
         missingRates: r.missing || undefined,
       }));
@@ -916,7 +930,7 @@ const COMMANDS: Record<string, Command> = {
         text: !shown.length ? "Nothing found" : [
           table(shown.map((r) => ({ ...r, [key]: r[key] === "—" && key in EMPTY ? null : r[key], unit })), [key, "income", "spending", "net", "count"]),
           `All in ${unit}${shown.length < rows.length ? `. ${shown.length} of ${rows.length}, for more: --limit ${rows.length}` : ""}`,
-          ...(shown.some((r) => r.missingRates) ? [`Some amounts have no exchange rate. Update rates: ${ME} rates refresh`] : []),
+          ...(shown.some((r) => r.missingRates) ? [NO_RATES] : []),
         ].join("\n"),
       };
     },
@@ -932,7 +946,7 @@ const COMMANDS: Record<string, Command> = {
       const json = { groups: t.groups.map((g) => ({ name: g.name, kind: g.kind, categories: g.categories.map((c) => c.name) })), categories: rows, notACategory: t.stray, uncategorised: t.uncategorised };
       const text = [
         rows.length ? table(rows.map((r) => ({ ...r, kind: kindName(r.kind) })), ["category", "group", "kind", "icon", "colour", "transactions", "rules"]) : "No categories yet",
-        ...(t.stray.length ? [`Not in your categories: ${t.stray.map((x) => `${x.name} (${count(x.transactions, "transaction")})`).join(", ")}`] : []),
+        ...(t.stray.length ? [`Not in your list: ${t.stray.map((x) => `${x.name} (${count(x.transactions, "transaction")})`).join(", ")}`] : []),
         `Uncategorised: ${count(t.uncategorised, "transaction")}`,
       ].join("\n");
       return { json, text };
@@ -1242,7 +1256,7 @@ const COMMANDS: Record<string, Command> = {
         parts: data.series && Object.fromEntries(data.series.names.map((n, i) => [n, value(data.series!.values[r.key]?.[i] ?? 0)])),
       }));
       const settings = widgetSettings(l, config);
-      const json = { name: w.body.name, on: on.map((d) => d.name), settings, from, to, currency: counted ? null : unit, rows, id: w.id };
+      const json = { name: w.body.name, on: on.map((d) => d.name), settings, from, to, currency: counted ? null : unit, rows, missingRates: data.missingRates || undefined, id: w.id };
       const said = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v === true ? "yes" : v);
       const shown = rows.map((r) => ({ name: r.name, amount: counted ? null : r.value, number: counted ? r.value : null, currency: unit, transactions: r.transactions }));
       return {
@@ -1250,7 +1264,7 @@ const COMMANDS: Record<string, Command> = {
         text: `${details([
           ["Widget", w.body.name], ["Dashboards", json.on.join(", ")],
           ...Object.entries(settings).map(([k, v]): [string, unknown] => [`${k[0].toUpperCase()}${k.slice(1).replace("-", " ")}`, said(v)]), ["ID", w.id],
-        ])}\n\n${rows.length ? table(shown, ["name", "amount", ...(counted ? [] : ["transactions"]), "number"]) : "Nothing found"}`,
+        ])}\n\n${rows.length ? table(shown, ["name", "amount", ...(counted ? [] : ["transactions"]), "number"]) : "Nothing found"}${data.missingRates ? `\n${NO_RATES}` : ""}`,
       };
     },
   },
@@ -1340,7 +1354,7 @@ const COMMANDS: Record<string, Command> = {
   "rates refresh": {
     run: async ({ s }) => {
       const added = await s.refreshRates();
-      return said(added ? `${count(added, "new exchange rate")}` : "Already up to date", { added });
+      return said(added ? `${count(added, "new exchange rate")}` : "Up to date", { added });
     },
   },
 
@@ -1363,8 +1377,7 @@ const COMMANDS: Record<string, Command> = {
       }
       if (!read.length) return said("No transactions in this file", { added: 0 });
       const partOf = (x: Statement) => [x.part, currencyAlpha(x.currency)].filter(Boolean).join(" ");
-      const wanted = values.part?.toLowerCase();
-      const statements = read.filter((x) => !wanted || partOf(x).toLowerCase().includes(wanted));
+      const statements = read.filter((x) => hasWords(partOf(x), values.part ?? ""));
       const parts = [...Map.groupBy(statements.length ? statements : read, partOf)].map(([part, list]) => ({
         part, transactions: list.reduce((n, x) => n + x.rows.length, 0),
       }));
@@ -1406,9 +1419,9 @@ const COMMANDS: Record<string, Command> = {
       const bad = positionals.filter((n) => !names.includes(n as MirrorName));
       if (bad.length) throw new UsageError(`No “${bad.join(" ")}”. Choose from ${names.join(", ")}`);
       const { plan, results } = planMirrors(s.store, positionals.length ? (positionals as MirrorName[]) : undefined, s.rates);
-      const lines = results.map(describeMirror);
+      const lines = results.map(mirrorLine);
       if (!dry && !emptyPlan(plan)) await s.commitPlan(plan);
-      return { json: { results: lines, dryRun: dry || undefined }, text: `${results.filter((r) => r.rows).map(describeMirror).join("\n") || "Nothing to update"}${dry ? `\n${s.would(plan)}` : ""}` };
+      return { json: { results: lines, dryRun: dry || undefined }, text: `${results.filter((r) => r.rows).map(mirrorLine).join("\n") || "Nothing to update"}${dry ? `\n${s.would(plan)}` : ""}` };
     },
   },
 };

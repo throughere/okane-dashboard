@@ -17,7 +17,7 @@ const COLUMNS = {
   state: /^state$/i,
 };
 
-const isOwnTransfer = (type: string, description: string) =>
+const movesOwnMoney = (type: string, description: string) =>
   type === "Topup" || type === "Deposit" || type === "Exchange" || (type === "Card Payment" && /^monobank$/i.test(description));
 
 export async function parseRevolut(input: FileInput): Promise<Statement[]> {
@@ -26,7 +26,7 @@ export async function parseRevolut(input: FileInput): Promise<Statement[]> {
   if (!table) {
     const savings = readTable(lines, SAVINGS_COLUMNS);
     if (savings) return parseSavings(savings);
-    throw notStatement("revolut", "CSV in English");
+    throw notStatement("revolut");
   }
 
   return toStatements(table.rows.flatMap((r) => {
@@ -46,7 +46,7 @@ export async function parseRevolut(input: FileInput): Promise<Statement[]> {
         mcc: null,
         category: null,
         commission: fee || null,
-        ownTransfer: isOwnTransfer(r.text("type"), r.text("description")),
+        ownTransfer: movesOwnMoney(r.text("type"), r.text("description")),
         raw: r.raw,
       },
     }];

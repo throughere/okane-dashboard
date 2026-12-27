@@ -21,6 +21,14 @@ function accountName(l: Ledger, connectionId: string, v: unknown, id?: string) {
   return title;
 }
 
+function connectionName(l: Ledger, v: unknown, field: string, id?: string) {
+  const label = text(v);
+  if (!label) fail("Enter a name", field);
+  const taken = l.connections.find((c) => c.id !== id && sameName(c.body.label, label));
+  if (taken) fail(`“${taken.body.label}” already exists`, field);
+  return label;
+}
+
 export function newConnectionName(s: Source, provider: string, id?: string) {
   const { label } = PROVIDERS.find((p) => p.id === provider) ?? fail(provider ? "Unknown bank" : "Choose a bank");
   const taken = (name: string) => ledgerOf(s).connections.some((c) => c.id !== id && sameName(c.body.label, name));
@@ -68,14 +76,14 @@ export function createCashAccount(s: Source, input: { id?: string; connectionId:
 export function createConnection(s: Source, input: { id?: string; provider: unknown; label?: unknown }): Change {
   const provider = text(input.provider);
   const name = newConnectionName(s, provider, input.id);
-  const c = put("connection", { provider, label: text(input.label) || name, lastSyncedAt: null }, { id: input.id });
+  const label = text(input.label) ? connectionName(ledgerOf(s), input.label, "label", input.id) : name;
+  const c = put("connection", { provider, label, lastSyncedAt: null }, { id: input.id });
   return change([c], [], "Connection added", c.id);
 }
 
 export function renameConnection(s: Source, input: { id: unknown; label: unknown }): Change {
-  const c = connectionOf(ledgerOf(s), uuid(input.id));
-  const label = text(input.label);
-  if (!label) fail("Enter a name", "name");
+  const l = ledgerOf(s), c = connectionOf(l, uuid(input.id));
+  const label = connectionName(l, input.label, "name", c.id);
   return change([patch("connection", c, { label })], [], "Renamed");
 }
 

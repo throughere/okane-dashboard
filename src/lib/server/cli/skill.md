@@ -32,8 +32,8 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Uncategorised transactions | `okane tx --uncategorised --json` |
 | One transaction with the bank's values | `okane tx show <id> --json` |
 | Totals | `okane summary <by> --from 2026-01-01 --currency UAH --json` (`<by>`: month, year, weekday, day, category, group, payee, account, bank, mcc, currency) |
-| Change transactions | `okane tx set <id> [<id> ...] --category Groceries --payee "Silpo" --note "..." --left-out yes --amount -120.50 --date "2026-12-01 14:30" --status booked` |
-| Back to the bank's values | `okane tx revert <id> [<id> ...]` |
+| Change transactions | `okane tx set <id> [<id> ...] --category Groceries --payee "Silpo" --note "..." --left-out yes --amount -120.50 --date "2026-12-01 14:30" --status completed` |
+| Undo your edits | `okane tx revert <id> [<id> ...]` |
 | Add a cash entry | `okane tx add --account <cash account> --amount -120.50 --date 2026-12-01 --payee Market --category Groceries --note "..."`, `tx delete <id> --yes` |
 | Categories | `okane categories`, `categories set Groceries --name Food --group Home --icon 🛒 --colour green`, `categories add/rename/move/delete` |
 | Groups of categories | `okane groups`, `groups set Home --name House --kind spending`, `groups add/rename/delete` |
@@ -52,7 +52,7 @@ A new or changed rule also applies to old transactions. Rules run one after anot
 
 Files the banks export: CSV from Monobank, Revolut and Česká spořitelna, Excel from Privatbank and OTP bank, PDF from Air Bank. When a file has several cards or currencies, or no account is given, it exits with code 3 and lists them; run it again with `--part`, and `--account` or `--new-account`. Always ask the user which account it is. Give several files at once only for the same account.
 
-Transactions already there are skipped. `notInStatement` counts the ones Okane has and the file lacks; they stay. Then run `okane mirrors` to update jars, deposits, bonds and investments. `okane connections undo <connection>` takes back the last import.
+Transactions already there are skipped. `notInStatement` counts the ones Okane has and the file lacks; they stay. Then run `okane mirrors` to update jars, deposits, bonds and investments. `okane connections undo <connection>` undoes the last import.
 
 ## Privacy
 

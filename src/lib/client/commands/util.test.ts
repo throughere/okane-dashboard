@@ -48,5 +48,6 @@ test("a number over the limit says the limit", () => {
   const order = (v: string) => int(v, "Order", { fallback: 100, min: 0, max: 100000 });
   expect([order(""), order("100000")]).toEqual([100, 100000]);
   expect(() => order("100001")).toThrow("Order can’t be more than 100,000");
-  for (const v of ["1.5", "-1", "abc"]) expect(() => order(v)).toThrow("Order must be a whole number");
+  expect(() => order("-1")).toThrow("Order can’t be less than 0");
+  for (const v of ["1.5", "abc"]) expect(() => order(v)).toThrow("Order must be a whole number");
 });

@@ -3,7 +3,7 @@
     new: { label: "New", row: "bg-[var(--viz-income)]/10", text: "text-[var(--viz-income)]" },
     existing: { label: "Existing", row: "", text: "text-muted-foreground" },
     edited: { label: "Edited", row: "bg-amber-500/10", text: "text-amber-700 dark:text-amber-400" },
-    missing: { label: "Not in file", row: "bg-[var(--viz-expense)]/10", text: "text-[var(--viz-expense)]" },
+    missing: { label: "Not in the file", row: "bg-[var(--viz-expense)]/10", text: "text-[var(--viz-expense)]" },
   };
 </script>
 
@@ -69,17 +69,25 @@
 
   let show = $state<PreviewStatus | "all">("all");
   const filters = $derived([
-    { value: "all" as const, label: `All ${all.length.toLocaleString("en-GB")}` },
-    ...ORDER.filter((s) => counts?.[s]).map((s) => ({ value: s, label: `${labelOf(s)} ${counts![s].toLocaleString("en-GB")}` })),
+    { value: "all" as const, label: "All", count: all.length },
+    ...ORDER.filter((s) => counts?.[s]).map((s) => ({ value: s, label: labelOf(s), count: counts![s] })),
   ]);
   const active = $derived(filters.some((f) => f.value === show) ? show : "all");
   const rows = $derived(active === "all" ? all : all.filter((r) => r.status === active));
-  const checked = $derived(all.some((r) => r.status));
+  const checked = $derived(filters.length > 2);
+  const PAGE = 200;
+  let limit = $state(PAGE);
+  function more(end: HTMLElement) {
+    void limit;
+    const seen = new IntersectionObserver(([e]) => e.isIntersecting && (limit *= 2), { rootMargin: "1200px", scrollMargin: "1200px" } as IntersectionObserverInit);
+    seen.observe(end);
+    return () => seen.disconnect();
+  }
 
   let width = $state(0);
   const wide = $derived(width >= 960);
   const amounts = $derived(all.flatMap((r) => [r.tx.amount, before(r).amount ?? 0]));
-  const room = $derived(roomFor([Math.min(...amounts), Math.max(...amounts)].map((v) => formatMoney(v, all[0]?.tx.currency ?? 0)), phone.current ? 100 : 128));
+  const room = $derived(roomFor([Math.min(...amounts), Math.max(...amounts)].map((v) => formatMoney(v, all[0]?.tx.currency ?? 0)), phone.current ? (checked ? 116 : 100) : 128));
   const twice = $derived(wide && all.some((r) => before(r).amount != null));
 </script>
 
@@ -95,7 +103,7 @@
           Delete {count(counts.missing, "transaction")} not in the file
         </label>
       {/if}
-      {#if filters.length > 2}<div class="scrollbar-none ml-auto max-w-full overflow-x-auto"><Segmented label="Transactions" items={filters} bind:value={() => active, (v) => (show = v)} size="xs" /></div>{/if}
+      {#if filters.length > 2}<div class="scrollbar-none ml-auto max-w-full overflow-x-auto max-sm:[&_button]:px-1"><Segmented label="Transactions" items={filters} bind:value={() => active, (v) => (show = v)} size="xs" /></div>{/if}
     </div>
   {/if}
 
@@ -105,8 +113,8 @@
         {#if phone.current}
           <col /><col style="width: {room}px" />
         {:else}
-          <col class="w-40 @min-[60rem]:w-44" /><col /><col class="{mirrored ? 'w-28' : 'w-34 @min-[44rem]:w-44'} @min-[52rem]:w-52" /><col style="width: {twice ? room * 2 : wide ? Math.max(room, 200) : room}px" />
-          {#if checked}<col class="w-23 @min-[60rem]:w-28" />{/if}
+          <col class="w-40 @min-[60rem]:w-44" /><col /><col class="{mirrored ? 'w-28' : 'w-34 @min-[44rem]:w-44'} @min-[52rem]:w-56" /><col style="width: {twice ? room * 2 : wide ? Math.max(room, 200) : room}px" />
+          {#if checked}<col class="w-30" />{/if}
         {/if}
       </colgroup>
       <thead class="bg-popover sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--border)]">
@@ -119,7 +127,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each rows as row, i (i)}
+        {#each rows.slice(0, limit) as row, i (i)}
           {@const { tx, status, from } = row}
           {@const s = status && STATUS[status]}
           {@const { note } = tx.doc.body.edit ?? {}}
@@ -163,20 +171,23 @@
             <td class="num text-right last:pr-3">
               {#if old.amount != null}<span class={wide ? "" : "block"}>{@render gone(formatMoney(old.amount, tx.currency))}</span>{/if}
               <Money value={tx.amount} currency={tx.currency} />
-              {#if phone.current && status}<span class="block text-xs font-medium {STATUS[status].text}">{labelOf(status)}</span>{/if}
+              {#if phone.current && checked && status}<span class="block text-xs font-medium {STATUS[status].text}">{labelOf(status)}</span>{/if}
             </td>
             {#if !phone.current && checked}
-              <td class="pr-3 text-right text-xs font-medium {s?.text}">{status && labelOf(status)}</td>
+              <td class="pr-3 text-right text-xs font-medium whitespace-nowrap {s?.text}">{status && labelOf(status)}</td>
             {/if}
           </tr>
         {/each}
       </tbody>
     </table>
+    {#if rows.length > limit}<div class="h-px" {@attach more}></div>{/if}
   </div>
 </section>
 
 <style>
   .preview-pill {
+    position: relative;
+    top: -2px;
     line-height: 1.25rem;
   }
 </style>

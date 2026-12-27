@@ -36,6 +36,7 @@
 <script lang="ts" generics="Row extends Figures & { id: string }">
   import { count } from "#lib/count.ts";
   import type { Snippet } from "svelte";
+  import type { Attachment } from "svelte/attachments";
   import Money from "#lib/components/app/money.svelte";
   import { showDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { fileDrop } from "./file-drop.svelte.ts";
@@ -51,6 +52,7 @@
     dense = false,
     fill = false,
     width,
+    place,
     class: klass,
   }: {
     title: string;
@@ -63,6 +65,7 @@
     dense?: boolean;
     fill?: boolean;
     width?: number;
+    place?: Attachment<HTMLElement>;
     class: string;
   } = $props();
 
@@ -129,7 +132,7 @@
   </tr>
 {/snippet}
 
-<div bind:clientWidth={measured} class="flex min-w-0 flex-col {fill && !fit.narrow ? 'relative min-h-96' : ''} {fill ? 'flex-1' : ''} {klass}">
+<div bind:clientWidth={measured} class="flex min-w-0 flex-col {fill && !fit.narrow ? 'relative min-h-96 low:min-h-0' : ''} {fill ? 'flex-1' : ''} {klass}">
   {#if fit.narrow}
     <ul class={dense ? "" : "-mb-px"}>
       {#each rows as row (row.id)}
@@ -142,14 +145,14 @@
     </ul>
     {#if rows.length > 1}
       <div class="sticky bottom-0 mt-auto bg-inherit text-[0.9375rem] font-semibold {dense ? '' : 'pb-[env(safe-area-inset-bottom)]'}">
-        <div class="bg-muted/50 flex min-h-11 items-center justify-between gap-3 border-t py-1 {SIDES}">
+        <div class="bg-muted/50 flex min-h-11 items-center justify-between gap-2 border-t py-1 {SIDES}">
           <span class="min-w-0 truncate">Total <span class="num text-muted-foreground ml-2 font-normal">{count(total.transactions, "transaction")}</span></span>
           <div class="text-right whitespace-nowrap">{@render sums(total, "net")}</div>
         </div>
       </div>
     {/if}
   {:else}
-    <div class="flex flex-1 flex-col bg-inherit {fill ? 'absolute inset-0 scroll-pt-10 scroll-pb-11 overflow-auto' : ''}">
+    <div {@attach place} class="flex flex-1 flex-col bg-inherit {fill ? 'absolute inset-0 scroll-pt-10 scroll-pb-11 overflow-auto low:static low:overflow-visible' : ''}">
       <table class="table-lines w-full table-fixed bg-inherit text-[0.9375rem]">
         {@render columns()}
         <thead class="bg-inherit shadow-[inset_0_-1px_0_var(--border)] {dense || fill ? 'sticky top-0 z-10' : ''}">
@@ -174,9 +177,10 @@
         {/if}
       </table>
       {#if fill}
-        <div class="-mt-px flex flex-1" aria-hidden="true">
-          {#each shown as k (k)}<span class="not-first:shadow-[inset_1px_0_0_var(--border)]" style={fit.share(k)}></span>{/each}
-        </div>
+        <table class="table-lines -mt-px w-full flex-1 table-fixed" aria-hidden="true">
+          {@render columns()}
+          <tbody><tr>{#each shown as k (k)}<td></td>{/each}</tr></tbody>
+        </table>
         {#if rows.length > 1}
           <div class="sticky bottom-0 z-10 bg-inherit pb-[env(safe-area-inset-bottom)]">
             <table class="table-lines w-full table-fixed bg-inherit text-[0.9375rem]" aria-label="Total">

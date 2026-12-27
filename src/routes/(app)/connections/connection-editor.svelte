@@ -69,6 +69,7 @@
 
   export async function importFiles(from: Connection, chosen: File[]) {
     act.reset();
+    notice.close();
     const format = statementFormat(from.provider)!;
     if (chosen.some((f) => !f.name.toLowerCase().endsWith(EXTENSION[format]))) return refuse(`Choose ${A_FILE[format]}`);
     const files: Picked[] = [];

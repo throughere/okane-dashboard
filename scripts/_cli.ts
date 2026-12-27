@@ -42,7 +42,7 @@ export function errorText(e: unknown): string {
   if (e instanceof Locked) return "Your data is locked. Sign in again.";
   if (e instanceof Downgrade) return "Encryption was turned off. Nothing was saved.";
   if (e instanceof SealError) return "Couldn’t encrypt your data. Nothing was saved.";
-  if (e instanceof TooLarge && !/^Storage/.test(e.message)) return "Too large to save";
+  if (e instanceof TooLarge && !/^Storage/.test(e.message)) return "Too big to save";
   if (e instanceof ApiError && typeof e.body.error !== "string") return "Something went wrong. Try again.";
   if (e instanceof SyntaxError) return "This address didn’t answer like Okane does. Check it and try again.";
   const text = e instanceof Error ? e.message : String(e);

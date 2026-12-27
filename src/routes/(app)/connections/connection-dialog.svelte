@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count } from "#lib/count.ts";
+  import { count, importAgain } from "#lib/count.ts";
   import { tick } from "svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -14,6 +14,7 @@
   import { showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
   import type { pages } from "#lib/engine/index.ts";
+  import { statementFile } from "#lib/bank/index.ts";
   import { fileDrop } from "./file-drop.svelte.ts";
   import FiguresTable from "./figures-table.svelte";
 
@@ -142,7 +143,10 @@
   {#if conn.accounts.length}
     <FiguresTable title="Account" rows={conn.accounts} total={conn} name={account} dense class="bg-popover" />
   {:else}
-    <p class="text-muted-foreground px-5 py-10 text-center">{format ? "Nothing imported yet" : "No accounts yet"}</p>
+    <div class="grid gap-1 px-5 py-10 text-center">
+      <p>{format ? "Nothing imported yet" : "No accounts yet"}</p>
+      {#if format}<p class="text-muted-foreground text-sm">Export a statement from your bank as {statementFile(conn.provider)}.</p>{/if}
+    </div>
   {/if}
 
   {#if fileDrop.over === "popup" && !busy}
@@ -154,4 +158,4 @@
 </Popup>
 
 <Confirm bind:open={removing} title="Delete “{conn.label}”?" {busy} error={removing ? failed : null} onconfirm={onremove}
-  body={conn.transactions ? `Its ${count(conn.transactions, "transaction")} will be deleted too. You can import them again.` : undefined} />
+  body={conn.transactions ? `Its ${count(conn.transactions, "transaction")} will be deleted too. ${importAgain(conn.transactions)}` : undefined} />

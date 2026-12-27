@@ -1,19 +1,15 @@
-import { count } from "#lib/count.ts";
 import type { Bodies, Rate, Store } from "#lib/engine/model.ts";
 import type { Tx } from "#lib/engine/ledger.ts";
-import { currencyAlpha, formatMoney, UAH, USD } from "#lib/currency.ts";
+import { currencyAlpha, UAH, USD } from "#lib/currency.ts";
 import { minorShift } from "#lib/engine/fx.ts";
 import { DEFAULT_DATE_FORMAT, formatDate, isDateFormat, type DateFormat } from "#lib/dates.ts";
 import { localDay } from "#lib/time.ts";
 import { CASH } from "./banks.ts";
 import { Draft, iso, sameInstant, type Plan } from "./plan.ts";
-import type { MirrorId } from "#lib/engine/mirrors.ts";
+import { isOwnTransfer, OWN_IN, OWN_OUT, type MirrorId } from "#lib/engine/mirrors.ts";
 import { MANUAL_PROVIDER } from "#lib/engine/transactions.ts";
 import { ensureAccount, type Account, type Transaction } from "./accounts.ts";
 import { countRows, ledgerRows, type PreviewCounts, type PreviewRow, type PreviewSource } from "./preview.ts";
-
-export const OWN_IN = "Transfer from own account";
-export const OWN_OUT = "Transfer to own account";
 
 const JAR_WITHDRAWAL = /^(?:Часткове зняття банки|Виплата банки|Partial cash out Banka|Cash out Banka) «(.+)»$/s;
 const JAR_TOP_UPS = [
@@ -33,9 +29,6 @@ type Pool = { externalId: MirrorId; title: string; currency: number; prefix: str
 export type MirrorResult = { title: string; currency: number; rows: number; held: bigint };
 
 export type MirrorName = "jars" | "deposits" | "bonds" | "revolut";
-
-export const describeMirror = (r: MirrorResult) =>
-  `${r.title}: ${count(r.rows, "transaction")}, ${formatMoney(Number(r.held), r.currency)}`;
 
 export const JARS: Pool = { externalId: "jars", title: "Jars", currency: UAH, prefix: "jar:" };
 export const DEPOSITS: Pool = { externalId: "deposits", title: "Deposits", currency: UAH, prefix: "deposit:" };
@@ -282,8 +275,8 @@ export function usdRate(rates: Rate[], format: DateFormat = DEFAULT_DATE_FORMAT)
 }
 
 export function mirrorRevolutHoldings(draft: Draft, rates: Rate[] = draft.store.rates): MirrorResult {
-  const src = sources(draft, "revolut", (t) =>
-    (t.body.category ?? "Exchange") === "Exchange" && INVESTMENT.test(t.body.description ?? ""));
+  const src = sources(draft, "revolut", ({ body: { category, description } }) =>
+    (category == null || category === "Exchange" || isOwnTransfer(category)) && INVESTMENT.test(description ?? ""));
   const format = draft.list("settings")[0]?.body.dateFormat;
   const rate = usdRate(rates, isDateFormat(format) ? format : undefined);
   const moves: Source[] = [];
