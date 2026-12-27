@@ -7,3 +7,4 @@ export * from "./boards.ts";
 export * from "./assets.ts";
 export * from "./regular.ts";
 export * from "./onboarding.ts";
+export * from "./settings.ts";

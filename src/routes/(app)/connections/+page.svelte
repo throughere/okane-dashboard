@@ -33,7 +33,7 @@
 
   const phone = new IsMobile(640);
   const place = keepPlace("connections");
-  const SHOWN = "okane:connections-currency";
+  const SHOWN = "okane:connections-shown";
   let shown = $state(localStorage.getItem(SHOWN) ?? "");
   const data = $derived(pages.connections(db.ledger, { search: new URLSearchParams({ c: shown }) }));
   const waiting = $derived(pendingMirrorChanges(db.store));
@@ -41,8 +41,9 @@
   let editor = $state<ReturnType<typeof ConnectionEditor>>();
 
   function show(currency: string) {
-    shown = currency;
-    localStorage.setItem(SHOWN, currency);
+    shown = currency === String(db.ledger.currency) ? "" : currency;
+    if (shown) localStorage.setItem(SHOWN, shown);
+    else localStorage.removeItem(SHOWN);
   }
 
   const filesFor = (c: Connection) => (statementFormat(c.provider) ? (files: File[]) => void editor?.importFiles(c, files) : undefined);

@@ -5,7 +5,7 @@ const SCALE = 10;
 
 type Series = { days: string[]; rates: number[]; exact: (bigint | undefined)[] };
 
-export type Fx = { series: Map<number, Series>; rows: Rate[] };
+export type Fx = { series: Map<number, Series> };
 
 const TEN = (n: number) => 10n ** BigInt(n);
 
@@ -36,7 +36,7 @@ function build(rates: Rate[]): Fx {
     s.days.push(r.day);
     s.rates.push(r.rate);
   }
-  return { series, rows };
+  return { series };
 }
 
 function slot(s: Series, day: string | null) {
@@ -66,6 +66,13 @@ export function crossRate(fx: Fx, from: number, to: number, day: string | null):
   if (from === to) return 1;
   const a = rateOn(fx, from, day), b = rateOn(fx, to, day);
   return a == null || b == null ? null : a / b;
+}
+
+export function rateHistory(fx: Fx, from: number, to: number): { day: string; rate: number }[] {
+  const own = [from, to].filter((c) => c !== UAH).map((c) => fx.series.get(c)?.days ?? []);
+  if (from === to || own.some((days) => !days.length)) return [];
+  const start = own.map((days) => days[0]).sort().at(-1)!;
+  return [...new Set(own.flat())].filter((day) => day >= start).sort().map((day) => ({ day, rate: crossRate(fx, from, to, day)! }));
 }
 
 export function converter(fx: Fx): Convert {

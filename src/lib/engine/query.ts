@@ -1,5 +1,5 @@
 import { cleanConds, orGroups, type FilterCond } from "#lib/filters.ts";
-import { UAH, isDisplayCurrency } from "#lib/currency.ts";
+import { isDisplayCurrency } from "#lib/currency.ts";
 import type { DrillSpec } from "#lib/drill.ts";
 import { fold } from "#lib/fold.ts";
 import { addDays, isDay } from "./clock.ts";
@@ -193,7 +193,7 @@ export function drillIds(l: Ledger, d: DrillSpec) {
   if (d.rule) return { ids: l.txs.filter((t) => t.rule?.ruleIds.includes(d.rule!)).map((t) => t.id), currency: null };
   const group = isGroupKey(d.group) ? d.group : null;
   const shift = d.shift && Number.isFinite(d.shift.start) && Number.isFinite(d.shift.end) ? d.shift : undefined;
-  const currency = isDisplayCurrency(Number(d.currency)) ? Number(d.currency) : UAH;
+  const currency = isDisplayCurrency(Number(d.currency)) ? Number(d.currency) : l.currency;
   const filters: Filters = {
     from: d.from,
     to: d.to,

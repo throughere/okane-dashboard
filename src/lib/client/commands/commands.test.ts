@@ -278,13 +278,13 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(conn.body.provider).toBe("manual");
     expect(conn.body.label).toBe("Cash");
     expect(acct.parentId).toBe(conn.id);
-    expect(acct.body).toMatchObject({ title: "Cash", type: "CASH", currency: 980 });
+    expect(acct.body).toMatchObject({ title: "Cash", type: "CASH", currency: 840 });
     expect(acct.ext).toBe(acct.body.externalId);
     expect(acct.body.externalId).toMatch(/^cash-[0-9a-f]{8}$/);
     const cl = buildLedger(apply(empty(), cash));
     const tx = c.createManualTransaction(cl, { accountId: acct.id, date: "2026-03-01T10:00:00Z", amount: "-12.50", description: "Coffee", category: "" });
     const t = tx.puts[0] as Put<"transaction">;
-    expect(t.body).toMatchObject({ amount: -1250, currency: 980, description: "Coffee", category: null, status: "booked", edit: null });
+    expect(t.body).toMatchObject({ amount: -1250, currency: 840, description: "Coffee", category: null, status: "booked", edit: null });
     expect(t.ext).toBe(t.body.externalId);
     expect(tryMsg(() => c.createManualTransaction(cl, { accountId: "", date: "", amount: "1" }))).toBe("Choose an account");
     expect(tryMsg(() => c.createManualTransaction(cl, { accountId: acct.id, date: "x", amount: "" }))).toBe("Enter an amount");
@@ -355,7 +355,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     const image = (byte: number) => ({ bytes: new Uint8Array([byte]), type: "image/png", id: photo });
     const conditions = [{ field: "description", op: "contains", value: "Bolt" }];
     const adds: Record<string, (s: Store, name: string) => c.Change> = {
-      asset: (s, name) => c.createAsset({ store: s, ledger: buildLedger(s) }, { ...c.assetFields({ name, price: "5" }), id }, image(name.length)),
+      asset: (s, name) => c.createAsset({ store: s, ledger: buildLedger(s) }, { ...c.assetFields({ name, price: "5", currency: "980" }), id }, image(name.length)),
       rule: (s, name) => c.createRule(s, { id, name, conditions, setExcluded: true }),
       group: (s, name) => c.createGroup(s, { id, name }),
       category: (s, name) => c.createCategory(s, { id, name }),
@@ -446,7 +446,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(ph.parentId).toBe(a.id);
     const s2 = apply(store, ch);
     const sell = (soldPrice?: string, soldOn?: string) =>
-      c.updateAsset(s2, { ...c.assetFields({ name: "Bike", price: "1000", soldPrice, soldOn }), id: a.id }).puts[0] as Put<"asset">;
+      c.updateAsset(s2, { ...c.assetFields({ name: "Bike", price: "1000", currency: "980", soldPrice, soldOn }), id: a.id }).puts[0] as Put<"asset">;
     expect(sell("500", "2026-06-02").body).toMatchObject({ soldPrice: 50000, soldOn: "2026-06-02" });
     expect(sell("500").body.soldOn).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(sell("", "2026-06-02").body).toMatchObject({ soldPrice: null, soldOn: null });
@@ -455,9 +455,9 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(tryMsg(() => sell("-1"))).toBe("A price can’t be negative");
     const cleared = c.updateAsset(s2, { ...input, id: a.id }, { url: null });
     expect(cleared.deletes).toEqual([ph.id]);
-    expect(tryMsg(() => c.assetFields({ name: "x", price: "" }))).toBe("Enter a price");
+    expect(tryMsg(() => c.assetFields({ name: "x", price: "", currency: "980" }))).toBe("Enter a price");
     expect(tryMsg(() => c.assetFields({ name: "", price: "5" }))).toBe("Enter a name");
-    expect(tryMsg(() => c.assetFields({ name: "x", price: "5", usedPrice: "cheap" }))).toBe("Enter a price");
+    expect(tryMsg(() => c.assetFields({ name: "x", price: "5", usedPrice: "cheap", currency: "980" }))).toBe("Enter a price");
     expect(c.deleteAsset(s2, { id: a.id }).deletes).toEqual([a.id]);
     expect(c.deleteAsset(l, { id: a.id })).toEqual(c.none("Deleted"));
   });
@@ -500,11 +500,9 @@ describe("dashboards", () => {
     expect(tryMsg(() => c.deleteDashboard({ docs: { dashboard: [l.dashboards[0]] }, rates: [] }, { id: l.dashboards[0].id }))).toBe("You need at least one dashboard");
   });
 
-  test("a new dashboard takes the currency of the first one", () => {
-    const first = l.dashboards.find((d) => d.body.name === "Main")!;
-    const czk = buildLedger(apply(store, c.setDashboardCurrency(l, { id: first.id, currency: "203" })));
-    expect((c.createDashboard(czk, { name: "Third" }).puts[0] as Put<"dashboard">).body.currency).toBe(203);
-    expect(tryMsg(() => c.createDashboard(czk, { name: "  " }))).toBe("Enter a name");
+  test("adding a dashboard", () => {
+    expect((c.createDashboard(l, { name: "Third" }).puts[0] as Put<"dashboard">).body.currency).toBeNull();
+    expect(tryMsg(() => c.createDashboard(l, { name: "  " }))).toBe("Enter a name");
     const id = crypto.randomUUID();
     const once = apply(store, c.createDashboard(l, { id, name: "Third" }));
     expect(c.createDashboard(once, { id, name: "Third" })).toMatchObject({ puts: [], id });

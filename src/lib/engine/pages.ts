@@ -1,10 +1,10 @@
-import { RATE_CURRENCIES, UAH, USD, displayChoices, isDisplayCurrency } from "#lib/currency.ts";
+import { EUR, USD, displayChoices, isDisplayCurrency } from "#lib/currency.ts";
 import { STARTERS, chartWidth, rangeKey, type Starter } from "#lib/catalog.ts";
 import { canRun, isPaired, isPeriod, sortFor } from "#lib/choices.ts";
 import { parseDrill, splitDrill } from "#lib/drill.ts";
 import { FIELDS, OPS } from "#lib/rules/match.ts";
 import { local, minusMonths, pgStamp, ymd } from "./clock.ts";
-import { converter } from "./fx.ts";
+import { converter, rateHistory } from "./fx.ts";
 import { buildLedger, ruleName, type Ledger, type LedgerOptions } from "./ledger.ts";
 import { isMirror } from "./mirrors.ts";
 import type { Store } from "./model.ts";
@@ -16,7 +16,7 @@ import { listRegular } from "./regular.ts";
 import { categoryTree, listCategories } from "./categories.ts";
 import { cashConnection, listTransactions, manualAccounts, MANUAL_PROVIDER } from "./transactions.ts";
 import { PROVIDERS, PROVIDER_LABELS } from "./providers.ts";
-import { dashboardsShowing, getDashboard, getWidget, listDashboards, listLibrary, listPlacements } from "./boards.ts";
+import { boardCurrency, dashboardsShowing, getDashboard, getWidget, listDashboards, listLibrary, listPlacements } from "./boards.ts";
 import {
   DEFAULT_CONFIG, DEFAULT_RANGE, GROUP_LABELS, METRICS, boardRange, parseConfig, parseRange, resolveRange, runReport, staticRange, windowOf,
   type RangeSpec, type ReportConfig,
@@ -42,8 +42,8 @@ export type Search = Pick<URLSearchParams, "get" | "has" | "getAll" | "keys">;
 
 const searchOf = (p: Params) => p.search ?? new URLSearchParams();
 
-const currencyChoices = (l: Ledger, ...also: number[]) =>
-  displayChoices([...l.accounts.map((a) => a.body.currency), ...l.assets.map((a) => a.body.currency), ...also]);
+export const currencyChoices = (l: Ledger, ...also: number[]) =>
+  displayChoices([l.currency], [...l.accounts.map((a) => a.body.currency), ...l.assets.map((a) => a.body.currency), ...also]);
 
 export function layout(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
@@ -68,7 +68,7 @@ export function accounts(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const q = searchOf(p);
   const asked = Number(q.get("c"));
-  const show = isDisplayCurrency(asked) ? asked : (listDashboards(l)[0]?.body.currency ?? UAH);
+  const show = isDisplayCurrency(asked) ? asked : l.currency;
   const range = staticRange(q.get("from"), q.get("to")) ?? parseRange(q.get("p") || "all");
   const { from, to, label } = resolveRange(range, undefined, l.today, l.dateFormat);
   const convert = converter(l.fx);
@@ -145,7 +145,7 @@ export function transactions(s: Source, p: Params = {}) {
     }))
     .filter((c) => c.accounts.length)
     .sort((a, b) => count(b.accounts) - count(a.accounts));
-  const fallback = listDashboards(l)[0]?.body.currency ?? UAH;
+  const fallback = l.currency;
   return {
     filter,
     fallback,
@@ -166,7 +166,7 @@ export function searchTransactions(s: Source, rows: TxRow[], page: ReturnType<ty
 export function things(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const asked = Number(searchOf(p).get("c"));
-  const show = isDisplayCurrency(asked) ? asked : (listDashboards(l)[0]?.body.currency ?? UAH);
+  const show = isDisplayCurrency(asked) ? asked : l.currency;
   const { items, missingRates } = listAssets(l, show);
   return { show, items, purchases: purchaseOptions(l), missingRates, currencies: currencyChoices(l, show) };
 }
@@ -174,13 +174,13 @@ export function things(s: Source, p: Params = {}) {
 export function regular(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const asked = Number(searchOf(p).get("c"));
-  const show = isDisplayCurrency(asked) ? asked : (listDashboards(l)[0]?.body.currency ?? UAH);
+  const show = isDisplayCurrency(asked) ? asked : l.currency;
   return { show, ...listRegular(l, show), currencies: currencyChoices(l, show) };
 }
 
 export function rateUnit(rate: number | null | undefined): number {
   let unit = 1;
-  while (rate != null && rate > 0 && rate * unit < 10 && unit < 1e6) unit *= 10;
+  while (rate != null && rate > 0 && rate * unit < 0.1 && unit < 1e6) unit *= 100;
   return unit;
 }
 
@@ -193,14 +193,14 @@ const isWeekend = (day: string) => [0, 6].includes(new Date(`${day}T00:00:00Z`).
 export function rates(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const q = searchOf(p);
-  const pinned = currencyChoices(l).filter((c) => c !== UAH);
-  const asked = Number(q.get("c"));
-  const quote = RATE_CURRENCIES.includes(asked) ? asked : USD;
+  const asked = (key: string) => [Number(q.get(key))].find(isDisplayCurrency);
+  const base = asked("to") ?? l.currency;
+  const quote = [asked("c"), USD, EUR].find((c) => c && c !== base)!;
   const raw = q.get("p") ?? "";
   const period: Period = Object.hasOwn(PERIODS, raw) ? (raw as Period) : "1y";
   const months = PERIODS[period];
 
-  const all: DayRate[] = l.fx.rows.filter((r) => r.quote === quote).map((r) => ({ day: r.day, rate: r.rate }));
+  const all: DayRate[] = rateHistory(l.fx, quote, base);
   const recent = all.slice(-90).filter((r) => !isWeekend(r.day));
   const latest = recent.at(-1) ?? all.at(-1) ?? null;
   const previous = recent.at(-2) ?? null;
@@ -222,7 +222,7 @@ export function rates(s: Source, p: Params = {}) {
 
   const table = recent.map((r, i) => ({ day: r.day, rate: r.rate, before: i ? recent[i - 1].rate : null })).reverse();
 
-  return { quote, pinned, period, unit, latest, previous, series, stats, table };
+  return { quote, base, currencies: currencyChoices(l), period, unit, latest, previous, series, stats, table };
 }
 
 export function rules(s: Source) {
@@ -268,7 +268,7 @@ type Figures = {
 
 const newest = (a: string | null | undefined, b: string | null | undefined) => (a && b ? (a > b ? a : b) : (a ?? b ?? null));
 
-function sumUp(list: Figures[]) {
+function sumUp(list: Figures[], main: number) {
   const money = new Map<number, { currency: number; income: number; expense: number; net: number }>();
   let transactions = 0;
   let firstAt: number | null = null;
@@ -289,7 +289,7 @@ function sumUp(list: Figures[]) {
     firstAt: firstAt == null ? null : pgStamp(firstAt),
     lastAt: lastAt == null ? null : pgStamp(lastAt),
     importedAt,
-    money: [...money.values()].sort((a, b) => Number(b.currency === UAH) - Number(a.currency === UAH) || a.currency - b.currency),
+    money: [...money.values()].sort((a, b) => Number(b.currency === main) - Number(a.currency === main) || a.currency - b.currency),
   };
 }
 
@@ -298,7 +298,7 @@ export const SEPARATE = "separate";
 export function connections(s: Source, p: Params = {}) {
   const l = ledgerOf(s);
   const asked = searchOf(p).get("c");
-  const chosen = isDisplayCurrency(Number(asked)) ? Number(asked) : (listDashboards(l)[0]?.body.currency ?? UAH);
+  const chosen = isDisplayCurrency(Number(asked)) ? Number(asked) : l.currency;
   const show = asked === SEPARATE ? null : chosen;
   const convert = converter(l.fx);
   const totals = accountTotals(l);
@@ -325,13 +325,13 @@ export function connections(s: Source, p: Params = {}) {
   const list = l.connections
     .map((c) => {
       const accounts = l.accounts.filter((a) => a.connection.id === c.id);
-      const sum = sumUp(accounts.map((a) => figures.get(a.id)!));
+      const sum = sumUp(accounts.map((a) => figures.get(a.id)!), l.currency);
       return {
         id: c.id,
         provider: c.body.provider,
         label: c.body.label,
         accounts: accounts
-          .map((a) => ({ id: a.id, label: a.label, currency: a.body.currency, own: figures.get(a.id)!.own, pending: pending.get(a.id) ?? 0, ...sumUp([figures.get(a.id)!]) }))
+          .map((a) => ({ id: a.id, label: a.label, currency: a.body.currency, own: figures.get(a.id)!.own, pending: pending.get(a.id) ?? 0, ...sumUp([figures.get(a.id)!], l.currency) }))
           .sort((a, b) => b.transactions - a.transactions || a.label.localeCompare(b.label)),
         currencies: [...new Set(accounts.map((a) => a.body.currency))].sort((a, b) => a - b),
         ...sum,
@@ -342,7 +342,7 @@ export function connections(s: Source, p: Params = {}) {
     })
     .filter((c) => c.deletable || c.accounts.length)
     .sort((a, b) => b.transactions - a.transactions);
-  const total = sumUp([...figures.values()]);
+  const total = sumUp([...figures.values()], l.currency);
   return {
     show,
     currencies: currencyChoices(l, chosen),
@@ -382,7 +382,7 @@ export function widgets(s: Source) {
       on: w.on,
       updatedAt: new Date(w.updatedAt).toISOString(),
       summary: describe(w.config),
-      data: runReport(l, w.config, undefined, (boards.find((b) => b.id === w.on[0]?.id) ?? boards[0])?.body.currency ?? UAH),
+      data: runReport(l, w.config, undefined, boardCurrency(l, boards.find((b) => b.id === w.on[0]?.id) ?? boards[0])),
     })),
     boards: boards.map((b) => ({ id: b.id, name: b.body.name })),
   };
@@ -400,6 +400,7 @@ export function dashboard(s: Source, p: Params) {
   const urlRange = q.get("range");
   const inherited: RangeSpec = staticRange(q.get("from"), q.get("to")) ?? (urlRange ? parseRange(urlRange) : boardRange(board.body.range));
 
+  const currency = boardCurrency(l, board);
   const placements = listPlacements(l, board.id);
   const library = listLibrary(l);
   const on = new Map(library.map((w) => [w.id, w.on]));
@@ -411,15 +412,15 @@ export function dashboard(s: Source, p: Params) {
     on: on.get(pl.widgetId) ?? [],
     config: pl.config,
     pinned: pl.config.range.mode !== "inherit" || !!pl.config.offset,
-    data: runReport(l, pl.config, inherited, board.body.currency),
+    data: runReport(l, pl.config, inherited, currency),
     window: windowOf(pl.config, inherited, l.today, l.dateFormat),
   }));
 
   const here = new Set(placements.map((pl) => pl.widgetId));
   return {
     boards: boards.map((b) => ({ id: b.id, name: b.body.name })),
-    board: { id: board.id, name: board.body.name, currency: board.body.currency },
-    currencies: currencyChoices(l, board.body.currency),
+    board: { id: board.id, name: board.body.name, currency },
+    currencies: currencyChoices(l, currency),
     inherited,
     rangeLabel: resolveRange(inherited, undefined, l.today, l.dateFormat).label,
     widgets,
@@ -485,7 +486,7 @@ export function configFromUrl(search: Search, base: ReportConfig): ReportConfig 
 
 function boardOf(l: Ledger, q: Search) {
   const board = getDashboard(l, q.get("on") ?? "") ?? listDashboards(l)[0];
-  return { board, inherited: boardRange(board?.body.range), currency: board?.body.currency ?? UAH };
+  return { board, inherited: boardRange(board?.body.range), currency: boardCurrency(l, board) };
 }
 
 function blank(l: Ledger, board: { id: string } | undefined): ReportConfig {

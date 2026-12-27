@@ -1,0 +1,35 @@
+import { isDisplayCurrency } from "#lib/currency.ts";
+import { isDateFormat } from "#lib/dates.ts";
+import type { Ledger } from "#lib/engine/ledger.ts";
+import type { Bodies } from "#lib/engine/model.ts";
+import { onboardingOf } from "#lib/engine/onboarding.ts";
+import { change, currency, fail, ledgerOf, patch, put, type Change, type Put, type Source } from "./util.ts";
+
+type Chosen = Partial<Omit<Bodies["settings"], "onboarding">>;
+
+const save = (l: Ledger, chosen: Chosen): Put =>
+  l.settings ? patch("settings", l.settings, chosen) : put("settings", { onboarding: onboardingOf(l), ...chosen });
+
+const isChosen = (l: Ledger) => l.settings?.body.currency != null;
+
+const followers = (l: Ledger): Put[] =>
+  isChosen(l) ? [] : l.dashboards.filter((d) => d.body.currency === l.currency).map((d) => patch("dashboard", d, { currency: null }));
+
+export const keepCurrency = (l: Ledger): Put[] => (isChosen(l) ? [] : [save(l, { currency: l.currency }), ...followers(l)]);
+
+export const ownCurrency = (l: Ledger, code: number) => (code === l.currency ? null : code);
+
+export function setSettings(s: Source, input: { [K in keyof Chosen]?: unknown }): Change {
+  const l = ledgerOf(s);
+  const chosen: Chosen = {};
+  const puts: Put[] = [];
+  if (input.currency !== undefined) {
+    const cur = currency(input.currency);
+    if (!isDisplayCurrency(cur)) fail("There are no exchange rates for this currency", "currency");
+    chosen.currency = cur;
+    const unused = l.txs.length ? [] : l.accounts.filter((a) => a.manual && a.body.currency === l.currency);
+    puts.push(...followers(l), ...unused.map((a) => patch("account", a, { currency: cur })));
+  }
+  if (input.dateFormat !== undefined) chosen.dateFormat = isDateFormat(input.dateFormat) ? input.dateFormat : fail("Choose one of the date formats");
+  return change([save(l, chosen), ...puts], [], "Saved");
+}

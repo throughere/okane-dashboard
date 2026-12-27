@@ -35,7 +35,7 @@ test("an error knows its field", () => {
       return fieldOf((e as Error).message);
     }
   };
-  const thing = { name: "Lamp", price: "5" };
+  const thing = { name: "Lamp", price: "5", currency: "980" };
   expect(field(() => parseAmount("abc", 980))).toBe("amount");
   expect(field(() => instant("2026-01-05T99"))).toBe("time");
   expect(field(() => assetFields({ ...thing, name: "" }))).toBe("name");

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildLedger } from "./engine/ledger.ts";
 import { resolveRange } from "./engine/widgets.ts";
-import { setDateFormat } from "./client/commands/index.ts";
+import { setSettings } from "./client/commands/index.ts";
 import { DATE_FORMATS, formatDate, formatRange } from "./dates.ts";
 import type { Bodies, Doc } from "./engine/model.ts";
 
@@ -24,8 +24,8 @@ test("the format is saved in settings without touching the rest", () => {
   const doc: Doc<Bodies["settings"]> = { id: "s", parentId: null, refId: null, ext: null, v: 1, body: { onboarding }, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
   const l = buildLedger({ rates: [], docs: { settings: [doc] } });
   expect(l.dateFormat).toBe("YYYY.MM.DD");
-  expect(setDateFormat(l, "DD.MM.YYYY").puts.map((p) => p.body)).toEqual([{ onboarding, dateFormat: "DD.MM.YYYY" }]);
-  expect(() => setDateFormat(l, "nope")).toThrow("Choose one of the date formats");
+  expect(setSettings(l, { dateFormat: "DD.MM.YYYY" }).puts.map((p) => p.body)).toEqual([{ onboarding, dateFormat: "DD.MM.YYYY" }]);
+  expect(() => setSettings(l, { dateFormat: "nope" })).toThrow("Choose one of the date formats");
   doc.body.dateFormat = "nope";
   expect(buildLedger({ rates: [], docs: { settings: [doc] } }).dateFormat).toBe("YYYY.MM.DD");
 });

@@ -23,7 +23,7 @@
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import PlugIcon from "@lucide/svelte/icons/plug";
   import PlusIcon from "@lucide/svelte/icons/plus";
-  import { DISPLAY_CURRENCIES, formatMoney, currencyAlpha } from "#lib/currency.ts";
+  import { formatMoney, currencyAlpha } from "#lib/currency.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { bankHref, pages } from "#lib/engine/index.ts";
   import { Action } from "#lib/client/action.svelte.ts";
@@ -46,7 +46,7 @@
   let adding = $state(false);
   let newAccount = newId();
   let newName = $state("");
-  let newCurrency = $state("980");
+  let newCurrency = $state("");
 
   const chart = (accountId: string | null, view: View) => (charting = { accountId, view });
 
@@ -78,6 +78,7 @@
     act.reset();
     newAccount = newId();
     newName = "";
+    newCurrency = String(db.ledger.currency);
     adding = true;
   }
 
@@ -439,7 +440,7 @@
     <Input id="n-title" bind:value={newName} placeholder="Wallet" autocomplete="off" oninput={() => act.reset()} />
   </Field>
   <Field label="Currency" for="n-currency">
-    <CurrencyPicker id="n-currency" bind:value={newCurrency} pinned={DISPLAY_CURRENCIES} />
+    <CurrencyPicker id="n-currency" bind:value={newCurrency} pinned={data.currencies} />
   </Field>
   {#snippet footer()}
     <Button variant="ghost" disabled={act.pending} onclick={() => (adding = false)}>Cancel</Button>

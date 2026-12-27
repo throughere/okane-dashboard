@@ -2,24 +2,24 @@
   import { untrack } from "svelte";
   import { currencyAlpha, currencyExponent, plainNumber } from "#lib/currency.ts";
 
-  let { quote, rate, unit }: { quote: number; rate: number; unit: number } = $props();
+  let { quote, base, rate, unit }: { quote: number; base: number; rate: number; unit: number } = $props();
 
-  const UAH = 980;
   const parse = (s: string) => {
     const n = Number(plainNumber(s));
     return s.trim() && Number.isFinite(n) ? n : null;
   };
   const show = (n: number | null, code: number) => {
-    const digits = Math.max(2, currencyExponent(code));
-    return n == null ? "" : n.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+    if (n == null) return "";
+    const digits = Math.max(n && Math.abs(n) < 1 ? 4 : 2, currencyExponent(code));
+    return n.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
   };
 
-  let side = $state<"foreign" | "uah">("foreign");
+  let side = $state<"quote" | "base">("quote");
   let text = $state(untrack(() => String(unit)));
 
   const amount = $derived(parse(text));
-  const foreign = $derived(side === "foreign" ? text : show(amount == null ? null : amount / rate, quote));
-  const uah = $derived(side === "uah" ? text : show(amount == null ? null : amount * rate, UAH));
+  const left = $derived(side === "quote" ? text : show(amount == null ? null : amount / rate, quote));
+  const right = $derived(side === "base" ? text : show(amount == null ? null : amount * rate, base));
 </script>
 
 {#snippet field(code: number, value: string, set: (v: string) => void)}
@@ -39,7 +39,7 @@
 {/snippet}
 
 <div class="flex min-w-0 items-center gap-2">
-  {@render field(quote, foreign, (v) => ((side = "foreign"), (text = v)))}
+  {@render field(quote, left, (v) => ((side = "quote"), (text = v)))}
   <span class="text-muted-foreground text-sm">=</span>
-  {@render field(UAH, uah, (v) => ((side = "uah"), (text = v)))}
+  {@render field(base, right, (v) => ((side = "base"), (text = v)))}
 </div>

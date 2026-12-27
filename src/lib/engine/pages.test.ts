@@ -25,6 +25,8 @@ const white = account(mine.id!, "white", 980);
 const dollar = account(mine.id!, "dollar", 840);
 const joint = account(shared.id!, "joint", 980);
 
+const uah = put("settings", { onboarding: {} as never, currency: 980 });
+
 let n = 0;
 const tx = (parentId: string, currency: number, date: string, amount: number, status = "booked") =>
   put("transaction", {
@@ -69,7 +71,7 @@ test("a currency nobody used is left out, and pending transactions are counted o
   const { money, pending, accounts } = list(tx(black.id, 980, "2026-01-05T10:00:00.000Z", 5, "pending"), tx(black.id, 980, "2026-01-05T10:00:00.000Z", 5));
   expect(money.map((m) => m.currency)).toEqual([980]);
   expect([pending, ...accounts.map((a) => [a.label, a.pending])]).toEqual([1, ["black", 1], ["dollar", 0]]);
-  expect(list().money.map((m) => m.currency)).toEqual([980, 840]);
+  expect(list(uah).money.map((m) => m.currency)).toEqual([980, 840]);
 });
 
 test("the total adds up every connection by currency", () => {
@@ -292,9 +294,25 @@ test("a rule opens exactly the transactions it matched", () => {
 
 test("at the weekend exchange rates show the last working day", () => {
   const list = [["2026-12-23", 45.13], ["2026-12-24", 44.99], ["2026-12-25", 44.96], ["2026-12-26", 44.96], ["2026-12-27", 44.96]] as const;
-  const r = rates(buildLedger({ docs: {}, rates: list.map(([day, rate]) => ({ quote: 840, day, rate })) }));
+  const r = rates(buildLedger({ docs: docsOf({ puts: [uah] }), rates: list.map(([day, rate]) => ({ quote: 840, day, rate })) }));
   expect([r.latest?.day, r.previous?.day]).toEqual(["2026-12-25", "2026-12-24"]);
   expect(r.table.map((x) => [x.day, x.before])).toEqual([["2026-12-25", 44.99], ["2026-12-24", 45.13], ["2026-12-23", null]]);
+});
+
+test("exchange rates between any two currencies", () => {
+  const list = [
+    { quote: 978, day: "2026-12-23", rate: 49 }, { quote: 203, day: "2026-12-24", rate: 2 }, { quote: 978, day: "2026-12-24", rate: 50 },
+    { quote: 978, day: "2026-12-25", rate: 51 },
+  ];
+  const seen = (search: Record<string, string>, ...puts: Put[]) => {
+    const r = rates(buildLedger({ docs: docsOf({ puts }), rates: list }), { search: new URLSearchParams(search) });
+    return [r.quote, r.base, r.unit, r.series.map((x) => [x.day, x.rate])];
+  };
+  expect(seen({ c: "978", to: "203", p: "all" })).toEqual([978, 203, 1, [["2026-12-24", 25], ["2026-12-25", 25.5]]]);
+  expect(seen({ c: "980", to: "978", p: "all" })).toEqual([980, 978, 100, [["2026-12-23", 1 / 49], ["2026-12-24", 1 / 50], ["2026-12-25", 1 / 51]]]);
+  expect(seen({ c: "978", to: "978" }).slice(0, 2)).toEqual([840, 978]);
+  expect(seen({}).slice(0, 2)).toEqual([978, 840]);
+  expect(seen({}, uah).slice(0, 2)).toEqual([840, 980]);
 });
 
 test("a widget's name follows its settings until it has its own", () => {
@@ -330,7 +348,7 @@ test("things: sold ones last, sums only of what is known, left to pay never abov
   const refund = tx(black.id, 980, "2026-05-01T10:00:00.000Z", 5000);
   const payment = tx(black.id, 980, "2026-05-02T10:00:00.000Z", -3000);
   const thing = (name: string, price: string, more: object = {}) => {
-    const made = createAsset(none, assetFields({ name, price }));
+    const made = createAsset(none, assetFields({ name, price, currency: "980" }));
     return { puts: made.puts.map((p) => ({ ...p, body: { ...(p.body as object), ...more } }) as Put) };
   };
   const l = buildLedger({

@@ -1,3 +1,4 @@
+import { isDisplayCurrency, USD } from "#lib/currency.ts";
 import { DEFAULT_DATE_FORMAT, isDateFormat, type DateFormat } from "#lib/dates.ts";
 import { ruleRunner, type Candidate, type RuleRow } from "#lib/rules/match.ts";
 import { local, localDay, type Local } from "./clock.ts";
@@ -65,6 +66,7 @@ export type Ledger = {
   photos: Map<string, string>;
   settings: Settings | null;
   dateFormat: DateFormat;
+  currency: number;
 };
 
 export type LedgerOptions = { computed?: Map<string, Computed>; before?: Ledger | null };
@@ -96,6 +98,17 @@ export const ruleRow = (r: Rule) =>
     created_at: new Date(r.body.createdAt),
   }) satisfies RuleRow;
 
+export const boardOrder = (a: Dashboard, b: Dashboard) => a.body.sort - b.body.sort || Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+function mainCurrency(d: Docs, chosen: number | undefined): number {
+  if (chosen != null && isDisplayCurrency(chosen)) return chosen;
+  const board = sorted(d.dashboard).sort(boardOrder).find((x) => x.body.currency != null);
+  if (board) return board.body.currency!;
+  const used = new Map<number, number>();
+  for (const { body } of d.transaction ?? []) if (isDisplayCurrency(body.currency)) used.set(body.currency, (used.get(body.currency) ?? 0) + 1);
+  return [...used].sort((a, b) => b[1] - a[1])[0]?.[0] ?? USD;
+}
+
 export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
   const d = store.docs;
   const now = store.now ?? Date.now();
@@ -116,6 +129,7 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
     photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
     settings,
     dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
+    currency: mainCurrency(d, settings?.body.currency),
   };
   const { before } = opts;
   if (before && before.rates === store.rates && SHAPES.every((k) => before.docs[k] === d[k])) return { ...before, ...rest };

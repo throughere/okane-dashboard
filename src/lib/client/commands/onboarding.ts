@@ -1,7 +1,6 @@
-import { isDateFormat } from "#lib/dates.ts";
 import type { Onboarding } from "#lib/engine/model.ts";
 import { hasImport, onboardingOf } from "#lib/engine/onboarding.ts";
-import { change, fail, ledgerOf, none, now, patch, put, type Change, type Source } from "./util.ts";
+import { change, ledgerOf, none, now, patch, put, type Change, type Source } from "./util.ts";
 
 function setOnboarding(s: Source, p: Partial<Onboarding>): Change {
   const l = ledgerOf(s);
@@ -30,13 +29,6 @@ export function ensureSettings(s: Source): Change {
       },
     }),
   ]);
-}
-
-export function setDateFormat(s: Source, format: string): Change {
-  const l = ledgerOf(s);
-  if (!isDateFormat(format)) return fail("Choose one of the date formats");
-  if (!l.settings) return change([put("settings", { onboarding: onboardingOf(l), dateFormat: format })], [], "Saved");
-  return change([patch("settings", l.settings, { dateFormat: format })], [], "Saved");
 }
 
 export const markWelcomeSeen = (s: Source): Change => {

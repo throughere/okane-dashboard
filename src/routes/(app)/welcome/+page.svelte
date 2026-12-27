@@ -16,12 +16,19 @@
   import { keys } from "#lib/client/keys.svelte.ts";
   import { saved } from "#lib/client/saved.ts";
   import { Action } from "#lib/client/action.svelte.ts";
-  import { markWelcomeSeen } from "#lib/client/commands/index.ts";
-  import { needsWelcome } from "#lib/engine/index.ts";
+  import { markWelcomeSeen, setSettings } from "#lib/client/commands/index.ts";
+  import { needsWelcome, pages } from "#lib/engine/index.ts";
+  import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
+  import Field from "#lib/components/app/field.svelte";
 
   const act = new Action(true);
+  const choosing = new Action(true);
+  const currency = $derived(db.ledger.settings?.body.currency);
+  let asked = $state(false);
 
   async function leave(href: string, encrypt = false) {
+    asked = currency == null;
+    if (asked) return document.getElementById("currency")?.focus();
     if (!(await act.run(markWelcomeSeen))) return;
     saved.encrypt = encrypt;
     await goto(href);
@@ -55,6 +62,14 @@
 {/snippet}
 
 <div class="touch-size m-auto grid w-full max-w-4xl gap-4">
+  <Panel>
+    <Field label="Main currency" for="currency" class="sm:max-w-sm">
+      <CurrencyPicker id="currency" value={currency == null ? "" : String(currency)} pinned={pages.currencyChoices(db.ledger)}
+        onchange={(v) => choosing.run((l) => setSettings(l, { currency: v }))} />
+      {#if asked && currency == null}<p class="text-destructive text-sm" role="alert">Choose your main currency</p>{/if}
+    </Field>
+  </Panel>
+
   <Panel flush>
     <ul class="bg-border grid gap-px sm:grid-cols-2">
       {#each PARTS as p (p.name)}
@@ -91,7 +106,7 @@
   </Panel>
 
   <div class="flex justify-end gap-2">
-    <Button variant="ghost" disabled={act.pending} onclick={() => leave("/")}>Skip</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => leave("/")}>Add a bank later</Button>
     <Button disabled={act.pending} onclick={() => leave("/connections#new")}>Add a connection</Button>
   </div>
 </div>

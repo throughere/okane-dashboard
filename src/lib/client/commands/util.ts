@@ -1,5 +1,5 @@
 import { parseLocal } from "#lib/time.ts";
-import { fromMinor, isKnownCurrency, plainNumber, toMinor, UAH } from "#lib/currency.ts";
+import { fromMinor, isKnownCurrency, plainNumber, toMinor } from "#lib/currency.ts";
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
 import type { Bodies, Doc, Docs, Kind, Store } from "#lib/engine/model.ts";
 import { isDay, isUuid } from "#lib/engine/clock.ts";
@@ -123,9 +123,9 @@ export function amount(v: unknown, code: number, field?: string): number | null 
   return s ? parseAmount(s, code, field) : null;
 }
 
-export function currency(v: unknown, fallback: number = UAH): number {
+export function currency(v: unknown, fallback?: number): number {
   const s = text(v);
-  if (!s) return fallback;
+  if (!s) return fallback ?? fail("Choose a currency", "currency");
   const n = Number(s);
   if (!Number.isInteger(n) || !isKnownCurrency(n)) fail("Unknown currency");
   return n;

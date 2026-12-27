@@ -35,7 +35,7 @@ export type Bodies = {
     name: string; priority: number; enabled: boolean; conditions: Condition[] | null; match: string;
     setCategory: string | null; setDescription: string | null; setExcluded: boolean | null; createdAt: string;
   };
-  dashboard: { name: string; range: unknown; currency: number; sort: number; isDefault: boolean };
+  dashboard: { name: string; range: unknown; currency: number | null; sort: number; isDefault: boolean };
   widget: { name: string; config: unknown; updatedAt: string };
   placement: { sort: number; w: number };
   asset: {
@@ -46,7 +46,7 @@ export type Bodies = {
   };
   photo: Uint8Array | null;
   regular: { payee: string; amount: number | null; currency: number | null; every: Every | null; ignored: boolean };
-  settings: { onboarding: Onboarding; dateFormat?: string };
+  settings: { onboarding: Onboarding; dateFormat?: string; currency?: number };
 };
 
 export type Kind = keyof Bodies;
