@@ -198,6 +198,11 @@ test("weekdays keep their order on an axis and go by size in a list", () => {
   const txs = [tx(card, "2026-06-14", -100), tx(card, "2026-06-15", -300), tx(card, "2026-06-10", -200)];
   expect(run(txs, { group: "weekday", metric: "out", chart: "bars" }).rows.map((r) => r.label)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
   expect(run(txs, { group: "weekday", metric: "out", chart: "ranked" }).rows.map((r) => r.value)).toEqual([-300, -200, -100]);
+  const sunday = { ...ledgerOf(txs), weekStart: 0 as const };
+  const labels = (c: Partial<ReportConfig>) => runReport(sunday, config({ group: "weekday", metric: "out", ...c }), undefined, 980).rows.map((r) => r.label);
+  expect(labels({ chart: "bars" })).toEqual(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+  expect(labels({ chart: "ranked", sort: { by: "date", dir: "asc" } })).toEqual(["Sun", "Mon", "Wed"]);
+  expect(sortsFor({ metric: "out", group: "weekday" }, 0)[0].label).toBe("Sunday first");
 });
 
 test("the balance by account, bank and currency is what each held at the end of the period", () => {

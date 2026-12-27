@@ -30,6 +30,7 @@
   import { Action } from "#lib/client/action.svelte.ts";
   import { createCashAccount, ensureCashConnection, newId } from "#lib/client/commands/index.ts";
   import { fitColumns, roomFor } from "#lib/fit-columns.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import ConnectionEditor from "../connections/connection-editor.svelte";
   import AccountDialog from "./account-dialog.svelte";
   import OverviewDialog from "./overview-dialog.svelte";
@@ -272,7 +273,7 @@
 {#snippet moves(shown: Shown, accountId: string | null)}
   {#if shown.transactions}
     <a href={transactionsHref(accountId, data.period)} class="underline-offset-4 hover:underline {CELL_FOCUS}"
-      title="Show these transactions">{shown.transactions.toLocaleString("en-GB")}</a>
+      title="Show these transactions">{formatNumber(shown.transactions)}</a>
   {:else}
     0
   {/if}

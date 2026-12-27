@@ -1,5 +1,7 @@
+import { isCountry } from "#lib/countries.ts";
 import { isDisplayCurrency, USD } from "#lib/currency.ts";
-import { DEFAULT_DATE_FORMAT, isDateFormat, type DateFormat } from "#lib/dates.ts";
+import { DEFAULT_DATE_FORMAT, DEFAULT_WEEK_START, isDateFormat, isWeekStart, type DateFormat, type WeekStart } from "#lib/dates.ts";
+import { DEFAULT_NUMBER_FORMAT, isNumberFormat, type NumberFormat } from "#lib/numbers.ts";
 import { ruleRunner, type Candidate, type RuleRow } from "#lib/rules/match.ts";
 import { local, localDay, type Local } from "./clock.ts";
 import { buildFx, sqlConvert, type Fx } from "./fx.ts";
@@ -66,6 +68,9 @@ export type Ledger = {
   photos: Map<string, string>;
   settings: Settings | null;
   dateFormat: DateFormat;
+  numberFormat: NumberFormat;
+  weekStart: WeekStart;
+  country: string | null;
   currency: number;
   second: number | null;
 };
@@ -115,8 +120,8 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
   const now = store.now ?? Date.now();
   const widgets = sorted(d.widget);
   const settings = sorted(d.settings)[0] ?? null;
-  const chosen = settings?.body.dateFormat;
-  const currency = mainCurrency(d, settings?.body.currency), second = settings?.body.secondCurrency;
+  const { country, dateFormat, numberFormat, weekStart, secondCurrency: second, currency: chosen }: Partial<Bodies["settings"]> = settings?.body ?? {};
+  const currency = mainCurrency(d, chosen);
   const rest = {
     docs: d,
     rates: store.rates,
@@ -130,7 +135,10 @@ export function buildLedger(store: Store, opts: LedgerOptions = {}): Ledger {
     regulars: sorted(d.regular),
     photos: new Map((d.photo ?? []).map((p) => [p.parentId ?? "", p.id])),
     settings,
-    dateFormat: isDateFormat(chosen) ? chosen : DEFAULT_DATE_FORMAT,
+    dateFormat: isDateFormat(dateFormat) ? dateFormat : DEFAULT_DATE_FORMAT,
+    numberFormat: isNumberFormat(numberFormat) ? numberFormat : DEFAULT_NUMBER_FORMAT,
+    weekStart: isWeekStart(weekStart) ? weekStart : DEFAULT_WEEK_START,
+    country: isCountry(country) ? country : null,
     currency,
     second: second != null && second !== currency && isDisplayCurrency(second) ? second : null,
   };

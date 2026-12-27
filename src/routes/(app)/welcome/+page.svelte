@@ -17,13 +17,16 @@
   import { saved } from "#lib/client/saved.ts";
   import { Action } from "#lib/client/action.svelte.ts";
   import { markWelcomeSeen, setSettings } from "#lib/client/commands/index.ts";
+  import { countryCurrency } from "#lib/countries.ts";
   import { needsWelcome, pages } from "#lib/engine/index.ts";
+  import CountryPicker from "#lib/components/app/country-picker.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import Field from "#lib/components/app/field.svelte";
 
   const act = new Action(true);
   const choosing = new Action(true);
   const currency = $derived(db.ledger.settings?.body.currency);
+  const country = $derived(db.ledger.country);
   let asked = $state(false);
 
   async function leave(href: string, encrypt = false) {
@@ -32,6 +35,11 @@
     if (!(await act.run(markWelcomeSeen))) return;
     saved.encrypt = encrypt;
     await goto(href);
+  }
+
+  function pickCountry(next: string) {
+    const free = currency == null || (country && currency === countryCurrency(country));
+    void choosing.run((l) => setSettings(l, { country: next, currency: free ? countryCurrency(next) : undefined }));
   }
 
   beforeNavigate(() => {
@@ -62,8 +70,11 @@
 {/snippet}
 
 <div class="touch-size m-auto grid w-full max-w-4xl gap-4">
-  <Panel>
-    <Field label="Main currency" for="currency" class="sm:max-w-sm">
+  <Panel bodyClass="grid items-start gap-4 sm:grid-cols-2">
+    <Field label="Country" for="country">
+      <CountryPicker id="country" value={country ?? ""} onchange={pickCountry} />
+    </Field>
+    <Field label="Main currency" for="currency">
       <CurrencyPicker id="currency" value={currency == null ? "" : String(currency)} pinned={pages.currencyChoices(db.ledger)}
         onchange={(v) => choosing.run((l) => setSettings(l, { currency: v }))} />
       {#if asked && currency == null}<p class="text-destructive text-sm" role="alert">Choose your main currency</p>{/if}

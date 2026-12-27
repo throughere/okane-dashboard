@@ -1,6 +1,6 @@
 # Okane
 
-Personal finance from your bank statements: Monobank, Privatbank, OTP bank, Revolut, Česká spořitelna and Air Bank. Data can be [end-to-end encrypted](docs/encryption.md).
+Personal finance from your bank statements: Air Bank, Česká spořitelna, Monobank, OTP bank, Privatbank and Revolut. Data can be [end-to-end encrypted](docs/encryption.md).
 
 ## Run
 

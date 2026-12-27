@@ -32,6 +32,7 @@
   import { roomFor } from "#lib/fit-columns.ts";
   import { categoryColor } from "#lib/category-look.ts";
   import type { Column as ColumnId, ListRow, Sort, TxFilter } from "#lib/engine/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   ModuleRegistry.registerModules([CellStyleModule, ClientSideRowModelModule, ColumnApiModule, ColumnAutoSizeModule, PinnedRowModule, RenderApiModule, RowApiModule, ScrollApiModule]);
 
@@ -102,7 +103,6 @@
   });
 
   const foot = $derived(totals.second ? 52 : 42);
-  const n = (v: number) => v.toLocaleString("en-GB");
   const sum = (of: (s: Sums) => number, label = "") => {
     const v = of(totals), { second } = totals;
     const exact = totals.own.filter((o) => of(o)).map((o) => formatMoney(of(o), o.currency)).join("\n");
@@ -111,8 +111,8 @@
   };
   const counted = () => {
     const all = count(totals.transactions, "transaction");
-    const skipped = totals.skipped ? `&nbsp;· ${n(totals.skipped)} left out` : "";
-    const missing = totals.missing ? `&nbsp;· ${n(totals.missing)} without an exchange rate` : "";
+    const skipped = totals.skipped ? `&nbsp;· ${formatNumber(totals.skipped)} left out` : "";
+    const missing = totals.missing ? `&nbsp;· ${formatNumber(totals.missing)} without an exchange rate` : "";
     return `<span class="okane-count" title="${all}${skipped}${missing}"><span>${all}</span><span>${skipped}</span><span data-missing>${missing}</span></span>`;
   };
 
@@ -157,7 +157,7 @@
         const note = data.note ? `<span class="okane-muted okane-note">${esc(data.note)}</span>` : "";
         const arrow = data.bundle ? CHEVRON : "";
         const tags = [
-          data.bundle ? tag(n(data.bundle.count)) : "",
+          data.bundle ? tag(formatNumber(data.bundle.count)) : "",
           data.status === "pending" ? tag("Pending", "pending") : "",
           data.status === "information" ? tag("Info only") : "",
           data.excluded ? tag("Left out") : "",

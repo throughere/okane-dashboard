@@ -10,6 +10,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { currencyAlpha } from "#lib/currency.ts";
+  import { localised } from "#lib/numbers.ts";
   import { deviceNow } from "#lib/time.ts";
   import type { TxPage } from "./filters.svelte.ts";
   import WhenFields, { stamp } from "./when-fields.svelte";
@@ -56,7 +57,7 @@
   <Field label="Amount" for="a-amount">
     <div class="flex items-center gap-2 sm:not-pointer-coarse:h-8">
       <Segmented label="Direction" items={[{ value: "out", label: "Out" }, { value: "in", label: "In" }]} bind:value={side} />
-      <Input id="a-amount" bind:ref={amountBox} bind:value={f.amount} class="num" inputmode="decimal" placeholder="0.00" autocomplete="off" />
+      <Input id="a-amount" bind:ref={amountBox} bind:value={f.amount} class="num" inputmode="decimal" placeholder={localised("0.00")} autocomplete="off" />
     </div>
   </Field>
   <Field label="Account" for="a-account">

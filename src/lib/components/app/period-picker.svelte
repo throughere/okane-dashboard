@@ -5,6 +5,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { showDay, showRange } from "#lib/client/dates.svelte.ts";
+  import { data as db } from "#lib/client/store.svelte.ts";
   import FilterButton from "#lib/components/app/filter-button.svelte";
   import * as Popover from "#lib/components/ui/popover/index.ts";
   import Popup from "#lib/components/app/popup.svelte";
@@ -122,7 +123,7 @@
       bind:placeholder={shown}
       numberOfMonths={mobile.current ? 1 : 2}
       locale="en-GB"
-      weekStartsOn={1}
+      weekStartsOn={db.weekStart}
       maxValue={today(getLocalTimeZone())}
       class="mx-auto bg-transparent max-sm:[--cell-size:min(2.75rem,calc((100vw-3.5rem)/7))] pointer-coarse:sm:[--cell-size:--spacing(9)]"
     />

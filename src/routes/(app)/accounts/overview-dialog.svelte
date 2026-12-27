@@ -18,6 +18,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { formatMoney } from "#lib/currency.ts";
   import { NO_CATEGORY, pages } from "#lib/engine/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import { transactionsHref, type Entry, type Period, type Shown, type Side, type View } from "./account.ts";
 
   let {
@@ -101,7 +102,7 @@
       { label: "Balance", value: money(r.balance), strong: view === "balance" },
       { label: "Money in", value: money(r.income), ink: r.income ? "var(--viz-income)" : undefined, strong: view === "income" },
       { label: "Money out", value: money(r.expense), ink: r.expense ? "var(--viz-expense)" : undefined, strong: view === "expense" },
-      { label: "Transactions", value: r.transactions.toLocaleString("en-GB"), strong: view === "transactions" },
+      { label: "Transactions", value: formatNumber(r.transactions), strong: view === "transactions" },
     ];
   };
 
@@ -207,14 +208,14 @@
         </span>
         <span class="flex flex-wrap items-baseline gap-x-3">
           {#if view === "transactions"}
-            <span class="num text-2xl font-semibold tracking-[-0.02em]">{shown.transactions.toLocaleString("en-GB")}</span>
+            <span class="num text-2xl font-semibold tracking-[-0.02em]">{formatNumber(shown.transactions)}</span>
           {:else}
             <Money value={view === "balance" ? shown.net : shown[view]} currency={shown.currency} tone={view === "balance" ? "plain" : "auto"} size="lg" />
           {/if}
           {#if view === "balance" && own?.net}<span class="num text-muted-foreground text-sm">{own.net}</span>{/if}
           {#if side && moves}<span class="num text-muted-foreground text-sm">{count(moves, "transaction")}</span>{/if}
           {#if view === "transactions" && moves}
-            <span class="num text-muted-foreground text-sm">{details.income.transactions.toLocaleString("en-GB")} in · {details.expense.transactions.toLocaleString("en-GB")} out</span>
+            <span class="num text-muted-foreground text-sm">{formatNumber(details.income.transactions)} in · {formatNumber(details.expense.transactions)} out</span>
           {/if}
         </span>
       </div>
@@ -236,7 +237,7 @@
         {@render amount(allTime ? "Balance" : "Closing balance", shown.net, "plain", own?.net, true)}
       </dl>
       <dl class="py-1.5">
-        {@render plain("Transactions", shown.transactions.toLocaleString("en-GB"))}
+        {@render plain("Transactions", formatNumber(shown.transactions))}
         {#if details.first && details.last}
           {@render plain("First used", showDay(details.first))}
           {@render plain("Last used", showDay(details.last))}
@@ -282,7 +283,7 @@
                   <span class="grid min-w-0 gap-1.5">
                     <span class="flex min-w-0 items-baseline gap-2">
                       <span class="truncate text-[0.9375rem] leading-5">{c.label}</span>
-                      <span class="num text-muted-foreground shrink-0 text-xs">{c.transactions.toLocaleString("en-GB")}</span>
+                      <span class="num text-muted-foreground shrink-0 text-xs">{formatNumber(c.transactions)}</span>
                     </span>
                     <span class="bg-muted block h-1.5 rounded-full">
                       <span class="block h-full min-w-[3px] rounded-full" style="width: {c.share * 100}%; background: {c.category ? `var(--viz-${b.side})` : 'var(--viz-neutral)'}"></span>

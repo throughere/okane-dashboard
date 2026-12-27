@@ -4,6 +4,7 @@
   import CalendarIcon from "@lucide/svelte/icons/calendar";
   import { parseDate, type DateValue } from "@internationalized/date";
   import { showDay } from "#lib/client/dates.svelte.ts";
+  import { data as db } from "#lib/client/store.svelte.ts";
   import { cn } from "#lib/utils.ts";
 
   let {
@@ -57,6 +58,6 @@
     <span class={cn("num truncate", !label && "text-muted-foreground")}>{label || placeholder}</span>
   </Popover.Trigger>
   <Popover.Content bind:ref={box} class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto overscroll-contain p-0" align="start" onOpenAutoFocus={focusDay}>
-    <Calendar type="single" value={parsed} onValueChange={pick} locale="en-GB" weekStartsOn={1} captionLayout="dropdown" class="max-sm:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))] pointer-coarse:sm:[--cell-size:--spacing(9)] low:[--cell-size:--spacing(7)]" />
+    <Calendar type="single" value={parsed} onValueChange={pick} locale="en-GB" weekStartsOn={db.weekStart} captionLayout="dropdown" class="max-sm:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))] pointer-coarse:sm:[--cell-size:--spacing(9)] low:[--cell-size:--spacing(7)]" />
   </Popover.Content>
 </Popover.Root>

@@ -2,6 +2,8 @@
   import { count } from "#lib/count.ts";
   import { untrack } from "svelte";
   import { showDay } from "#lib/client/dates.svelte.ts";
+  import { data as db } from "#lib/client/store.svelte.ts";
+  import { shortWeekday, weekPlace } from "#lib/dates.ts";
   import ChartFrame from "./chart-frame.svelte";
   import { Hover } from "./hover.svelte.ts";
   import { heat, inkOn, moneyText, textWidth, valueLabels, widest, type Box, type Tip } from "./chart-utils.ts";
@@ -60,7 +62,6 @@
   }
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const DAYS = ["Mon", "", "Wed", "", "Fri", "", "Sun"];
   const LEFT = 32;
   const TOP = 20;
   const FOOT = $derived(legend ? 28 : 0);
@@ -69,14 +70,13 @@
   const between = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 
   const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const dayName = (key: string) => `${WEEK[new Date(`${key}T00:00:00Z`).getUTCDay()]} ${showDay(key)}`;
+  const dayName = (key: string) => `${shortWeekday(new Date(`${key}T00:00:00Z`).getUTCDay())} ${showDay(key)}`;
   const weeks = $derived.by(() => {
     if (group !== "day" || !cells.length) return [];
     const from = cells[0].key;
     const to = cells[cells.length - 1].key;
     const start = new Date(`${from}T00:00:00Z`);
-    start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+    start.setUTCDate(start.getUTCDate() - weekPlace(start.getUTCDay(), db.weekStart));
     const out: (string | null)[][] = [];
     for (const d = start; iso(d) <= to; ) {
       const week: (string | null)[] = [];
@@ -176,8 +176,8 @@
   {#if group === "day"}
     <div class="flex">
       <svg width={LEFT} height={TOP + 7 * (cellH + GAP)} class="block shrink-0">
-        {#each DAYS as d, i (i)}
-          {#if d}<text x="0" y={TOP + i * (cellH + GAP) + cellH / 2 + 4} font-size="12" fill="var(--viz-axis)">{d}</text>{/if}
+        {#each [0, 2, 4, 6] as i (i)}
+          <text x="0" y={TOP + i * (cellH + GAP) + cellH / 2 + 4} font-size="12" fill="var(--viz-axis)">{shortWeekday(db.weekStart + i)}</text>
         {/each}
       </svg>
       <div class="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]" bind:this={scroller} onscroll={() => { scrolled = scroller?.scrollLeft ?? 0; if (!scroller?.querySelector(":focus-visible")) hover.at = null; }}>

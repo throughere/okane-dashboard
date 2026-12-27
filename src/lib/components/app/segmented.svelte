@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
   import type { Component } from "svelte";
   import { radioKeys } from "#lib/client/radio-keys.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let {
     label,
@@ -44,7 +45,7 @@
         : 'text-muted-foreground hover:text-foreground'}"
       onclick={() => pick(item.value)}
     >
-      {#if item.icon}<item.icon class="size-4" />{:else}{item.label}{/if}{#if item.count != null}<span class="text-muted-foreground num ml-1.5 text-xs">{item.count.toLocaleString("en-GB")}</span>{/if}
+      {#if item.icon}<item.icon class="size-4" />{:else}{item.label}{/if}{#if item.count != null}<span class="text-muted-foreground num ml-1.5 text-xs">{formatNumber(item.count)}</span>{/if}
     </button>
   {/each}
 </div>

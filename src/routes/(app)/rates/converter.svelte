@@ -1,17 +1,18 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { currencyAlpha, currencyExponent, plainNumber } from "#lib/currency.ts";
+  import { currencyAlpha, currencyExponent, typedNumber } from "#lib/currency.ts";
+  import { swapPoint } from "#lib/numbers.ts";
 
   let { quote, base, rate, unit }: { quote: number; base: number; rate: number; unit: number } = $props();
 
   const parse = (s: string) => {
-    const n = Number(plainNumber(s));
+    const n = Number(typedNumber(s));
     return s.trim() && Number.isFinite(n) ? n : null;
   };
   const show = (n: number | null, code: number) => {
     if (n == null) return "";
     const digits = Math.max(n && Math.abs(n) < 1 ? 4 : 2, currencyExponent(code));
-    return n.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+    return swapPoint(n.toFixed(digits));
   };
 
   let side = $state<"quote" | "base">("quote");

@@ -19,7 +19,7 @@
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { currencyAlpha, currencyExponent, formatMoney, fromMinor } from "#lib/currency.ts";
+  import { currencyAlpha, formatMoney, typedMoney } from "#lib/currency.ts";
   import { NO_CATEGORY } from "#lib/engine/index.ts";
   import { localDay, localTime } from "#lib/time.ts";
   import type { Tx } from "./filters.svelte.ts";
@@ -35,7 +35,7 @@
   const read = (t: Tx) => ({
     category: t.category ?? "",
     description: t.description ?? "",
-    amount: fromMinor(t.amount, t.currency).toFixed(currencyExponent(t.currency)).replace("-", "−"),
+    amount: typedMoney(t.amount, t.currency).replace("-", "−"),
     day: localDay(t.date),
     time: localTime(t.date),
     status: t.status,

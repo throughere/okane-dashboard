@@ -3,6 +3,7 @@ import { currencyAlpha, currencyExponent, formatMoney, fromMinor, isDisplayCurre
 import { formatDate, formatRange } from "#lib/dates.ts";
 import { parseDrill, splitDrill } from "#lib/drill.ts";
 import { fold } from "#lib/fold.ts";
+import { swapPoint } from "#lib/numbers.ts";
 import { localTime } from "#lib/time.ts";
 import { isDay } from "./clock.ts";
 import { converter, minorShift, shifted } from "./fx.ts";
@@ -119,7 +120,7 @@ function amountTest(text: string): (r: TxRow) => boolean {
   const sign = /^[-−]/.test(rest) ? -1 : rest.startsWith("+") ? 1 : 0;
   const money = rest.replace(/^[-−+]/, "");
   const inCurrency = new Map<number, boolean>();
-  const digits = figure.replace(/[\s'’]/g, "");
+  const digits = swapPoint(figure.replace(/[\s'’]/g, ""));
   const starts = [digits.replace(/,/g, ""), digits.replace(/,(\d{0,2})$/, ".$1").replace(/,/g, ""), digits.replace(/\.(?=.*,)/g, "").replace(",", ".")];
   return (r) => {
     if (sign && Math.sign(r.amount) !== sign) return false;

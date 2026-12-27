@@ -15,7 +15,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { currencyExponent, formatMoney, fromMinor } from "#lib/currency.ts";
+  import { formatMoney, typedMoney } from "#lib/currency.ts";
   import { converter } from "#lib/engine/fx.ts";
   import type { Ledger, Purchase, Thing } from "#lib/engine/index.ts";
   import { localDay } from "#lib/time.ts";
@@ -31,9 +31,8 @@
 
   const act = new Action();
   const id = newId(), photoId = newId();
-  const typed = (minor: number, currency: number) => fromMinor(minor, currency).toFixed(currencyExponent(currency));
   const read = (t: Thing | null) => {
-    const plain = (minor: number | null | undefined) => (t && minor != null ? typed(minor, t.currency) : "");
+    const plain = (minor: number | null | undefined) => (t && minor != null ? typedMoney(minor, t.currency) : "");
     return {
       name: t?.name ?? "",
       boughtOn: t?.boughtOn ?? "",
@@ -124,7 +123,7 @@
     if (first && (!f.name.trim() || f.name === filled.name)) f.name = filled.name = p.description ?? "";
     if (first && (!f.boughtOn || f.boughtOn === filled.boughtOn)) f.boughtOn = filled.boughtOn = p.day;
     if (first && (!f.price.trim() || f.price === filled.price)) {
-      f.price = filled.price = typed(p.amount, p.currency);
+      f.price = filled.price = typedMoney(p.amount, p.currency);
       f.currency = String(p.currency);
     }
     follow(() => (f.linked = [...f.linked, p]));
@@ -149,7 +148,7 @@
     change();
     if (!same) return;
     const now = paidFor(f.linked);
-    if (now) f.price = typed(now, Number(f.currency));
+    if (now) f.price = typedMoney(now, Number(f.currency));
     filled.price = f.price;
   }
 

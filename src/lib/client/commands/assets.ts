@@ -1,4 +1,4 @@
-import { isDisplayCurrency, plainNumber } from "#lib/currency.ts";
+import { isDisplayCurrency, typedNumber } from "#lib/currency.ts";
 import { purchasesById } from "#lib/engine/assets.ts";
 import { isDay, isUuid, localDay } from "#lib/engine/clock.ts";
 import type { Asset, Ledger } from "#lib/engine/ledger.ts";
@@ -28,7 +28,7 @@ const MAX_PHOTO = 1_500_000;
 
 function priceOf(v: unknown, cur: number, field: string): number | null {
   const s = text(v);
-  if (Number.isNaN(Number(plainNumber(s).replace("−", "-")))) fail("Enter a price", field);
+  if (Number.isNaN(Number(typedNumber(s).replace("−", "-")))) fail("Enter a price", field);
   const n = amount(s, cur, field);
   if (n != null && n < 0) fail("A price can’t be negative", field);
   return n;

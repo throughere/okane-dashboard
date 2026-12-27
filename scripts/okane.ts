@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { countryName, countryOptions } from "#lib/countries.ts";
 import { currencyAlpha, currencyCode, currencyExponent, fromMinor, isDisplayCurrency } from "#lib/currency.ts";
 import {
   aggregate, boardCurrency, categoryTree, crossRate, DEFAULT_CONFIG, isGroupKey, listAssets, listDashboards, listLibrary, listPlacements, pages, parseConfig,
@@ -14,7 +15,8 @@ import { listRegular, payeeKey } from "#lib/engine/regular.ts";
 import { deviceNow } from "#lib/time.ts";
 import { ruleName } from "#lib/engine/ledger.ts";
 import { CATEGORY_COLORS, categoryColor, oneEmoji } from "#lib/category-look.ts";
-import { DATE_FORMATS } from "#lib/dates.ts";
+import { DATE_FORMATS, WEEK_STARTS, weekdayName, weekPlace } from "#lib/dates.ts";
+import { NUMBER_FORMATS } from "#lib/numbers.ts";
 import { hasWords } from "#lib/fold.ts";
 import type { FilterCond, FilterField } from "#lib/filters.ts";
 import { FIELDS, OPS } from "#lib/rules/match.ts";
@@ -176,8 +178,8 @@ Change (add --dry to see what would change, without saving)
   widgets remove <widget> --on <dashboard>
                          off this dashboard, it stays in widgets
   widgets delete <widget> --yes
-  settings set --currency EUR --second-currency USD
-      --date-format DD.MM.YYYY
+  settings set --country Czechia --currency CZK --second-currency EUR
+      --date-format DD.MM.YYYY --number-format "1 234,56" --week-start Monday
 
 Filters for tx and summary
       --from 2026-12-01 --to 2026-12-31 --search <text in payee>
@@ -460,6 +462,9 @@ function oneOf<T extends string>(known: readonly T[], typed: string | undefined,
   return known.find((k) => k.toLowerCase() === typed.trim().toLowerCase()) ?? (() => { throw new UsageError(`--${name} can be ${known.join(", ")}`); })();
 }
 
+const countryOf = (name: string) =>
+  countryOptions().find((c) => c.value === name.trim().toUpperCase() || sameName(c.label, name))?.value ?? fail(`No country “${name}”`);
+
 const shownIn = (l: Ledger, alpha: string | undefined) => (alpha ? displayCurrency(alpha) : l.currency);
 
 const FILTERS = {
@@ -714,7 +719,10 @@ const RULE = {
   payee: { type: "string" }, "left-out": { type: "string" }, priority: { type: "string" }, on: { type: "string" },
 } as const;
 
-const SETTINGS = { currency: { type: "string" }, "second-currency": { type: "string" }, "date-format": { type: "string" } } as const;
+const SETTINGS = {
+  country: { type: "string" }, currency: { type: "string" }, "second-currency": { type: "string" },
+  "date-format": { type: "string" }, "number-format": { type: "string" }, "week-start": { type: "string" },
+} as const;
 
 const COMMANDS: Record<string, Command> = {
   overview: {
@@ -955,6 +963,7 @@ const COMMANDS: Record<string, Command> = {
       const to = shownIn(s.ledger, values.currency);
       const time = ["month", "year", "weekday", "day"].includes(by);
       const rows = aggregate(l, by as GroupKey, filtersOf(l, values, to)).filter((r) => r.count);
+      if (by === "weekday") rows.sort((a, b) => weekPlace(+a.key, l.weekStart) - weekPlace(+b.key, l.weekStart));
       if (!time) rows.sort((a, b) => Math.abs(b.expense) + Math.abs(b.income) - (Math.abs(a.expense) + Math.abs(a.income)));
       const limit = wholeOf(values.limit, "limit", 1) ?? 30;
       const key = jsonName(by), unit = currencyAlpha(to);
@@ -1448,20 +1457,32 @@ const COMMANDS: Record<string, Command> = {
 
   settings: {
     run: ({ s }) => {
-      const { currency, second } = s.ledger;
-      const json = { currency: currencyAlpha(currency), secondCurrency: second == null ? null : currencyAlpha(second), dateFormat: s.ledger.dateFormat };
-      return { json, text: details([["Main currency", json.currency], ["Second currency", json.secondCurrency], ["Date format", json.dateFormat]]) };
+      const { country, currency, second, dateFormat, numberFormat, weekStart } = s.ledger;
+      const json = {
+        country: country && countryName(country), currency: currencyAlpha(currency), secondCurrency: second == null ? null : currencyAlpha(second),
+        dateFormat, numberFormat, weekStart: weekdayName(weekStart),
+      };
+      return {
+        json,
+        text: details([
+          ["Country", json.country], ["Main currency", json.currency], ["Second currency", json.secondCurrency],
+          ["Date format", json.dateFormat], ["Number format", json.numberFormat], ["Week starts on", json.weekStart],
+        ]),
+      };
     },
   },
   "settings set": {
     writes: true, options: SETTINGS,
     run: async ({ s, values, dry }) => {
       changes(SETTINGS, values);
-      const { currency, "second-currency": second, "date-format": dateFormat } = values;
+      const { country, currency, "second-currency": second, "date-format": dateFormat, "number-format": numberFormat, "week-start": weekStart } = values;
       return said(await write(s, setSettings(s.ledger, {
+        country: country === undefined ? undefined : countryOf(country),
         currency: currency === undefined ? undefined : displayCurrency(currency),
         secondCurrency: second === undefined ? undefined : second.trim() ? displayCurrency(second) : null,
         dateFormat: oneOf(DATE_FORMATS, dateFormat, "date-format"),
+        numberFormat: oneOf(NUMBER_FORMATS, numberFormat?.replace("'", "’"), "number-format"),
+        weekStart: WEEK_STARTS.find((d) => weekdayName(d) === oneOf(WEEK_STARTS.map(weekdayName), weekStart, "week-start")),
       }), dry));
     },
   },

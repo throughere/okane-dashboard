@@ -20,6 +20,7 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { drillHref } from "#lib/drill.ts";
   import { PROVIDER_LABELS } from "#lib/engine/pages.ts";
+  import { formatNumber, swapPoint } from "#lib/numbers.ts";
   import { type Rule, type RulesPage } from "./rule-text.ts";
 
   let { rule, data, onclose }: { rule: Rule | null; data: RulesPage; onclose: () => void } = $props();
@@ -30,7 +31,7 @@
     name: r?.typedName ?? "",
     enabled: r?.enabled ?? true,
     match: (r?.match === "any" ? "any" : "all") as "all" | "any",
-    conditions: r?.conditions.length ? r.conditions.map(({ field, op, value }) => ({ field: field as string, op: op as string, value: field === "amount" ? value.replace(/^-/, "−") : value })) : [blank()],
+    conditions: r?.conditions.length ? r.conditions.map(({ field, op, value }) => ({ field: field as string, op: op as string, value: field === "amount" ? swapPoint(value).replace(/^-/, "−") : value })) : [blank()],
     setCategory: r?.set_category ?? "",
     setDescription: r?.set_description ?? "",
     setExcluded: r?.set_excluded === true,
@@ -49,6 +50,7 @@
     const now = live && read(live);
     if (now) untrack(() => (seen = takeFresh(form, seen, now)));
   });
+  const typed = $derived({ ...form, conditions: form.conditions.map((c) => (c.field === "amount" ? { ...c, value: swapPoint(c.value) } : c)) });
   const act = new Action();
   const removal = new Action();
 
@@ -73,7 +75,7 @@
     const { conditions } = form;
     if (!conditions.some((c) => c.value.trim())) return null;
     try {
-      return { ...ruleTransactions(db.ledger, { ...form, id: rule?.id }), problem: null };
+      return { ...ruleTransactions(db.ledger, { ...typed, id: rule?.id }), problem: null };
     } catch (e) {
       return { rows: [], others: 0, problem: errorMessage(e) };
     }
@@ -105,7 +107,7 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (await act.run((l) => withCategory(l, made, rule ? updateRule(l, { ...form, id: rule.id }) : createRule(l, { ...form, id })))) open = false;
+    if (await act.run((l) => withCategory(l, made, rule ? updateRule(l, { ...typed, id: rule.id }) : createRule(l, { ...typed, id })))) open = false;
   }
 
   async function remove() {
@@ -192,7 +194,7 @@
           {@const total = count(found.rows.length, "transaction")}
           {#if href}<a {href} class="font-medium underline decoration-muted-foreground underline-offset-4 hover:decoration-current">{total}</a>{:else}<span class="font-medium">{total}</span>{/if}
           {#if !form.enabled && found.rows.length}<span class="text-muted-foreground">when on</span>{/if}
-          {#if found.others}<span class="text-muted-foreground">{found.others.toLocaleString("en-GB")} already set by earlier rules</span>{/if}
+          {#if found.others}<span class="text-muted-foreground">{formatNumber(found.others)} already set by earlier rules</span>{/if}
         {/if}
       </p>
       {#if found.rows.length}

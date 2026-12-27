@@ -6,6 +6,7 @@
   import { formatMoney } from "#lib/currency.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { approveMirrors, previewMirrors, type MirrorPlan, type MirrorPreview, type Plan } from "#lib/bank/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import NothingDialog from "./nothing-dialog.svelte";
   import PreviewDialog, { FOCUS, showPreview } from "./preview-dialog.svelte";
   import PreviewTable, { STATUS } from "./preview-table.svelte";
@@ -92,7 +93,7 @@
                     {#if off}
                       Skipped
                     {:else if changesIn(a)}
-                      {#each CHANGES.filter(([s]) => a.counts[s]) as [s, word], i (s)}{i ? " · " : ""}<span class="font-medium whitespace-nowrap {STATUS[s].text}">{a.counts[s].toLocaleString("en-GB")} {word}</span>{/each}
+                      {#each CHANGES.filter(([s]) => a.counts[s]) as [s, word], i (s)}{i ? " · " : ""}<span class="font-medium whitespace-nowrap {STATUS[s].text}">{formatNumber(a.counts[s])} {word}</span>{/each}
                     {:else}
                       Up to date
                     {/if}

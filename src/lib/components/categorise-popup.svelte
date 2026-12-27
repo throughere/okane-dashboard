@@ -19,6 +19,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { count } from "#lib/count.ts";
   import { guesser, listCategories, uncategorised, type Tx } from "#lib/engine/index.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let { onclosed }: { onclosed: () => void } = $props();
 
@@ -135,7 +136,7 @@
   bodyClass="flex flex-col"
 >
   {#snippet heading()}
-    <Dialog.Title class="leading-snug">Uncategorised {#if left}<span class="text-muted-foreground num ml-1 font-normal">{left.toLocaleString("en-GB")}</span>{/if}</Dialog.Title>
+    <Dialog.Title class="leading-snug">Uncategorised {#if left}<span class="text-muted-foreground num ml-1 font-normal">{formatNumber(left)}</span>{/if}</Dialog.Title>
   {/snippet}
 
   <div bind:this={top} class="bg-muted sticky top-0 z-10 h-0.5 shrink-0" aria-hidden="true">
@@ -157,7 +158,7 @@
       {#if more}
         <label class="flex h-8 items-center gap-2.5 text-[0.9375rem]">
           <Checkbox checked={together} onCheckedChange={(v) => (v ? alone.delete(pile.key) : alone.add(pile.key))} />
-          <span class="min-w-0 truncate">And {more.toLocaleString("en-GB")} more from {tx.description}</span>
+          <span class="min-w-0 truncate">And {formatNumber(more)} more from {tx.description}</span>
         </label>
       {/if}
     </div>

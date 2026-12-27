@@ -9,7 +9,7 @@ export class Draft {
   #write: (v: string) => void;
   #clean: (v: string) => string;
 
-  constructor(read: () => string, write: (v: string) => void, clean: (v: string) => string = (v) => v.trim()) {
+  constructor(read: () => string, write: (v: string) => void, clean: (v: string) => string = (v) => v.trim(), show = (v: string) => v) {
     this.#write = write;
     this.#clean = clean;
     const { pathname } = page.url;
@@ -23,7 +23,7 @@ export class Draft {
         if (v === this.#sent) return;
         this.#drop();
         this.#sent = v;
-        this.text = v;
+        this.text = show(v);
       });
     });
   }

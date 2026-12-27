@@ -287,13 +287,19 @@ describe("changes", () => {
 
   test("date format", async () => {
     await okane("settings", "set", "--date-format", "dd.mm.yyyy");
-    expect(await json("settings")).toEqual({ currency: "UAH", secondCurrency: null, dateFormat: "DD.MM.YYYY" });
+    expect(await json("settings")).toEqual({
+      country: null, currency: "UAH", secondCurrency: null, dateFormat: "DD.MM.YYYY", numberFormat: "1,234.56", weekStart: "Monday",
+    });
     expect(await refused("settings", "set", "--date-format", "YY")).toStartWith("--date-format can be YYYY.MM.DD");
     await okane("dashboards", "add", "Trips");
     await okane("dashboards", "set", "Trips", "--currency", "USD");
     await okane("dashboards", "add", "Home");
     await okane("settings", "set", "--currency", "eur", "--second-currency", "czk");
-    expect(await json("settings")).toEqual({ currency: "EUR", secondCurrency: "CZK", dateFormat: "DD.MM.YYYY" });
+    expect(await json("settings")).toMatchObject({ currency: "EUR", secondCurrency: "CZK", dateFormat: "DD.MM.YYYY" });
+    await okane("settings", "set", "--country", "czechia", "--number-format", "1'234.56", "--week-start", "sunday");
+    expect(await json("settings")).toMatchObject({ country: "Czechia", currency: "EUR", numberFormat: "1’234.56", weekStart: "Sunday" });
+    expect(await refused("settings", "set", "--country", "Atlantis")).toBe("No country “Atlantis”");
+    expect(await refused("settings", "set", "--week-start", "Friday")).toStartWith("--week-start can be Monday");
     expect((await json("dashboards")).map((d: { currency: string }) => d.currency)).toEqual(["USD", "EUR"]);
     expect((await json("overview")).currency).toBe("EUR");
     expect(await refused("settings", "set", "--currency", "AMD")).toBe("No exchange rates for AMD");

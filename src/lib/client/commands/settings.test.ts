@@ -121,3 +121,14 @@ test("the second currency can be taken away, and is never the main one", () => {
   l = after(l, setSettings(l, { secondCurrency: "" }));
   expect([l.currency, l.second]).toEqual([CZK, null]);
 });
+
+test("country, formats and the first day of the week are kept, and anything else is refused", () => {
+  const start = ledgerOf({});
+  expect([start.country, start.numberFormat, start.weekStart]).toEqual([null, "1,234.56", 1]);
+  const l = after(start, setSettings(start, { country: "CZ", numberFormat: "1 234,56", weekStart: 0 }));
+  expect([l.country, l.currency, l.numberFormat, l.weekStart]).toEqual(["CZ", USD, "1 234,56", 0]);
+  expect(after(l, setSettings(l, { country: "" })).country).toBe(null);
+  expect(() => setSettings(l, { country: "XX" })).toThrow("Unknown country");
+  expect(() => setSettings(l, { numberFormat: "1_234" })).toThrow("Choose one of the number formats");
+  expect(() => setSettings(l, { weekStart: 3 })).toThrow("A week starts on Monday, Sunday or Saturday");
+});

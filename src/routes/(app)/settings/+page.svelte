@@ -25,6 +25,7 @@
   import { goto, refreshAll } from "$app/navigation";
   import { KDF_DEFAULTS, b64u, randomSalt, unwrapSecret, vaultProof, wipe, wrapSecret } from "#lib/crypto/index.ts";
   import AppCombobox from "#lib/components/app/app-combobox.svelte";
+  import CountryPicker from "#lib/components/app/country-picker.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import AppSelect from "#lib/components/app/app-select.svelte";
   import { Action, errorMessage } from "#lib/client/action.svelte.ts";
@@ -33,10 +34,11 @@
   import { showDeviceDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { formatMoney } from "#lib/currency.ts";
-  import { DATE_FORMATS, formatDate } from "#lib/dates.ts";
+  import { DATE_FORMATS, formatDate, WEEK_STARTS, weekdayName } from "#lib/dates.ts";
   import { pages } from "#lib/engine/index.ts";
   import { listRegular } from "#lib/engine/regular.ts";
   import { initials } from "#lib/initials.ts";
+  import { NUMBER_FORMATS } from "#lib/numbers.ts";
   import { localDay } from "#lib/time.ts";
   import * as Avatar from "#lib/components/ui/avatar/index.ts";
   import { untrack, type Snippet } from "svelte";
@@ -178,6 +180,8 @@
 
   const example = `${localDay(new Date()).slice(0, 4)}-12-31`;
   const dateOptions = DATE_FORMATS.map((f) => ({ value: f, label: formatDate(example, f) }));
+  const numberOptions = NUMBER_FORMATS.map((f) => ({ value: f, label: f }));
+  const weekOptions = WEEK_STARTS.map((d) => ({ value: String(d), label: weekdayName(d) }));
 
   const chosen = new Action(true);
 
@@ -193,8 +197,8 @@
 
   const nav = [
     { id: "s-profile", label: "Profile" },
-    { id: "s-currency", label: "Currency" },
-    { id: "s-dates", label: "Date format" },
+    { id: "s-currency", label: "Country and currency" },
+    { id: "s-formats", label: "Formats" },
     { id: "s-ignored", label: "Ignored payments" },
     { id: "s-email", label: "Email" },
     { id: "s-password", label: "Password" },
@@ -276,6 +280,9 @@
 
 {#snippet currencies()}
   <div class="grid max-w-xl gap-5 sm:grid-cols-2">
+    <Field label="Country" for="country" class="sm:col-span-2">
+      <CountryPicker id="country" value={db.ledger.country ?? ""} onchange={(country) => chosen.run((l) => setSettings(l, { country }), "Saved")} />
+    </Field>
     <Field label="Main currency" for="currency">
       <CurrencyPicker id="currency" value={String(db.ledger.currency)} pinned={pages.currencyChoices(db.ledger)} onchange={(v) => chosen.run((l) => setSettings(l, { currency: v }), "Saved")} />
     </Field>
@@ -286,10 +293,18 @@
   </div>
 {/snippet}
 
-{#snippet dateFormats()}
-  <Field label="Show dates as" for="date_format" class="max-w-xl">
-    <AppSelect id="date_format" options={dateOptions} value={db.ledger.dateFormat} onchange={(v) => chosen.run((l) => setSettings(l, { dateFormat: v }), "Saved")} />
-  </Field>
+{#snippet formats()}
+  <div class="grid max-w-xl gap-5 sm:grid-cols-3">
+    <Field label="Dates" for="date_format">
+      <AppSelect id="date_format" options={dateOptions} value={db.dateFormat} onchange={(dateFormat) => chosen.run((l) => setSettings(l, { dateFormat }), "Saved")} />
+    </Field>
+    <Field label="Numbers" for="number_format">
+      <AppSelect id="number_format" options={numberOptions} value={db.numberFormat} onchange={(numberFormat) => chosen.run((l) => setSettings(l, { numberFormat }), "Saved")} />
+    </Field>
+    <Field label="Week starts on" for="week_start">
+      <AppSelect id="week_start" options={weekOptions} value={String(db.weekStart)} onchange={(v) => chosen.run((l) => setSettings(l, { weekStart: Number(v) }), "Saved")} />
+    </Field>
+  </div>
 {/snippet}
 
 {#snippet ignored()}
@@ -415,7 +430,7 @@
 {/snippet}
 
 <div class="touch-size flex w-full max-w-[82rem] gap-12">
-  <nav class="sticky top-[calc(5rem+1px)] -ml-3 hidden h-fit w-44 shrink-0 xl:block" aria-label="Settings">
+  <nav class="sticky top-[calc(5rem+1px)] -ml-3 hidden h-fit w-48 shrink-0 xl:block" aria-label="Settings">
     <ul class="grid gap-0.5">
       {#each nav as item (item.id)}
         <li>
@@ -444,8 +459,8 @@
 
     <div class="mt-4 max-sm:mt-0">
       {@render section("s-profile", "Profile", "The name you see in Okane.", profile)}
-      {@render section("s-currency", "Currency", "Totals are in the main one. The second one is small, below them.", currencies)}
-      {@render section("s-dates", "Date format", "On all your devices.", dateFormats)}
+      {@render section("s-currency", "Country and currency", "Your country’s banks come first. The second currency is small, under the totals.", currencies)}
+      {@render section("s-formats", "Formats", "On all your devices.", formats)}
       {@render section("s-ignored", "Ignored payments", "Not shown in Regular payments.", ignored)}
       {@render section("s-email", "Email", "You sign in with it.", emails)}
       {@render section("s-password", "Password", "Changing it signs out your other devices.", passwords)}

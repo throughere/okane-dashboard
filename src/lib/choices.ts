@@ -1,3 +1,4 @@
+import { DEFAULT_WEEK_START, weekdayName, type WeekStart } from "./dates.ts";
 import { HOLDERS } from "./drill.ts";
 import type { GroupKey } from "./engine/query.ts";
 import type { ChartKind, ReportConfig } from "./engine/widgets.ts";
@@ -57,9 +58,9 @@ type Sort = ReportConfig["sort"];
 
 export const sortFor = (group: GroupKey): Sort => (isPeriod(group) ? { by: "date", dir: "asc" } : { by: "value", dir: "desc" });
 
-export function sortsFor(c: Asked<"metric" | "group">): (Sort & { label: string })[] {
+export function sortsFor(c: Asked<"metric" | "group">, weekStart: WeekStart = DEFAULT_WEEK_START): (Sort & { label: string })[] {
   const bySize = [{ by: "value", dir: "desc", label: "Biggest first" }, { by: "value", dir: "asc", label: "Smallest first" }] as const;
-  if (c.group === "weekday") return [{ by: "date", dir: "asc", label: "Monday first" }, ...bySize];
+  if (c.group === "weekday") return [{ by: "date", dir: "asc", label: `${weekdayName(weekStart)} first` }, ...bySize];
   if (!isPeriod(c.group)) return [...bySize, { by: "label", dir: "desc", label: "A to Z" }, { by: "label", dir: "asc", label: "Z to A" }];
   const byDate = [{ by: "date", dir: "asc", label: "Oldest first" }, { by: "date", dir: "desc", label: "Newest first" }] as const;
   return c.metric === "balance" ? [...byDate] : [...byDate, ...bySize];

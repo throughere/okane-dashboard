@@ -15,6 +15,7 @@
   import { data as db } from "#lib/client/store.svelte.ts";
   import { change, pickMetric, versus } from "#lib/stat.ts";
   import type { WidgetData } from "#lib/engine/widgets.ts";
+  import { formatNumber } from "#lib/numbers.ts";
 
   let {
     name,
@@ -135,7 +136,7 @@
         {#if chart !== "table" && total !== null}
           {@const totalHref = drillHref(null)}
           <svelte:element this={totalHref ? "a" : "span"} href={totalHref} class="relative shrink-0 {totalHref ? '-mx-1 rounded-xs px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-top-1 pointer-coarse:after:-bottom-3' : ''}">
-            {#if metric === "count"}<span class="num text-foreground font-medium">{total.toLocaleString("en-GB")}</span>
+            {#if metric === "count"}<span class="num text-foreground font-medium">{formatNumber(total)}</span>
             {:else}<Money value={total} currency={data.currency} tone={metric === "balance" ? "plain" : "auto"} class="!text-[length:inherit] font-medium" />{/if}
             {totalWord}
           </svelte:element>

@@ -19,6 +19,7 @@
   import { NO_CATEGORY, pages } from "#lib/engine/index.ts";
   import { hasWords } from "#lib/fold.ts";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
+  import { formatNumber } from "#lib/numbers.ts";
   import CategoryPopup, { type Category, type Job } from "./category-popup.svelte";
   import GroupPopup, { KINDS, kindOf } from "./group-popup.svelte";
   import { columns } from "./columns.ts";
@@ -63,7 +64,6 @@
   const transactions = $derived(listed.reduce((sum, c) => sum + c.transactions, 0));
   const any = $derived(!!(tree.groups.length || tree.ungrouped.length || tree.stray.length));
 
-  const n = (v: number) => v.toLocaleString("en-GB");
   const total = $derived(count(listed.length, "category"));
   const EDIT = "text-muted-foreground relative size-8 shrink-0 pointer-coarse:size-9";
   const HOVER = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-60";
@@ -87,7 +87,7 @@
   <SearchField bind:value={search} label="Search categories" />
   {#if tree.uncategorised}
     <a href="/transactions#category={NO_CATEGORY}" onclick={categorise} class="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[0.9375rem] pointer-coarse:h-9">
-      {n(tree.uncategorised)} uncategorised <ArrowRightIcon class="size-3.5" />
+      {formatNumber(tree.uncategorised)} uncategorised <ArrowRightIcon class="size-3.5" />
     </a>
   {/if}
 {/snippet}
@@ -95,7 +95,7 @@
 {#snippet row(c: Line, own: Category | undefined, groupId: string)}
   <li class="group/row hover:bg-muted/50 relative flex h-10 items-center gap-2 border-b px-4 text-[0.9375rem] transition-colors pointer-coarse:h-11">
     {#if c.transactions}
-      <a href={hashHref("/transactions", { category: c.name })} title={c.name.length > 28 ? c.name : undefined} aria-label="{c.name}, {n(c.transactions)}" class={COVER}></a>
+      <a href={hashHref("/transactions", { category: c.name })} title={c.name.length > 28 ? c.name : undefined} aria-label="{c.name}, {formatNumber(c.transactions)}" class={COVER}></a>
     {:else if own}
       <button type="button" title={c.name.length > 28 ? c.name : undefined} aria-label="{c.name}, 0" class="{COVER} cursor-pointer" onclick={() => (category = { category: own, groupId })}></button>
     {/if}
@@ -105,7 +105,7 @@
     {:else}
       <Button variant="outline" size="sm" class="relative" onclick={() => (category = { stray: c.name, groupId: tree.groups[0]?.id ?? "" })}>Add</Button>
     {/if}
-    <span class="num min-w-12 shrink-0 text-right {c.transactions ? '' : 'text-muted-foreground'}">{n(c.transactions)}</span>
+    <span class="num min-w-12 shrink-0 text-right {c.transactions ? '' : 'text-muted-foreground'}">{formatNumber(c.transactions)}</span>
   </li>
 {/snippet}
 
@@ -147,7 +147,7 @@
     <div class="bg-muted/50 num grid h-11 items-center border-t *:px-4 {['grid-cols-[1fr_auto]', 'grid-cols-2', 'grid-cols-3'][cols - 1]} {cols > 1 ? 'divide-x *:h-full *:content-center' : ''}">
       <span>Total {#if cols < 3}<span class="text-muted-foreground ml-2 font-normal">{total}</span>{/if}</span>
       {#if cols === 3}<span class="text-muted-foreground font-normal">{total}</span>{/if}
-      <span class="flex items-center justify-between">{#if cols > 1}<span class="text-muted-foreground font-normal">Transactions</span>{/if} {n(transactions)}</span>
+      <span class="flex items-center justify-between">{#if cols > 1}<span class="text-muted-foreground font-normal">Transactions</span>{/if} {formatNumber(transactions)}</span>
     </div>
   </div>
 {/snippet}
