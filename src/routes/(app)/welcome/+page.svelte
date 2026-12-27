@@ -14,14 +14,17 @@
   import { beforeNavigate, goto } from "$app/navigation";
   import { data as db } from "#lib/client/store.svelte.ts";
   import { keys } from "#lib/client/keys.svelte.ts";
+  import { saved } from "#lib/client/saved.ts";
   import { Action } from "#lib/client/action.svelte.ts";
   import { markWelcomeSeen } from "#lib/client/commands/index.ts";
   import { needsWelcome } from "#lib/engine/index.ts";
 
   const act = new Action(true);
 
-  async function leave(href: string) {
-    if (await act.run(markWelcomeSeen)) await goto(href);
+  async function leave(href: string, encrypt = false) {
+    if (!(await act.run(markWelcomeSeen))) return;
+    saved.encrypt = encrypt;
+    await goto(href);
   }
 
   beforeNavigate(() => {
@@ -33,7 +36,7 @@
     { icon: WalletIcon, name: "Account", line: "A card, jar, deposit or wallet." },
     { icon: ArrowLeftRightIcon, name: "Transaction", line: "Money that came in or went out." },
     { icon: WandIcon, name: "Category and rule", line: "What the money was for. Rules fill it in." },
-    { icon: LayoutIcon, name: "Dashboard and widget", line: "Your charts. Press one to look inside." },
+    { icon: LayoutIcon, name: "Dashboard and widget", line: "Your charts." },
     { icon: PackageIcon, name: "Thing", line: "Something you own and what it’s worth." },
   ];
 
@@ -79,7 +82,7 @@
             </h2>
             <p class="text-muted-foreground text-xs text-balance">{c.line}</p>
             {#if c.on && !keys.encrypted}
-              <Button variant="outline" class="mt-2.5" disabled={act.pending} onclick={() => leave("/settings#s-encryption")}>Turn on encryption</Button>
+              <Button variant="outline" class="mt-2.5" disabled={act.pending} onclick={() => leave("/settings#s-encryption", true)}>Turn on encryption</Button>
             {/if}
           </div>
         </li>

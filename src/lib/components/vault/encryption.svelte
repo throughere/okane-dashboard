@@ -24,6 +24,7 @@
   import { notice } from "#lib/components/app/notice.svelte.ts";
   import { FormError, passwordRule } from "./form-error.svelte.ts";
   import { derive, vaultInfo } from "./session.ts";
+  import { saved } from "#lib/client/saved.ts";
   import { GOAL, saveRecovery, startOpening, startSealing, unwrap, type Login } from "./switch.ts";
   import { migration } from "./migration.svelte.ts";
   import RecoveryKey from "./recovery-key.svelte";
@@ -78,6 +79,8 @@
   }
 
   onMount(() => {
+    if (saved.encrypt && !keys.encrypted) start("on");
+    saved.encrypt = false;
     vaultInfo()
       .then((v) => {
         info = v;
@@ -158,7 +161,7 @@
     info = await saveRecovery(api, creds, secret, recovery);
     if (keys.remembered) await keys.remember(info.epoch).catch(() => undefined);
     open = false;
-    notice.say("New recovery key saved");
+    notice.say("Recovery key changed");
   }
 
   async function turnOff() {
@@ -222,7 +225,7 @@
   {/if}
 {/snippet}
 
-<div class="rounded-lg border">
+<div class="rounded-xs border">
   {#if error.text && !open}<p class="text-destructive border-b px-4 py-2.5 text-sm" role="alert">{error.text}</p>{/if}
   {#if running}
     <div class="grid gap-2.5 p-4" role="status" aria-live="polite">
@@ -239,7 +242,7 @@
     <div class="grid justify-items-start gap-4 p-4">
       <p class="text-sm" role="alert">
         <span class="font-medium">Encryption is being turned off on another device.</span>
-        <span class="text-muted-foreground">If that wasn’t you, sign out and check from a device you trust.</span>
+        <span class="text-muted-foreground">If that wasn’t you, sign out and open Okane on a device you trust.</span>
       </p>
       <Button variant="outline" onclick={() => start("off")}>Turn off encryption</Button>
     </div>

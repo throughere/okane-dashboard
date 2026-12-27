@@ -14,6 +14,7 @@
   import { resetOnboarding } from "#lib/client/commands/index.ts";
   import { setMode, userPrefersMode } from "mode-watcher";
   import type { SessionUser } from "#lib/server/auth.ts";
+  import { initials } from "#lib/initials.ts";
   import { signOut } from "#lib/components/vault/session.ts";
 
   let { user }: { user: SessionUser } = $props();
@@ -29,22 +30,14 @@
     { value: "dark", label: "Dark", icon: MoonIcon },
     { value: "system", label: "System", icon: MonitorIcon },
   ] as const;
-
-  const initials = $derived(
-    user.name
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => [...part][0]?.toUpperCase() ?? "")
-      .join(""),
-  );
 </script>
 
 {#snippet identity()}
-  <Avatar.Root class="bg-muted size-8 rounded-md">
+  <Avatar.Root class="bg-muted size-8 rounded-md after:rounded-md">
     {#if user.image}
       <Avatar.Image src={user.image} alt="" />
     {/if}
-    <Avatar.Fallback class="rounded-md">{initials}</Avatar.Fallback>
+    <Avatar.Fallback class="rounded-md">{initials(user.name)}</Avatar.Fallback>
   </Avatar.Root>
   <div class="grid min-w-0 flex-1 text-start text-sm leading-tight">
     <span class="truncate font-medium">{user.name}</span>

@@ -37,6 +37,10 @@
   const fonts = () =>
     Promise.race([document.fonts.load('1em "Inter Variable"', "0₴Яč"), new Promise((done) => setTimeout(done, 2000))]).catch(() => undefined);
 
+  function ignoreHeldEnter(e: KeyboardEvent) {
+    if (e.key === "Enter" && e.repeat && e.target instanceof HTMLButtonElement) e.preventDefault();
+  }
+
   async function openHome() {
     if (page.route.id !== "/(app)" && page.route.id !== "/(app)/d") return;
     try {
@@ -90,6 +94,12 @@
     window.addEventListener("unhandledrejection", onReject);
     return () => window.removeEventListener("unhandledrejection", onReject);
   });
+
+  let seenAt = Date.now();
+  function onVisible() {
+    if (document.hidden) seenAt = Date.now();
+    else if (prepared && Date.now() - seenAt > 30_000) db.freshen().catch(out);
+  }
 
   const gate = $derived.by((): "loading" | "locked" | "error" | "off" | null => {
     if (db.status === "locked" || ((db.status === "ready" || prepared) && keys.locked)) return "locked";
@@ -153,6 +163,8 @@
   const bleed = $derived(BLEED.has(page.route.id ?? ""));
 </script>
 
+<svelte:document onvisibilitychange={onVisible} />
+<svelte:window onpageshow={(e) => e.persisted && location.reload()} onkeydown={ignoreHeldEnter} />
 <Notices />
 
 {#if gate || !shell}
@@ -169,7 +181,7 @@
     <Button variant="outline" class="bg-popover dark:bg-popover not-focus:sr-only fixed transition-none top-2.5 left-2.5 z-50 h-9 px-3" onclick={() => document.getElementById("main")?.focus()}>Skip to content</Button>
     <AppSidebar user={data.user} dashboards={shell.dashboards} />
     <Sidebar.Inset class="min-w-0">
-      <header class="bg-background sticky top-0 z-30 border-b [@media(max-height:26rem)_and_(orientation:landscape)]:static">
+      <header class="bg-background sticky top-0 z-30 border-b low:static">
         {#snippet heading()}
           <Sidebar.Trigger class="text-muted-foreground -ml-2 size-8 shrink-0 pointer-coarse:size-9" />
 
@@ -191,21 +203,22 @@
 
         {#if c.controls}
           {#snippet buttons()}
-            <div bind:offsetWidth={actionsWidth} style:top="{actionsTop}px" class="absolute right-4 flex h-14 items-center gap-2 sm:right-6">{@render c.actions?.()}</div>
+            <div bind:offsetWidth={actionsWidth} style:top="{actionsTop}px" class="absolute right-4 flex h-14 items-center gap-2 md:right-6">{@render c.actions?.()}</div>
           {/snippet}
-          <div bind:offsetWidth={barWidth} class="topbar relative flow-root px-4 sm:px-6">
-            <div bind:offsetWidth={headingWidth} class="float-left mr-2 flex h-14 max-w-[min(100%,max(60%,13rem))] items-center gap-2 sm:mr-4 sm:gap-4">{@render heading()}</div>
+          <div bind:offsetWidth={barWidth} class="topbar relative flow-root px-4 md:px-6">
+            <div bind:offsetWidth={headingWidth} style:max-width={wrapped ? `calc(100% - ${actionsWidth}px - 2rem)` : undefined} class="float-left mr-2 flex h-14 max-w-[min(100%,max(60%,13rem))] items-center gap-2 sm:mr-4 sm:gap-4">{@render heading()}</div>
             <div bind:this={room} class="float-right ml-2 h-14 sm:ml-4" style:width="{actionsWidth}px"></div>
             {#if wrapped}{@render buttons()}{/if}
-            <div bind:this={controls} bind:offsetWidth={controlsWidth} class="mt-1 flex-wrap items-center gap-2 align-top {c.fillControls ? 'flex pb-2 max-sm:clear-both sm:inline-flex sm:min-h-12 sm:py-1' : 'inline-flex min-h-12 py-1'}">{@render c.controls()}</div>
+            <div bind:this={controls} bind:offsetWidth={controlsWidth} class="flex-wrap items-center gap-2 align-top {c.fillControls ? 'mt-1 flex pb-2 max-sm:clear-both sm:inline-flex sm:min-h-12 sm:py-1' : wrapped ? 'inline-flex pb-2' : 'mt-1 inline-flex min-h-12 py-1'}">{@render c.controls()}</div>
             {#if !wrapped}{@render buttons()}{/if}
           </div>
         {:else}
-          <div class="topbar flex h-14 items-center gap-2 px-4 sm:gap-4 sm:px-6">
+          <div class="topbar flex h-14 items-center gap-2 px-4 sm:gap-4 md:px-6">
             {@render heading()}
             <div class="ml-auto flex shrink-0 items-center gap-2">{@render c.actions?.()}</div>
           </div>
         {/if}
+        {#if db.saving}<div class="saving" role="progressbar" aria-label="Saving"></div>{/if}
       </header>
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col outline-none {bleed ? '' : 'p-4 md:p-6'}" id="main" tabindex="-1">
@@ -214,3 +227,35 @@
     </Sidebar.Inset>
   </Sidebar.Provider>
 {/if}
+
+<style>
+  .saving {
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    overflow: hidden;
+    opacity: 0;
+    animation: appear 150ms 500ms forwards;
+  }
+  .saving::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 30%;
+    background: var(--primary);
+    animation: slide 1.2s ease-in-out infinite;
+  }
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes slide {
+    from {
+      translate: -100%;
+    }
+    to {
+      translate: 334%;
+    }
+  }
+</style>

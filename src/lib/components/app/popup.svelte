@@ -24,6 +24,7 @@
     footer,
     onsubmit,
     onclosed,
+    focus,
     class: klass = "",
     bodyClass = "",
     ...rest
@@ -42,14 +43,18 @@
     footer?: Snippet;
     onsubmit?: (e: SubmitEvent) => void;
     onclosed?: () => void;
+    focus?: string;
     class?: string;
     bodyClass?: string;
   } = $props();
 
   let head = $state(56);
+  let typed = $state(false);
 
   $effect(() => {
-    if (open) takeSeat();
+    if (!open) return;
+    typed = false;
+    takeSeat();
   });
 
   const uid = $props.id();
@@ -66,6 +71,11 @@
     };
   });
 
+  function touched({ target }: MouseEvent) {
+    const button = (target as Element).closest("form button");
+    if (button && !button.closest("[data-popup-footer]")) typed = true;
+  }
+
   function refocus() {
     requestAnimationFrame(() => {
       const at = document.activeElement;
@@ -73,10 +83,11 @@
     });
   }
 
-  function keepKeyboardShut(e: Event) {
-    if (!matchMedia("(pointer: coarse)").matches) return;
+  function focusFirst(e: Event) {
+    const first = matchMedia("(pointer: coarse)").matches ? ref : focus && document.getElementById(focus);
+    if (!first) return;
     e.preventDefault();
-    ref?.focus();
+    first.focus();
   }
 
   function settled(isOpen: boolean) {
@@ -101,7 +112,7 @@
     </div>
   {/if}
   {#if footer || start || error}
-    <div data-popup-footer class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 max-[22rem]:px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div data-popup-footer class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 {children ? 'border-t' : ''} max-[22rem]:px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {#if start}<div class="-ml-2.5 flex flex-wrap items-center gap-2 {error ? 'max-sm:hidden' : ''}">{@render start()}</div>{/if}
       {#if error}<p id="{uid}-error" class="text-destructive min-w-0 flex-1 text-sm leading-snug max-sm:flex-auto" role="alert">{error}</p>{/if}
       {#if footer}<div class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[22rem]:gap-1">{@render footer()}</div>{/if}
@@ -110,7 +121,7 @@
 {/snippet}
 
 <Dialog.Root bind:open={() => open, (v) => (open = v || busy)} onOpenChangeComplete={settled}>
-  <Dialog.Content bind:ref showCloseButton={false} onOpenAutoFocus={keepKeyboardShut} onCloseAutoFocus={refocus} class={cn("flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0", WIDTH[size], klass)} {...rest}>
+  <Dialog.Content bind:ref showCloseButton={false} onOpenAutoFocus={focusFirst} onCloseAutoFocus={refocus} onclick={touched} interactOutsideBehavior={typed ? "ignore" : "close"} class={cn("flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0", WIDTH[size], klass)} {...rest}>
     <header bind:offsetHeight={head} class="flex min-h-14 shrink-0 items-center gap-3 border-b py-2.5 pr-14 pl-5 max-sm:pr-12">
       {@render lead?.()}
       <div class="grid min-w-0 flex-1 gap-0.5">
@@ -119,13 +130,13 @@
       </div>
     </header>
     {#if onsubmit}
-      <form class="flex min-h-0 flex-1 flex-col" {onsubmit}>{@render inside()}</form>
+      <form class="flex min-h-0 flex-1 flex-col" {onsubmit} oninput={() => (typed = true)}>{@render inside()}</form>
     {:else}
       {@render inside()}
     {/if}
     <Primitive.Close data-slot="dialog-close">
       {#snippet child({ props })}
-        <Button variant="ghost" size="icon" class="text-muted-foreground absolute right-3 -translate-y-1/2 max-sm:right-2 max-sm:size-9" style="top: {head / 2}px" aria-label="Close" {...props}>
+        <Button variant="ghost" size="icon" class="text-muted-foreground absolute right-3 -translate-y-1/2 active:not-aria-[haspopup]:-translate-y-1/2 max-sm:right-2 touch:size-9" style="top: {head / 2}px" aria-label="Close" {...props}>
           <XIcon />
         </Button>
       {/snippet}

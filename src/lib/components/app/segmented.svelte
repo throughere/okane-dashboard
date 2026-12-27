@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string">
   import type { Component } from "svelte";
+  import { radioKeys } from "#lib/client/radio-keys.ts";
 
   let {
     label,
@@ -18,7 +19,7 @@
   } = $props();
 
   const pad = $derived(
-    { xs: "h-6 px-2 text-xs pointer-coarse:h-8", sm: full ? "h-9 px-1 text-[0.9375rem]" : "h-7 px-2.5 text-[0.9375rem] pointer-coarse:h-8", fit: "h-8 flex-auto px-1 text-xs sm:h-7 sm:flex-none sm:px-2.5 sm:text-[0.9375rem]" }[size],
+    { xs: "h-6 px-2 text-xs pointer-coarse:h-9 pointer-coarse:min-w-9", sm: full ? "h-9 px-1 text-[0.9375rem] sm:not-pointer-coarse:h-7" : "h-7 px-2.5 text-[0.9375rem] pointer-coarse:h-8 in-data-[slot=dialog-content]:pointer-coarse:h-9", fit: "h-8 flex-auto px-1 text-xs sm:h-7 sm:flex-none sm:px-2.5 sm:text-[0.9375rem]" }[size],
   );
   const at = $derived(Math.max(0, items.findIndex((i) => i.value === value)));
 
@@ -26,19 +27,10 @@
     value = v;
     onchange?.(v);
   }
-
-  const STEP: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-  function onkeydown(e: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const last = items.length - 1;
-    const next = e.key === "Home" ? 0 : e.key === "End" ? last : e.key in STEP ? (at + STEP[e.key] + items.length) % items.length : -1;
-    if (next < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    (e.currentTarget.parentElement!.children[next] as HTMLElement).focus();
-    pick(items[next].value);
-  }
 </script>
 
-<div class="bg-muted items-center rounded-md p-0.5 {full ? 'grid w-full auto-cols-fr grid-flow-col' : size === 'fit' ? 'flex sm:justify-self-start' : 'inline-flex shrink-0'}" role="radiogroup" aria-label={label}>
+<!-- svelte-ignore a11y_interactive_supports_focus -->
+<div class="bg-muted items-center rounded-md p-0.5 {full ? 'grid w-full auto-cols-fr grid-flow-col' : size === 'fit' ? 'flex flex-wrap sm:justify-self-start' : 'inline-flex shrink-0'}" role="radiogroup" aria-label={label} onkeydown={radioKeys}>
   {#each items as item, i (item.value)}
     <button
       type="button"
@@ -51,7 +43,6 @@
         ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)] dark:bg-[oklch(0.3_0.01_265)]'
         : 'text-muted-foreground hover:text-foreground'}"
       onclick={() => pick(item.value)}
-      {onkeydown}
     >
       {#if item.icon}<item.icon class="size-4" />{:else}{item.label}{/if}{#if item.count != null}<span class="text-muted-foreground num ml-1.5 text-xs">{item.count.toLocaleString("en-GB")}</span>{/if}
     </button>

@@ -64,10 +64,10 @@
       <Field label="Repeat password" for="confirm">
         <Input id="confirm" type="password" autocomplete="new-password" required aria-invalid={error.field === "confirm"} bind:value={confirm} />
       </Field>
-      {#if error.text}<p class="text-destructive text-sm" role="alert">{error.text}</p>{/if}
     </Card.Content>
-    <Card.Footer class="mt-6">
+    <Card.Footer class="mt-6 flex-col gap-3">
       <Button type="submit" class="w-full" disabled={busy}>Create account</Button>
+      {#if error.text}<p class="text-destructive w-full text-sm" role="alert">{error.text}</p>{/if}
     </Card.Footer>
   </form>
 </Card.Root>

@@ -164,12 +164,12 @@
   <Sidebar.Rail />
 </Sidebar.Root>
 
-<Popup bind:open={creating} title="New dashboard" error={act.error} onsubmit={create} onclosed={() => act.reset()}>
+<Popup bind:open={creating} title="New dashboard" error={act.error} busy={act.pending} onsubmit={create} onclosed={() => act.reset()}>
   <Field label="Name" for="new-dashboard">
     <Input id="new-dashboard" name="name" maxlength={80} autofocus oninput={() => act.reset()} />
   </Field>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (creating = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending}>Add</Button>
   {/snippet}
 </Popup>

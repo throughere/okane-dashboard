@@ -34,14 +34,14 @@
 {#snippet content()}
   {@render lead?.()}
   <span class="num min-w-0 flex-1 truncate {active ? 'font-medium' : ''}">{label}</span>
-  {#if !active}<ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />{/if}
+  {#if !active}<ChevronDownIcon class="text-muted-foreground size-4 shrink-0" />{/if}
 {/snippet}
 
 <div
   bind:this={ref}
   data-slot="filter-button"
   class={cn(
-    "flex min-w-0 items-center rounded-md border text-[0.9375rem] transition-colors has-[button:first-child:focus-visible]:border-ring has-[button:first-child:focus-visible]:ring-1 has-[button:first-child:focus-visible]:ring-ring",
+    "flex min-w-0 items-center rounded-md border text-sm transition-colors has-[button:first-child:focus-visible]:border-ring has-[button:first-child:focus-visible]:ring-1 has-[button:first-child:focus-visible]:ring-ring",
     full ? "h-10 w-full" : "h-8 max-w-72 shrink-0 pointer-coarse:h-9",
     active ? "border-ring bg-accent" : "border-input dark:bg-input/30 hover:bg-muted dark:hover:bg-input/50",
     klass,

@@ -11,7 +11,7 @@
 				outline: "border-border bg-background hover:bg-muted hover:text-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 aria-expanded:bg-muted aria-expanded:text-foreground",
 				secondary: "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
 				ghost: "hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground",
-				destructive: "bg-destructive hover:bg-destructive/85 text-white dark:bg-[oklch(0.56_0.19_24)] dark:hover:bg-[oklch(0.5_0.19_24)] focus-visible:ring-2",
+				destructive: "bg-destructive hover:bg-destructive/85 bg-clip-border text-white dark:bg-[oklch(0.56_0.19_24)] dark:hover:bg-[oklch(0.5_0.19_24)] focus-visible:ring-2",
 				"destructive-ghost": "text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/15",
 				link: "text-primary underline-offset-4 hover:underline",
 			},

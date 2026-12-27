@@ -11,6 +11,10 @@
 		class: className,
 		...restProps
 	}: WithoutChildrenOrChild<CheckboxPrimitive.RootProps> = $props();
+
+	function submit(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (e.key === "Enter") e.currentTarget.closest("form")?.requestSubmit();
+	}
 </script>
 
 <CheckboxPrimitive.Root
@@ -22,6 +26,7 @@
 	)}
 	bind:checked
 	bind:indeterminate
+	onkeydown={submit}
 	{...restProps}
 >
 	{#snippet children({ checked, indeterminate })}

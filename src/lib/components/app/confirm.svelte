@@ -33,7 +33,7 @@
 
 <Popup bind:open {title} {heading} {error} {busy} {onclosed} children={body ? text : undefined}>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (open = false)}>{cancel}</Button>
+    <Button variant="ghost" disabled={busy} onclick={() => (open = false)}>{cancel}</Button>
     <Button variant={danger ? "destructive" : "default"} disabled={busy} onclick={onconfirm}>{action}</Button>
   {/snippet}
 </Popup>

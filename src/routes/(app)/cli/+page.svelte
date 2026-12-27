@@ -116,7 +116,7 @@
       <form onsubmit={approve} oninput={() => error.clear()} novalidate>
         <Card.Content class="grid gap-4">
           <div class="grid gap-1.5">
-            <p class="text-sm leading-none font-medium">The terminal shows this code</p>
+            <p class="text-sm leading-none font-medium">The terminal must show this code</p>
             <p class="bg-muted/50 rounded-xs border py-3 text-center font-mono text-2xl font-semibold tracking-[0.2em]">{data.request.code}</p>
           </div>
           {#await vault then v}

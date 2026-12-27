@@ -16,6 +16,6 @@
     class="grid size-6 shrink-0 place-items-center rounded-md text-[0.9375rem] leading-none"
     style="background: color-mix(in oklab, {hue} 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, {hue} 35%, transparent)"
     aria-hidden="true"
-  >{#if icon}{icon}{:else}<span class="text-muted-foreground text-xs font-medium uppercase">{name?.trim()[0] ?? "?"}</span>{/if}</span>
+  >{#if icon}{icon}{:else}<span class="text-foreground/75 text-xs font-medium uppercase">{[...(name ?? "").trim()][0] ?? "?"}</span>{/if}</span>
   {#if !bare}<span class="min-w-0 truncate">{name ?? "Uncategorised"}</span>{/if}
 </span>

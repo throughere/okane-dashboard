@@ -51,16 +51,16 @@
   items={options.map((o) => ({ value: o.value, label: o.label }))}
 >
   <Select.Trigger {id} aria-label={label && `${label}: ${selected?.label ?? placeholder}`} class={cn("w-full min-w-0 justify-between", klass)}>
-    <span class={cn("truncate", !selected && "text-muted-foreground")}>
-      {#if selected?.bank}<BankLogo provider={selected.bank} class="mr-2 size-6 align-middle" />{/if}
-      {selected?.label ?? placeholder}
+    <span class={cn("flex min-w-0 items-center gap-2", !selected && "text-muted-foreground")}>
+      {#if selected?.bank}<BankLogo provider={selected.bank} class="size-6" />{/if}
+      <span class="truncate">{selected?.label ?? placeholder}</span>
     </span>
   </Select.Trigger>
   <Select.Content class="max-h-[min(26rem,var(--bits-select-content-available-height))] max-w-[min(26rem,calc(100vw-1rem))] min-w-(--bits-select-anchor-width) p-1 *:data-select-viewport:min-w-0" align="start" collisionPadding={8}>
     {#each groups as g, gi (gi)}
       {#if g.name}
         <Select.Group class="p-0">
-          <Select.GroupHeading class="text-muted-foreground px-1.5 pt-2 pb-1 text-[0.8125rem] font-medium tracking-wide uppercase">
+          <Select.GroupHeading class="text-muted-foreground px-1.5 pt-2 pb-1 text-[0.8125rem] font-medium">
             {g.name}
           </Select.GroupHeading>
           {#each g.items as o (o.value)}

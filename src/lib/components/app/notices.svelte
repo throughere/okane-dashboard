@@ -8,7 +8,7 @@
   const note = $derived(notice.current);
 </script>
 
-<div class="pointer-events-none fixed inset-x-4 top-16 z-[60] flex justify-center sm:top-auto sm:bottom-20">
+<div class="pointer-events-none fixed inset-x-4 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-[60] flex justify-center sm:bottom-20">
   {#key note?.id}
     {#if note}
       <div
