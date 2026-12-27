@@ -38,9 +38,9 @@ export function assetFields(input: {
   name: unknown; boughtOn?: unknown; price: unknown; currentPrice?: unknown; usedPrice?: unknown;
   currency?: unknown; transactionIds?: unknown; note?: unknown; soldPrice?: unknown; soldOn?: unknown;
 }): AssetInput {
-  const cur = currency(input.currency);
   const name = text(input.name);
   if (!name) fail("Enter a name", "name");
+  const cur = currency(input.currency);
   const price = priceOf(input.price, cur, "price") ?? fail("Enter a price", "price");
   return {
     name,

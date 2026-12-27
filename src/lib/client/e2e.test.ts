@@ -193,7 +193,7 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     expect(data.ledger.txById.get(t.id)!.doc.body.edit).toEqual({ note: "hi" });
     const raw = c.put("raw", { payload: { id: "x", amount: -4210 }, fetchedAt: "2026-02-03T10:00:00.000Z" }, { parentId: t.id });
     await data.commit(c.change([raw]));
-    const asset = c.createAsset(data.ledger, c.assetFields({ name: "Mug", price: "100", transactionIds: [t.id] }), { bytes: new Uint8Array([9, 8, 7, 6]), type: "image/png" });
+    const asset = c.createAsset(data.ledger, c.assetFields({ name: "Mug", price: "100", currency: "980", transactionIds: [t.id] }), { bytes: new Uint8Array([9, 8, 7, 6]), type: "image/png" });
     await data.commit(asset);
     const photo = asset.puts.find((p) => p.kind === "photo")!;
     expect(await data.fetchBody(raw.id)).toEqual(raw.body);
@@ -219,7 +219,7 @@ describe.skipIf(!db)("end to end through the real API with a temporary user", ()
     setSystemTime();
     await data.commit(c.renameAccount(data.ledger, { id: acct.id, title: "Wallet" }));
 
-    const [lost1, lost2] = ["Lamp", "Chair"].map((name) => c.createAsset(data.ledger, c.assetFields({ name, price: "1" })));
+    const [lost1, lost2] = ["Lamp", "Chair"].map((name) => c.createAsset(data.ledger, c.assetFields({ name, price: "1", currency: "980" })));
     for (const x of [lost1, lost2]) await data.commit(x);
     await stale.freshen();
     await data.commit(c.deleteAsset(data.ledger, { id: lost1.puts[0].id }));

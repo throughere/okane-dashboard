@@ -15,7 +15,7 @@
     hue = "var(--series-1)",
     hrefFor,
     zero = true,
-    precise = false,
+    text,
     endLabel = true,
     notes,
   }: {
@@ -29,7 +29,7 @@
     hue?: string;
     hrefFor?: (key: string) => string | undefined;
     zero?: boolean;
-    precise?: boolean;
+    text?: (v: number) => string;
     endLabel?: boolean;
     notes?: (key: string) => TipLine[];
   } = $props();
@@ -39,14 +39,16 @@
   let H = $state(0);
   const hover = new Hover<number>();
 
-  const { full, short, figure } = $derived(moneyText(currency, isCount, minus, plain));
+  const { full, short, figure } = $derived(
+    text ? { full: text, short: text, figure: (v: number) => ({ value: text(v), short: text(v) }) } : moneyText(currency, isCount, minus, plain),
+  );
 
   const plotH = $derived(H - 12 - 32);
   const amounts = $derived(rows.map((r) => r.value));
   const scale = $derived(rows.length ? niceScale(Math.min(...amounts), Math.max(...amounts), zero, tickCount(plotH)) : niceScale(0, 0));
-  const ticks = $derived(axisText(scale.ticks, currency, isCount));
+  const ticks = $derived(text ? scale.ticks.map(text) : axisText(scale.ticks, currency, isCount));
   const last = $derived(rows.at(-1)?.value ?? 0);
-  const ending = $derived(endLabel && W >= 480 && rows.length ? (precise ? full(last) : zero || isCount ? short(last) : compactMoney(last, currency, 2)) : "");
+  const ending = $derived(endLabel && W >= 480 && rows.length ? (text ? text(last) : zero || isCount ? short(last) : compactMoney(last, currency, 2)) : "");
   const left = $derived(Math.ceil(widest(ticks)) + 10);
   const right = $derived(W - (ending ? Math.ceil(textWidth(ending, 13, 600)) + 12 : 6));
   const step = $derived(Math.max(0, right - left) / Math.max(rows.length - 1, 1));

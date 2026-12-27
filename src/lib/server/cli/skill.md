@@ -13,7 +13,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 
 ## Rules
 
-- Read with `--json`. Amounts are in the account's currency, negative is money out, dates are in Kyiv time.
+- Read with `--json`. Amounts are in the account's currency, negative is money out, dates are in Kyiv time. Totals are in the main currency, unless you add `--currency`.
 - Run every change with `--dry` first, show the user what will change and wait for their yes.
 - Deletes need `--yes`. Add it only if the user asked for that delete.
 - Create a category only if the user wants it.
@@ -31,7 +31,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Find transactions | `okane tx --from 2026-11-01 --to 2026-11-30 --search <text in payee> --category Groceries --account <account> --direction out --min 100 --limit 50 --json` |
 | Uncategorised transactions | `okane tx --uncategorised --json` |
 | One transaction with the bank's values | `okane tx show <id> --json` |
-| Totals | `okane summary <by> --from 2026-01-01 --currency UAH --json` (`<by>`: month, year, weekday, day, category, group, payee, account, bank, mcc, currency) |
+| Totals | `okane summary <by> --from 2026-01-01 --currency EUR --json` (`<by>`: month, year, weekday, day, category, group, payee, account, bank, mcc, currency) |
 | Change transactions | `okane tx set <id> [<id> ...] --category Groceries --payee "Silpo" --note "..." --left-out yes --amount -120.50 --date "2026-12-01 14:30" --status completed` |
 | Undo your edits | `okane tx revert <id> [<id> ...]` |
 | Add a cash entry | `okane tx add --account <cash account> --amount -120.50 --date 2026-12-01 --payee Market --category Groceries --note "..."`, `tx delete <id> --yes` |
@@ -42,9 +42,9 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Things they own | `okane things --json`, `things show <thing>`, `things add Laptop --price 1200 --currency USD --bought 2026-12-01 --tx <id>`, `things set <thing> --new-today 900 --used-today 600 --note "..." --photo <file or link> --sold 500 --sold-on 2026-12-01`, `things delete <thing>` |
 | Dashboards | `okane dashboards`, `dashboards show <dashboard> --json`, `dashboards add <name>`, `dashboards set <dashboard> --name Home --period 12m --currency USD`, `dashboards delete <dashboard>` |
 | Widgets | `okane widgets`, `widgets show <widget> --json` (settings and numbers), `widgets add <name> --on <dashboard> --chart columns --show spending --by month --only "group Food"`, `widgets set <widget> --period 3m`, `widgets place <widget> --on <dashboard> --width half --position 1`, `widgets copy/remove/delete`. Or between filters: `--only "category Groceries" --only "or account Black"`. All settings: `okane widgets --help` |
-| Date format | `okane settings`, `settings set --date-format DD.MM.YYYY` |
-| Exchange rates | `okane rates USD --date 2026-12-01 --amount 100 --json`, `okane rates refresh` |
-| Banks and accounts | `okane connections`, `connections add <bank>`, `accounts add-cash <name> --currency UAH`, `accounts rename <account> <new name>`, `connections rename <connection> <new name>`, `accounts delete`, `connections delete` |
+| Main currency and date format | `okane settings`, `settings set --currency EUR --date-format DD.MM.YYYY` |
+| Exchange rates | `okane rates USD --to EUR --date 2026-12-01 --amount 100 --json`, `okane rates refresh` |
+| Banks and accounts | `okane connections`, `connections add <bank>`, `accounts add-cash <name> --currency EUR`, `accounts rename <account> <new name>`, `connections rename <connection> <new name>`, `accounts delete`, `connections delete` |
 | Import a bank statement | `okane import <file> --connection <connection> [--part <card or currency>] [--account <account> \| --new-account <name>]` |
 
 A new or changed rule also applies to old transactions. Rules run one after another, lowest priority number first: each one sees the payee and category the earlier ones set, but can’t change them again. `--when` in `rules set` replaces all conditions. A transaction left out (`hidden` in the JSON) is not in the sums; `tx` shows it with `--all`.

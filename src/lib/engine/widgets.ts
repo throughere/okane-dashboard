@@ -1,7 +1,7 @@
 import { DEFAULT_DATE_FORMAT, formatDate, formatRange, type DateFormat } from "#lib/dates.ts";
 import { cleanConds, fromGroups, orGroups } from "#lib/filters.ts";
 import { HOLDERS, balanceGroup, bankOrAccount } from "#lib/drill.ts";
-import { UAH, currencyAlpha, isDisplayCurrency } from "#lib/currency.ts";
+import { currencyAlpha, isDisplayCurrency } from "#lib/currency.ts";
 import { CHARTS } from "#lib/catalog.ts";
 import { canLimit, canRun, fit, isPeriod, type Period } from "#lib/choices.ts";
 import { addDays, isDay, ymd } from "./clock.ts";
@@ -56,7 +56,7 @@ export const METRICS = [
   { id: "balance", label: "Balance" },
 ] as const;
 
-export const shownCurrency = (c: Pick<ReportConfig, "display">, board: number = UAH) => c.display.currency ?? board;
+export const shownCurrency = (c: Pick<ReportConfig, "display">, board: number) => c.display.currency ?? board;
 
 export const DEFAULT_RANGE: RangeSpec = { mode: "live", unit: "month", n: 12 };
 
@@ -359,16 +359,16 @@ function previousWholeWindow(from: string | null, to: string | null, mode: "prev
   return { from: addDays(end, -Math.round(span / 86_400_000)), to: end };
 }
 
-export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec, boardCurrency: number = UAH): WidgetData {
+export function runReport(l: Ledger, saved: ReportConfig, inherited?: RangeSpec, boardCurrency: number = l.currency): WidgetData {
   const today = l.today;
   const currency = shownCurrency(saved, boardCurrency);
   const config = { ...saved, display: { ...saved.display, currency } };
   const filters = configFilters(config, inherited, today);
   const range = windowOf(config, inherited, today, l.dateFormat);
   if (config.metric === "balance") {
-    const data = runBalance(l, config, filters, range);
+    const data = runBalance(l, config, filters, range, currency);
     if (config.chart !== "stat" || data.rows.length > 2) return data;
-    return { ...data, trend: runBalance(l, { ...config, group: "day", chart: "line" }, filters, range).rows.map((r) => r.value) };
+    return { ...data, trend: runBalance(l, { ...config, group: "day", chart: "line" }, filters, range, currency).rows.map((r) => r.value) };
   }
 
   const shift = config.monthShift;
@@ -472,7 +472,7 @@ export function lastDay(key: string) {
   return key.length === 10 ? key : ymd(y, m + 1, 0);
 }
 
-function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Window): WidgetData {
+function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Window, target: number): WidgetData {
   const today = l.today;
   const group = balanceGroup(config.group) as GroupKey;
   const scope: Filters = {
@@ -482,7 +482,6 @@ function runBalance(l: Ledger, config: ReportConfig, filters: Filters, range: Wi
     search: undefined,
     keepExcluded: true,
   };
-  const target = shownCurrency(config);
   const convert = converter(l.fx);
   let missingRates = false;
   const inTarget = (accountId: string, amount: number, day: string) => {

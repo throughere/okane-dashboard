@@ -1,4 +1,3 @@
-import { UAH } from "#lib/currency.ts";
 import { MANUAL_PROVIDER } from "#lib/engine/transactions.ts";
 import { sameName } from "#lib/bank/accounts.ts";
 import { CASH, PROVIDERS } from "#lib/bank/banks.ts";
@@ -49,7 +48,7 @@ export function ensureCashConnection(s: Source): Change {
   const existing = l.connections.find((c) => c.body.provider === MANUAL_PROVIDER);
   if (existing) return change([], [], undefined, existing.id);
   const conn = put("connection", { provider: MANUAL_PROVIDER, label: CASH, lastSyncedAt: null });
-  return change([conn, cashAccount(conn.id, CASH, UAH)], [], undefined, conn.id);
+  return change([conn, cashAccount(conn.id, CASH, l.currency)], [], undefined, conn.id);
 }
 
 export function renameAccount(s: Source, input: { id: unknown; title: unknown }): Change {
@@ -65,8 +64,8 @@ export function deleteAccount(s: Source, input: { id: unknown }): Change {
 }
 
 export function createCashAccount(s: Source, input: { id?: string; connectionId: unknown; title?: unknown; currency?: unknown }): Change {
-  const cur = currency(input.currency);
   const l = ledgerOf(s);
+  const cur = currency(input.currency, l.currency);
   const conn = connectionOf(l, uuid(input.connectionId));
   if (conn.body.provider !== MANUAL_PROVIDER) fail("Choose Cash");
   const a = cashAccount(conn.id, accountName(l, conn.id, input.title, input.id), cur, input.id);

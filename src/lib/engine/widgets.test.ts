@@ -32,7 +32,7 @@ const ledgerOf = (txs: Put[], rates = RATES) => {
 
 const TWELVE: RangeSpec = { mode: "live", unit: "month", n: 12 };
 const config = (c: Partial<ReportConfig>): ReportConfig => ({ ...DEFAULT_CONFIG, range: { mode: "all" }, limit: null, ...c });
-const run = (txs: Put[], c: Partial<ReportConfig>, currency?: number) => runReport(ledgerOf(txs), config(c), undefined, currency);
+const run = (txs: Put[], c: Partial<ReportConfig>, currency = 980) => runReport(ledgerOf(txs), config(c), undefined, currency);
 const pairs = (r: ReturnType<typeof run>) => r.rows.map((x) => [x.label, x.value]);
 const listOf = (txs: Put[], c: Partial<ReportConfig>, key: string | null, currency = 980) => {
   const l = ledgerOf(txs), made = config(c);

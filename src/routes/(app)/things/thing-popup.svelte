@@ -15,7 +15,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { currencyExponent, formatMoney, fromMinor, UAH } from "#lib/currency.ts";
+  import { currencyExponent, formatMoney, fromMinor } from "#lib/currency.ts";
   import { converter } from "#lib/engine/fx.ts";
   import type { Ledger, Purchase, Thing } from "#lib/engine/index.ts";
   import { localDay } from "#lib/time.ts";
@@ -40,7 +40,7 @@
       price: plain(t?.price),
       currentPrice: plain(t?.currentPrice),
       usedPrice: plain(t?.usedPrice),
-      currency: String(t?.currency ?? UAH),
+      currency: String(t?.currency ?? db.ledger.currency),
       note: t?.note ?? "",
       soldPrice: plain(t?.soldPrice),
       soldOn: t?.soldOn ?? "",

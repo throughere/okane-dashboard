@@ -4,9 +4,9 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { currencyAlpha, currencyCode, currencyExponent, fromMinor, isDisplayCurrency, UAH } from "#lib/currency.ts";
+import { currencyAlpha, currencyCode, currencyExponent, fromMinor, isDisplayCurrency } from "#lib/currency.ts";
 import {
-  aggregate, categoryTree, crossRate, DEFAULT_CONFIG, isGroupKey, listAssets, listDashboards, listLibrary, listPlacements, pages, parseConfig,
+  aggregate, boardCurrency, categoryTree, crossRate, DEFAULT_CONFIG, isGroupKey, listAssets, listDashboards, listLibrary, listPlacements, pages, parseConfig,
   pgStamp, prettyKey, runReport, STATUSES, totals, where, windowOf, boardRange, EVERY, EVERY_LABEL, isEvery,
   type Filters, type GroupKey, type Ledger, type Regular, type Tx,
 } from "#lib/engine/index.ts";
@@ -22,8 +22,8 @@ import {
   applyRules, assetFields, clearOverride, CommandError, createAsset, createCashAccount, createCategory, createConnection, createDashboard,
   createGroup, createManualTransaction, createRule, deleteAccount, deleteAsset, deleteCategory, deleteConnection, deleteDashboard,
   deleteGroup, deleteManualTransaction, deleteRegular, deleteRule, deleteWidget, duplicateOnBoard, duplicateWidget, ensureCashConnection, fail, isDay,
-  merge, moveCategory, now, patch, photoChange, placeWidget, previewRule, renameAccount, renameCategory, renameConnection, restoreRegular,
-  saveOverride, saveReport, setDateFormat, setRegular, toggleRule, unplaceWidget, updateAsset, updateCategory, updateGroup, updateRule,
+  keepCurrency, merge, moveCategory, now, ownCurrency, patch, photoChange, placeWidget, previewRule, renameAccount, renameCategory, renameConnection, restoreRegular,
+  saveOverride, saveReport, setRegular, setSettings, toggleRule, unplaceWidget, updateAsset, updateCategory, updateGroup, updateRule,
   type Change, type PhotoChange, type Put,
 } from "#lib/client/commands/index.ts";
 import {
@@ -91,7 +91,7 @@ See
       --on <dashboard>   with the period and currency of this dashboard
   settings               settings
   rates <currency>       exchange rate
-      --to UAH --date 2026-12-01 --amount 100
+      --to EUR --date 2026-12-01 --amount 100
   rates refresh          get the latest exchange rates
 
 Change (add --dry to see what would change, without saving)
@@ -132,7 +132,7 @@ Change (add --dry to see what would change, without saving)
   rules disable <rule>
   rules delete <rule> --yes
   accounts rename <account> <new name>
-  accounts add-cash <name> [--currency UAH]
+  accounts add-cash <name> [--currency EUR]
   accounts delete <account> --yes
   connections add <bank> [--name <name>]
                          ${PROVIDERS.slice(0, 3).map((p) => p.id).join(", ")},
@@ -176,7 +176,7 @@ Change (add --dry to see what would change, without saving)
   widgets remove <widget> --on <dashboard>
                          off this dashboard, it stays in widgets
   widgets delete <widget> --yes
-  settings set --date-format DD.MM.YYYY
+  settings set --currency EUR --date-format DD.MM.YYYY
 
 Filters for tx and summary
       --from 2026-12-01 --to 2026-12-31 --search <text in payee>
@@ -299,7 +299,7 @@ async function open(over: { url?: string; email?: string } = {}): Promise<Sessio
 
 const money = (minor: number | null, currency: number) => (minor == null ? null : fromMinor(minor, currency));
 const signed = (n: number, currency: string) => {
-  const digits = currencyExponent(currencyCode(currency) ?? UAH);
+  const digits = currencyExponent(currencyCode(currency) ?? 0);
   return n.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace("-", "−");
 };
 
@@ -337,7 +337,7 @@ function cellText(key: string, row: Row): string {
   if (isEmpty(v)) return EMPTY[key] ?? "—";
   if (MONEY.has(key) && typeof v === "number") {
     const { currency, unit } = row as { currency?: string; unit?: string };
-    return currency && !SHOWN.has(key) ? `${signed(v, currency)} ${currency}` : signed(v, unit ?? "UAH");
+    return currency && !SHOWN.has(key) ? `${signed(v, currency)} ${currency}` : signed(v, unit ?? "");
   }
   if (typeof v === "number") return v.toLocaleString("en-GB");
   if (typeof v === "boolean") return v ? "yes" : "no";
@@ -445,8 +445,7 @@ function kindOf(v: string | undefined) {
   return KINDS[v.toLowerCase()] ?? (() => { throw new UsageError(`--kind can be ${listed(Object.keys(KINDS)).replace(" and ", " or ")}`); })();
 }
 
-function currencyOf(alpha: string | undefined, fallback = UAH): number {
-  if (!alpha) return fallback;
+function currencyOf(alpha: string): number {
   return currencyCode(alpha.trim().toUpperCase()) ?? fail(`No currency “${alpha}”. Use a code like EUR`);
 }
 
@@ -454,6 +453,13 @@ function displayCurrency(alpha: string): number {
   const code = currencyOf(alpha);
   return isDisplayCurrency(code) ? code : fail(`No exchange rates for ${currencyAlpha(code)}`);
 }
+
+function oneOf<T extends string>(known: readonly T[], typed: string | undefined, name: string): T | undefined {
+  if (typed === undefined) return undefined;
+  return known.find((k) => k.toLowerCase() === typed.trim().toLowerCase()) ?? (() => { throw new UsageError(`--${name} can be ${known.join(", ")}`); })();
+}
+
+const shownIn = (l: Ledger, alpha: string | undefined) => (alpha ? displayCurrency(alpha) : l.currency);
 
 const FILTERS = {
   from: { type: "string" },
@@ -606,7 +612,7 @@ function thingFields(l: Ledger, v: Record<string, any>, old?: Ledger["assets"][n
   const sold = v.sold ?? plain(old?.soldPrice);
   if (v["sold-on"] && !sold) throw new UsageError("Add --sold <price>");
   return assetFields({
-    name: v.name ?? old?.name, price: v.price ?? plain(old?.price), currency: v.currency ? displayCurrency(v.currency) : old?.currency,
+    name: v.name ?? old?.name, price: v.price ?? plain(old?.price), currency: v.currency ? displayCurrency(v.currency) : (old?.currency ?? l.currency),
     boughtOn: dated("bought") ?? old?.boughtOn, currentPrice: v["new-today"] ?? plain(old?.currentPrice), usedPrice: v["used-today"] ?? plain(old?.usedPrice),
     note: v.note ?? old?.note, transactionIds: v.tx ? v.tx.filter((id: string) => id.trim()).map((id: string) => txOf(l, id).id) : old?.purchases,
     ...(old ? { soldPrice: sold, soldOn: dated("sold-on") ?? old.soldOn } : {}),
@@ -625,7 +631,7 @@ function thingRows(l: Ledger, show: number) {
 
 const REGULAR = { every: { type: "string" } } as const;
 
-const regularOf = (l: Ledger, ref: string, show = UAH) => named(listRegular(l, show).items, ref, (r) => r.payee, "regular payment", "regular --all");
+const regularOf = (l: Ledger, ref: string, show = l.currency) => named(listRegular(l, show).items, ref, (r) => r.payee, "regular payment", "regular --all");
 
 function everyOf(v: string | undefined) {
   if (v !== undefined && !isEvery(v)) throw new UsageError(`--every can be ${listed([...EVERY]).replace(" and ", " or ")}`);
@@ -707,12 +713,14 @@ const RULE = {
   payee: { type: "string" }, "left-out": { type: "string" }, priority: { type: "string" }, on: { type: "string" },
 } as const;
 
+const SETTINGS = { currency: { type: "string" }, "date-format": { type: "string" } } as const;
+
 const COMMANDS: Record<string, Command> = {
   overview: {
     options: { currency: { type: "string" } },
     run: ({ s, values }) => {
       const l = s.ledger;
-      const to = currencyOf(values.currency);
+      const to = shownIn(s.ledger, values.currency);
       const month = l.today.slice(0, 7);
       const prev = new Date(`${month}-01T00:00:00Z`);
       prev.setUTCMonth(prev.getUTCMonth() - 1);
@@ -760,7 +768,7 @@ const COMMANDS: Record<string, Command> = {
         await s.commit(made);
         cash = s.ledger.connections.find((c) => c.body.provider === "manual")!;
       }
-      return said(await write(s, createCashAccount(s.ledger, { connectionId: cash.id, title, currency: String(currencyOf(values.currency)) }), dry));
+      return said(await write(s, createCashAccount(s.ledger, { connectionId: cash.id, title, currency: values.currency && String(currencyOf(values.currency)) }), dry));
     },
   },
   "accounts delete": {
@@ -943,7 +951,7 @@ const COMMANDS: Record<string, Command> = {
       const by = fieldId(name);
       if (!isGroupKey(by)) throw new UsageError(`No summary by “${name}”. Choose from ${BY.join(", ")}`);
       const l = s.ledger;
-      const to = currencyOf(values.currency);
+      const to = shownIn(s.ledger, values.currency);
       const time = ["month", "year", "weekday", "day"].includes(by);
       const rows = aggregate(l, by as GroupKey, filtersOf(l, values, to)).filter((r) => r.count);
       if (!time) rows.sort((a, b) => Math.abs(b.expense) + Math.abs(b.income) - (Math.abs(a.expense) + Math.abs(a.income)));
@@ -1154,7 +1162,7 @@ const COMMANDS: Record<string, Command> = {
   regular: {
     options: { currency: { type: "string" }, all: { type: "boolean" } },
     run: ({ s, values }) => {
-      const show = displayCurrency(values.currency ?? "UAH"), unit = currencyAlpha(show);
+      const show = shownIn(s.ledger, values.currency), unit = currencyAlpha(show);
       const { items, missingRates } = listRegular(s.ledger, show);
       const active = items.filter((r) => r.state === "active");
       const payments = (values.all ? items : active).map((r) => regularRow(r, show));
@@ -1171,7 +1179,7 @@ const COMMANDS: Record<string, Command> = {
   "regular show": {
     args: 1, options: { currency: { type: "string" } },
     run: ({ s, values, positionals: [ref] }) => {
-      const show = displayCurrency(values.currency ?? "UAH"), unit = currencyAlpha(show);
+      const show = shownIn(s.ledger, values.currency), unit = currencyAlpha(show);
       const r = regularOf(s.ledger, ref, show), row = regularRow(r, show);
       const change = r.change && { date: r.change.day, from: money(r.change.from, r.change.currency), to: money(r.change.to, r.change.currency), currency: currencyAlpha(r.change.currency) };
       const payments = r.payments.map((p) => ({ date: p.day, payee: p.payee, amount: money(p.amount, p.currency), currency: currencyAlpha(p.currency), category: p.category, account: p.account, id: p.id }));
@@ -1194,7 +1202,7 @@ const COMMANDS: Record<string, Command> = {
     run: async ({ s, values, positionals: [ref], dry }) => {
       const every = everyOf(values.every);
       if (!every) throw new UsageError("Add --every month");
-      const { items, free } = listRegular(s.ledger, UAH), key = payeeKey(ref);
+      const { items, free } = listRegular(s.ledger, s.ledger.currency), key = payeeKey(ref);
       const known = items.find((r) => payeeKey(r.payee) === key);
       if (known) fail(`“${known.payee}” is already there. Change it: ${ME} regular set`);
       const payee = free.find((p) => payeeKey(p) === key) ?? fail(`No spending with the payee “${ref}”. See: ${ME} tx --search`);
@@ -1219,7 +1227,7 @@ const COMMANDS: Record<string, Command> = {
   },
   "regular ignored": {
     run: ({ s }) => {
-      const rows = listRegular(s.ledger, UAH).ignored.map((i) => ({
+      const rows = listRegular(s.ledger, s.ledger.currency).ignored.map((i) => ({
         payee: i.payee, amount: i.currency == null ? null : money(-i.amount!, i.currency), currency: i.currency == null ? null : currencyAlpha(i.currency), id: i.id,
       }));
       return { json: rows, text: rows.length ? table(rows, ["payee", "amount", "id"]) : "Nothing ignored" };
@@ -1228,7 +1236,7 @@ const COMMANDS: Record<string, Command> = {
   "regular bring-back": {
     args: 1, writes: true,
     run: async ({ s, positionals: [ref], dry }) => {
-      const i = named(listRegular(s.ledger, UAH).ignored, ref, (x) => x.payee, "ignored payment", "regular ignored");
+      const i = named(listRegular(s.ledger, s.ledger.currency).ignored, ref, (x) => x.payee, "ignored payment", "regular ignored");
       return said(await write(s, restoreRegular(s, { id: i.id }), dry));
     },
   },
@@ -1236,7 +1244,7 @@ const COMMANDS: Record<string, Command> = {
   things: {
     options: { currency: { type: "string" } },
     run: ({ s, values }) => {
-      const show = displayCurrency(values.currency ?? "UAH"), unit = currencyAlpha(show);
+      const show = shownIn(s.ledger, values.currency), unit = currencyAlpha(show);
       const rows = thingRows(s.ledger, show);
       const total = money(rows.reduce((n, t) => n + t.worth, 0), show);
       const things = rows.map(({ worth: _, ...t }) => t);
@@ -1252,7 +1260,7 @@ const COMMANDS: Record<string, Command> = {
     args: 1,
     run: ({ s, positionals: [ref] }) => {
       const { id } = thingOf(s.ledger, ref);
-      const { worth: _, ...t } = thingRows(s.ledger, UAH).find((x) => x.id === id)!;
+      const { worth: _, ...t } = thingRows(s.ledger, s.ledger.currency).find((x) => x.id === id)!;
       const priced = (n: number | null) => (n == null ? null : `${signed(n, t.currency)} ${t.currency}`);
       return {
         json: t,
@@ -1291,7 +1299,7 @@ const COMMANDS: Record<string, Command> = {
   dashboards: {
     run: ({ s }) => {
       const rows = listDashboards(s.ledger).map((d) => ({
-        name: d.body.name, period: periodWord(boardRange(d.body.range)), currency: currencyAlpha(d.body.currency),
+        name: d.body.name, period: periodWord(boardRange(d.body.range)), currency: currencyAlpha(boardCurrency(s.ledger, d)),
         widgets: listPlacements(s.ledger, d.id).length, id: d.id,
       }));
       return { json: rows, text: rows.length ? table(rows, ["name", "period", "currency", "widgets", "id"]) : "No dashboards yet" };
@@ -1305,7 +1313,7 @@ const COMMANDS: Record<string, Command> = {
         const { chart, show, by, period } = widgetSettings(s.ledger, p.config);
         return { position: i + 1, widget: p.name, chart, show, by, period, width: widthWord(p.w), id: p.widgetId };
       });
-      const json = { name: d.body.name, period: periodWord(boardRange(d.body.range)), currency: currencyAlpha(d.body.currency), id: d.id, widgets };
+      const json = { name: d.body.name, period: periodWord(boardRange(d.body.range)), currency: currencyAlpha(boardCurrency(s.ledger, d)), id: d.id, widgets };
       return {
         json,
         text: `${details([["Dashboard", json.name], ["Period", json.period], ["Currency", json.currency], ["ID", d.id]])}\n\n` +
@@ -1317,7 +1325,7 @@ const COMMANDS: Record<string, Command> = {
     args: 1, writes: true, options: BOARD_OPTIONS,
     run: async ({ s, values, positionals: [name], dry }) => {
       const c = createDashboard(s.ledger, { name });
-      Object.assign((c.puts[0] as Put<"dashboard">).body, boardFields(values));
+      Object.assign((c.puts[0] as Put<"dashboard">).body, boardFields(s.ledger, values));
       return said(await write(s, c, dry), dry ? {} : { id: c.id });
     },
   },
@@ -1327,7 +1335,9 @@ const COMMANDS: Record<string, Command> = {
       changes({ name: 1, ...BOARD_OPTIONS }, values);
       const d = boardOf(s.ledger, ref);
       if (values.name !== undefined && !values.name.trim()) fail("Enter a name");
-      return said(await write(s, { puts: [patch("dashboard", d, { ...boardFields(values), ...(values.name && { name: values.name.trim() }) })], deletes: [] }, dry));
+      const own = patch("dashboard", d, { ...boardFields(s.ledger, values), ...(values.name && { name: values.name.trim() }) });
+      const kept = values.currency ? keepCurrency(s.ledger).filter((p) => p.id !== d.id) : [];
+      return said(await write(s, { puts: [...kept, own], deletes: [] }, dry));
     },
   },
   "dashboards delete": {
@@ -1358,7 +1368,7 @@ const COMMANDS: Record<string, Command> = {
       const on = listLibrary(l).find((x) => x.id === w.id)!.on;
       const board = values.on ? boardOf(l, values.on) : (l.dashboards.find((d) => d.id === on[0]?.id) ?? listDashboards(l)[0]);
       const range = boardRange(board?.body.range);
-      const data = runReport(l, config, range, board?.body.currency);
+      const data = runReport(l, config, range, boardCurrency(l, board));
       const { from, to } = windowOf(config, range, l.today);
       const unit = currencyAlpha(data.currency), counted = config.metric === "count";
       const value = (n: number) => (counted ? n : fromMinor(Math.round(n), data.currency));
@@ -1436,15 +1446,20 @@ const COMMANDS: Record<string, Command> = {
   },
 
   settings: {
-    run: ({ s }) => ({ json: { dateFormat: s.ledger.dateFormat }, text: details([["Date format", s.ledger.dateFormat]]) }),
+    run: ({ s }) => {
+      const json = { currency: currencyAlpha(s.ledger.currency), dateFormat: s.ledger.dateFormat };
+      return { json, text: details([["Main currency", json.currency], ["Date format", json.dateFormat]]) };
+    },
   },
   "settings set": {
-    writes: true, options: { "date-format": { type: "string" } },
+    writes: true, options: SETTINGS,
     run: async ({ s, values, dry }) => {
-      changes({ "date-format": 1 }, values);
-      const format = DATE_FORMATS.find((f) => f.toLowerCase() === values["date-format"].trim().toLowerCase());
-      if (!format) throw new UsageError(`--date-format can be ${DATE_FORMATS.join(", ")}`);
-      return said(await write(s, setDateFormat(s.ledger, format), dry));
+      changes(SETTINGS, values);
+      const { currency, "date-format": dateFormat } = values;
+      return said(await write(s, setSettings(s.ledger, {
+        currency: currency === undefined ? undefined : displayCurrency(currency),
+        dateFormat: oneOf(DATE_FORMATS, dateFormat, "date-format"),
+      }), dry));
     },
   },
 
@@ -1453,7 +1468,7 @@ const COMMANDS: Record<string, Command> = {
     options: { to: { type: "string" }, date: { type: "string" }, amount: { type: "string" } },
     run: ({ s, values, positionals: [cur] }) => {
       const l = s.ledger;
-      const from = currencyOf(cur), to = currencyOf(values.to);
+      const from = currencyOf(cur), to = values.to ? currencyOf(values.to) : l.currency;
       const on = day(values.date, "date") ?? l.today;
       const rate = crossRate(l.fx, from, to, on);
       if (rate == null) fail(`No exchange rate from ${currencyAlpha(from)} to ${currencyAlpha(to)}. Update rates: ${ME} rates refresh`);
@@ -1544,9 +1559,9 @@ function accountRows(l: Ledger) {
   }));
 }
 
-function boardFields(v: Record<string, any>) {
+function boardFields(l: Ledger, v: Record<string, any>) {
   const range = periodOf(v, true);
-  return { ...(range && { range }), ...(v.currency && { currency: displayCurrency(v.currency) }) };
+  return { ...(range && { range }), ...(v.currency && { currency: ownCurrency(l, displayCurrency(v.currency)) }) };
 }
 
 const accountTable = (rows: Row[]) =>

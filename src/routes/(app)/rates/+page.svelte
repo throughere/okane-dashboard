@@ -10,10 +10,11 @@
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import LineChart from "#lib/components/charts/line-chart.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import SwapIcon from "@lucide/svelte/icons/arrow-left-right";
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import CoinsIcon from "@lucide/svelte/icons/coins";
   import Converter from "./converter.svelte";
-  import { currencyAlpha, currencyName, formatMoney } from "#lib/currency.ts";
+  import { currencyAlpha, currencyName, formatRate } from "#lib/currency.ts";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { hash, hashHref } from "#lib/client/hash-params.svelte.ts";
@@ -27,18 +28,19 @@
   const act = new Action(true);
   const updating = $derived(act.pending);
 
-  const UAH = 980;
   const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const weekday = (iso: string) => WEEK[new Date(`${iso}T00:00:00Z`).getUTCDay()];
 
-  const kop = (rate: number) => Math.round(rate * data.unit * 10000) / 100;
-  const money = (rate: number) => formatMoney(kop(rate), UAH);
-  const delta = (now: number, before: number) => Math.round(kop(now)) - Math.round(kop(before));
+  const digits = $derived(data.latest && data.latest.rate * data.unit < 10 ? 4 : 2);
+  const steps = (rate: number) => Math.round(rate * data.unit * 10 ** digits);
+  const written = (n: number) => formatRate(n / 10 ** digits, data.base, digits);
+  const money = (rate: number) => written(steps(rate));
+  const delta = (now: number, before: number) => steps(now) - steps(before);
   const pct = (now: number, before: number) => (now / before - 1) * 100;
   const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${text}`;
   const tone = (v: number) => (v > 0 ? "text-[var(--viz-income)]" : v < 0 ? "text-[var(--viz-expense)]" : "text-muted-foreground");
   const pctText = (v: number) => signed(v, `${Math.abs(v).toFixed(2)}%`);
-  const deltaText = (v: number) => signed(v, formatMoney(Math.abs(v), UAH));
+  const deltaText = (v: number) => signed(v, written(Math.abs(v)));
 
   const PERIODS = [
     { value: "1m", label: "1M" },
@@ -55,12 +57,15 @@
     return hashHref(page.url.pathname, p);
   };
 
+  const pair = (c: number, to: number) => goto(link({ c: String(c), to: String(to) }), { replace: true, reset: false });
+  const swap = () => pair(data.base, data.quote);
+
   const unitText = $derived(`${data.unit.toLocaleString("en-GB")} ${currencyAlpha(data.quote)}`);
   const points = $derived.by(() => {
     const s = data.series;
     const step = Math.max(1, Math.ceil(s.length / 800));
     const kept = new Set([data.stats?.high.day, data.stats?.low.day, s.at(-1)?.day]);
-    return s.filter((r, i) => i % step === 0 || kept.has(r.day)).map((r) => ({ key: r.day, label: showDay(r.day), value: kop(r.rate) }));
+    return s.filter((r, i) => i % step === 0 || kept.has(r.day)).map((r) => ({ key: r.day, label: showDay(r.day), value: steps(r.rate) }));
   });
   const first = $derived(data.series[0]);
   const last = $derived(data.series.at(-1));
@@ -116,7 +121,11 @@
   help={{ title: "Exchange rates", body: ["Rates of the National Bank of Ukraine. Each transaction uses the rate of its day."] }}
 >
   {#snippet controls()}
-    <CurrencyPicker value={String(data.quote)} pinned={data.pinned} exclude={[UAH]} class="w-20 shrink-0" onchange={(v) => goto(link({ c: v }), { replace: true, reset: false })} />
+    <div class="flex items-center gap-1">
+      <CurrencyPicker value={String(data.quote)} pinned={data.currencies} class="w-20 shrink-0" onchange={(v) => (Number(v) === data.base ? swap() : pair(Number(v), data.base))} />
+      <Button size="icon-sm" variant="ghost" class="max-sm:w-9" onclick={swap} aria-label="Swap" title="Swap"><SwapIcon class="size-4" /></Button>
+      <CurrencyPicker value={String(data.base)} pinned={data.currencies} class="w-20 shrink-0" onchange={(v) => (Number(v) === data.quote ? swap() : pair(data.quote, Number(v)))} />
+    </div>
   {/snippet}
   {#snippet actions()}
     <Button size="sm" variant="outline" class="gap-1.5" disabled={updating} onclick={update} aria-label="Update">
@@ -136,12 +145,12 @@
     <FigureStrip {figures} />
 
     <div class="flex flex-1 flex-col gap-4 @4xl:grid @4xl:grid-cols-[minmax(0,1fr)_22rem]">
-      <Panel title={currencyName(data.quote)} class="flex-1" bodyClass="relative min-h-72 sm:min-h-96 @4xl:min-h-64">
+      <Panel title="{currencyAlpha(data.quote)} in {currencyAlpha(data.base)}" class="flex-1" bodyClass="relative min-h-72 sm:min-h-96 @4xl:min-h-64">
         {#snippet actions()}
           <Segmented label="Period" size="xs" items={PERIODS} value={data.period} onchange={(v) => goto(link({ p: v }), { replace: true, reset: false })} />
         {/snippet}
         {#if points.length > 1}
-          <div class="absolute inset-3 sm:inset-4"><LineChart name={currencyName(data.quote)} rows={points} currency={UAH} zero={false} precise plain endLabel={false} /></div>
+          <div class="absolute inset-3 sm:inset-4"><LineChart name={currencyName(data.quote)} rows={points} currency={data.base} zero={false} text={written} endLabel={false} /></div>
         {:else}
           <p class="text-muted-foreground absolute inset-0 grid place-items-center text-sm">No rates for this period</p>
         {/if}
@@ -149,8 +158,8 @@
 
       <div class="flex min-w-0 flex-col gap-4">
         <Panel title="Convert">
-          {#key data.quote}
-            <Converter quote={data.quote} rate={data.latest.rate} unit={data.unit} />
+          {#key `${data.quote} ${data.base}`}
+            <Converter quote={data.quote} base={data.base} rate={data.latest.rate} unit={data.unit} />
           {/key}
         </Panel>
 

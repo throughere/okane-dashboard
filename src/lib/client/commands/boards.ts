@@ -1,8 +1,9 @@
-import { UAH, isDisplayCurrency } from "#lib/currency.ts";
+import { isDisplayCurrency } from "#lib/currency.ts";
 import { WIDTHS, chartWidth } from "#lib/catalog.ts";
 import { listDashboards, listPlacements, seedBoard } from "#lib/engine/boards.ts";
 import type { Ledger, Widget } from "#lib/engine/ledger.ts";
 import { parseConfig, parseRange, staticRange, type ReportConfig } from "#lib/engine/widgets.ts";
+import { keepCurrency, ownCurrency } from "./settings.ts";
 import { change, fail, int, isUuid, ledgerOf, merge, none, now, patch, put, text, uuid, type Change, type Put, type Source } from "./util.ts";
 
 const width = (v: unknown) => Math.min(12, Math.max(3, int(v, "w", { fallback: 6 })));
@@ -36,7 +37,7 @@ export function createDashboard(s: Source, input: { id?: string; name?: unknown 
   const d = put("dashboard", {
     name,
     range: null,
-    currency: listDashboards(l)[0]?.body.currency ?? UAH,
+    currency: null,
     sort: l.dashboards.length,
     isDefault: false,
   }, { id: input.id });
@@ -75,7 +76,8 @@ export function setDashboardCurrency(s: Source, input: { id: unknown; currency: 
   const b = boardOf(l, input.id);
   const cur = Number(text(input.currency));
   if (!isDisplayCurrency(cur)) fail("Unknown currency");
-  return change([patch("dashboard", b, { currency: cur })], [], "Currency changed");
+  const own = patch("dashboard", b, { currency: ownCurrency(l, cur) });
+  return change([...keepCurrency(l).filter((p) => p.id !== b.id), own], [], "Currency changed");
 }
 
 function placementOf(l: Ledger, id: string) {

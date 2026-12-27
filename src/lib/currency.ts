@@ -2,8 +2,6 @@ export const UAH = 980;
 export const USD = 840;
 export const EUR = 978;
 
-export const DISPLAY_CURRENCIES = [UAH, USD, EUR] as const;
-
 const ISO_4217 = `
 AED 784 2|AFN 971 2|ALL 008 2|AMD 051 2|ANG 532 2|AOA 973 2|ARS 032 2|AUD 036 2|AWG 533 2|AZN 944 2|
 BAM 977 2|BBD 052 2|BDT 050 2|BGN 975 2|BHD 048 3|BIF 108 0|BMD 060 2|BND 096 2|BOB 068 2|BRL 986 2|
@@ -52,9 +50,10 @@ export function isDisplayCurrency(code: number): boolean {
   return code === UAH || RATE_CURRENCIES.includes(code);
 }
 
-export function displayChoices(used: number[]): number[] {
-  const extra = [...new Set(used)].filter((c) => isDisplayCurrency(c) && !(DISPLAY_CURRENCIES as readonly number[]).includes(c));
-  return [...DISPLAY_CURRENCIES, ...extra.sort((a, b) => currencyAlpha(a).localeCompare(currencyAlpha(b)))];
+export function displayChoices(own: number[], used: number[]): number[] {
+  const first = [...new Set([...own, USD, EUR])];
+  const extra = [...new Set(used)].filter((c) => isDisplayCurrency(c) && !first.includes(c));
+  return [...first, ...extra.sort((a, b) => currencyAlpha(a).localeCompare(currencyAlpha(b)))];
 }
 
 const names = new Intl.DisplayNames(["en"], { type: "currency" });
@@ -138,9 +137,13 @@ function formatter(code: number, exp: number): Intl.NumberFormat | null {
   return formatters.get(key)!;
 }
 
+export const formatRate = (value: number, code: number, digits: number) => write(value, code, digits);
+
 export function formatMoney(minor: number, code: number, whole = false): string {
-  const value = fromMinor(minor, code);
-  const exp = whole ? 0 : currencyExponent(code);
+  return write(fromMinor(minor, code), code, whole ? 0 : currencyExponent(code));
+}
+
+function write(value: number, code: number, exp: number): string {
   const f = formatter(code, exp);
   const text = f ? f.format(value) : `${value.toFixed(exp)} ${currencyAlpha(code)}`;
   return text.replace("-", "−");

@@ -1,13 +1,15 @@
 import { isUuid } from "./clock.ts";
 import { collate } from "./collate.ts";
-import type { Dashboard, Ledger } from "./ledger.ts";
+import { boardOrder, type Dashboard, type Ledger } from "./ledger.ts";
 import { DEFAULT_CONFIG, DEFAULT_RANGE, parseConfig, type ReportConfig } from "./widgets.ts";
 
 const time = (s: string) => Date.parse(s);
 
 export function listDashboards(l: Ledger): Dashboard[] {
-  return l.dashboards.slice().sort((a, b) => a.body.sort - b.body.sort || time(a.createdAt) - time(b.createdAt));
+  return l.dashboards.slice().sort(boardOrder);
 }
+
+export const boardCurrency = (l: Ledger, b: Dashboard | null | undefined) => b?.body.currency ?? l.currency;
 
 export function getDashboard(l: Ledger, id: string) {
   if (!isUuid(id)) return null;
@@ -90,7 +92,7 @@ export const SEED: { name: string; w: number; config: Partial<ReportConfig> }[] 
 
 export function seedBoard(now: string = new Date().toISOString()) {
   return {
-    dashboard: { name: "Main", range: DEFAULT_RANGE, currency: 980, sort: 0, isDefault: false },
+    dashboard: { name: "Main", range: DEFAULT_RANGE, currency: null, sort: 0, isDefault: false },
     widgets: SEED.map((s, i) => ({
       widget: { name: s.name, config: parseConfig({ ...DEFAULT_CONFIG, ...s.config, range: { mode: "inherit" } }), updatedAt: now },
       placement: { sort: i, w: s.w },

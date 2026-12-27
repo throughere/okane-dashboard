@@ -25,14 +25,16 @@
   import { goto, refreshAll } from "$app/navigation";
   import { KDF_DEFAULTS, b64u, randomSalt, unwrapSecret, vaultProof, wipe, wrapSecret } from "#lib/crypto/index.ts";
   import AppCombobox from "#lib/components/app/app-combobox.svelte";
+  import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
   import AppSelect from "#lib/components/app/app-select.svelte";
   import { Action, errorMessage } from "#lib/client/action.svelte.ts";
   import { notice } from "#lib/components/app/notice.svelte.ts";
-  import { ignoreRegular, restoreRegular, setDateFormat } from "#lib/client/commands/index.ts";
+  import { ignoreRegular, restoreRegular, setSettings } from "#lib/client/commands/index.ts";
   import { showDeviceDay, showDeviceTime } from "#lib/client/dates.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
-  import { formatMoney, UAH } from "#lib/currency.ts";
+  import { formatMoney } from "#lib/currency.ts";
   import { DATE_FORMATS, formatDate } from "#lib/dates.ts";
+  import { pages } from "#lib/engine/index.ts";
   import { listRegular } from "#lib/engine/regular.ts";
   import { initials } from "#lib/initials.ts";
   import { localDay } from "#lib/time.ts";
@@ -177,10 +179,10 @@
   const example = `${localDay(new Date()).slice(0, 4)}-12-31`;
   const dateOptions = DATE_FORMATS.map((f) => ({ value: f, label: formatDate(example, f) }));
 
-  const dates = new Action(true);
+  const chosen = new Action(true);
 
   const ignoring = new Action();
-  const regular = $derived(listRegular(db.ledger, UAH));
+  const regular = $derived(listRegular(db.ledger, db.ledger.currency));
   const payees = $derived([...new Set([...regular.items.map((r) => r.payee), ...regular.free])].filter((p) => !regular.ignored.some((i) => i.payee === p && i.amount == null)));
   let payee = $state("");
 
@@ -191,6 +193,7 @@
 
   const nav = [
     { id: "s-profile", label: "Profile" },
+    { id: "s-currency", label: "Currency" },
     { id: "s-dates", label: "Date format" },
     { id: "s-ignored", label: "Ignored payments" },
     { id: "s-email", label: "Email" },
@@ -271,9 +274,15 @@
   </form>
 {/snippet}
 
+{#snippet currencies()}
+  <Field label="Main currency" for="currency" class="max-w-xl">
+    <CurrencyPicker id="currency" value={String(db.ledger.currency)} pinned={pages.currencyChoices(db.ledger)} onchange={(v) => chosen.run((l) => setSettings(l, { currency: v }), "Saved")} />
+  </Field>
+{/snippet}
+
 {#snippet dateFormats()}
   <Field label="Show dates as" for="date_format" class="max-w-xl">
-    <AppSelect id="date_format" options={dateOptions} value={db.ledger.dateFormat} onchange={(v) => dates.run((l) => setDateFormat(l, v), "Saved")} />
+    <AppSelect id="date_format" options={dateOptions} value={db.ledger.dateFormat} onchange={(v) => chosen.run((l) => setSettings(l, { dateFormat: v }), "Saved")} />
   </Field>
 {/snippet}
 
@@ -429,6 +438,7 @@
 
     <div class="mt-4 max-sm:mt-0">
       {@render section("s-profile", "Profile", "The name you see in Okane.", profile)}
+      {@render section("s-currency", "Currency", "Your totals are in it.", currencies)}
       {@render section("s-dates", "Date format", "On all your devices.", dateFormats)}
       {@render section("s-ignored", "Ignored payments", "Not shown in Regular payments.", ignored)}
       {@render section("s-email", "Email", "You sign in with it.", emails)}
