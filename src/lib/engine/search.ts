@@ -193,7 +193,7 @@ export function findTransactions(
 
   const show = f.currency ?? scope.currency ?? (used.size === 1 && f.min == null && f.max == null ? [...used][0] : scope.fallback);
   const convert = converter(l.fx), lastDay = to && to < l.today ? to : l.today;
-  const atEnd = (amount: number, currency: number) => convert(amount, currency, show, lastDay);
+  const atEnd = (amount: number, currency: number, cur = show) => convert(amount, currency, cur, lastDay);
   const edge = (v: number | null) => (v == null ? null : Number(toMinor(v.toFixed(currencyExponent(show)), show)));
   const [low, high] = f.min != null && f.max != null && f.min > f.max ? [f.max, f.min] : [f.min, f.max];
   const min = edge(low), max = edge(high);
@@ -202,7 +202,7 @@ export function findTransactions(
   const counts = { accounts: new Map<string, number>(), categories: new Map<string, number>(), marks: new Map<Mark, number>() };
   const count = <K>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
   const totals = { transactions: 0, skipped: 0, missing: 0, income: 0, expense: 0, own: new Map<number, Sum>() };
-  const held = new Map<string, Sum & { currency: number }>();
+  const held = new Map<string, Sum & { currency: number }>(), counted: TxRow[] = [];
   for (const { row, miss } of near) {
     const value = scope.balance ? atEnd(row.amount, row.currency) : valueIn(l, l.txById.get(row.id)!, show);
     const size = value == null ? shifted(Math.abs(row.amount), minorShift(row.currency, show)) : Math.abs(value);
@@ -218,6 +218,7 @@ export function findTransactions(
       totals.skipped++;
       continue;
     }
+    counted.push(row);
     const own = totals.own.get(row.currency) ?? { income: 0, expense: 0 };
     add(own, row.amount);
     totals.own.set(row.currency, own);
@@ -230,15 +231,25 @@ export function findTransactions(
     }
     add(totals, value);
   }
-  if (scope.balance) {
-    totals.income = totals.expense = 0;
+  const heldIn = (cur: number) => {
+    const sum = { income: 0, expense: 0 };
     for (const { currency, income, expense } of held.values()) {
-      const received = atEnd(income, currency) ?? 0;
-      totals.income += received;
-      totals.expense += (atEnd(income + expense, currency) ?? 0) - received;
+      const received = atEnd(income, currency, cur) ?? 0;
+      sum.income += received;
+      sum.expense += (atEnd(income + expense, currency, cur) ?? 0) - received;
     }
-  }
+    return sum;
+  };
+  const movedIn = (cur: number) => {
+    const sum = { income: 0, expense: 0 };
+    for (const row of counted) add(sum, valueIn(l, l.txById.get(row.id)!, cur) ?? 0);
+    return sum;
+  };
+  if (scope.balance) Object.assign(totals, heldIn(show));
+  const other = l.second === show ? null : l.second;
+  const known = other != null && [...totals.own.keys()].every((c) => atEnd(1, c, other) != null);
+  const second = known ? { currency: other, ...(scope.balance ? heldIn : movedIn)(other) } : null;
 
   found.sort(byColumn(f.sort));
-  return { show, rows: found, counts, totals: { ...totals, own: [...totals.own].map(([currency, s]) => ({ currency, ...s })) } };
+  return { show, rows: found, counts, totals: { ...totals, second, own: [...totals.own].map(([currency, s]) => ({ currency, ...s })) } };
 }

@@ -81,7 +81,7 @@ test("the total adds up every connection by currency", () => {
     money: [{ currency: 980, income: 5342, expense: -1200, net: 4142 }, { currency: 840, income: 0, expense: -700, net: -700 }],
   });
   expect([total.firstAt?.slice(0, 10), total.lastAt?.slice(0, 10)]).toEqual(["2025-12-01", "2026-04-01"]);
-  expect(connections(none).total).toEqual({ transactions: 0, money: [], firstAt: null, lastAt: null, importedAt: null });
+  expect(connections(none).total).toEqual({ transactions: 0, money: [], second: null, firstAt: null, lastAt: null, importedAt: null });
 });
 
 test("last import is when a statement was read, or when its rows were saved, never when one was typed in", () => {

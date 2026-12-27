@@ -46,7 +46,7 @@ export type Bodies = {
   };
   photo: Uint8Array | null;
   regular: { payee: string; amount: number | null; currency: number | null; every: Every | null; ignored: boolean };
-  settings: { onboarding: Onboarding; dateFormat?: string; currency?: number };
+  settings: { onboarding: Onboarding; dateFormat?: string; currency?: number; secondCurrency?: number | null };
 };
 
 export type Kind = keyof Bodies;

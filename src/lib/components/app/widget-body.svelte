@@ -10,6 +10,7 @@
   import ChangeChip from "./change-chip.svelte";
   import { change, pickMetric } from "#lib/stat.ts";
   import BarRow from "./bar-row.svelte";
+  import SecondTotal from "./second-total.svelte";
   import Money from "./money.svelte";
   import Sparkline from "./sparkline.svelte";
   import { formatMoney } from "#lib/currency.ts";
@@ -114,6 +115,7 @@
       </svelte:element>
       {#if changeInline && delta !== null}<ChangeChip {delta} {metric} />{/if}
     </div>
+    {#if data.second}<SecondTotal value={pickMetric(data.second.totals, metric)} currency={data.second.currency} class="-mt-2 text-sm!" />{/if}
     {#if sparks}
       <div class="pointer-events-none relative max-h-64 min-h-8 flex-1"><Sparkline points={trend} fill tone={metric === "in" ? "income" : metric === "out" ? "expense" : "neutral"} /></div>
     {/if}

@@ -5,6 +5,7 @@
   import { count } from "#lib/count.ts";
   import { showDay, showRange } from "#lib/client/dates.svelte.ts";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
+  import SecondTotal from "#lib/components/app/second-total.svelte";
   import Money from "#lib/components/app/money.svelte";
   import { formatMoney } from "#lib/currency.ts";
   import type { ListRow } from "#lib/engine/index.ts";
@@ -87,7 +88,10 @@
           </span>
         {/if}
       </span>
-      <Money value={t.income + t.expense} currency={found.show} class="font-semibold" />
+      <span class="text-right">
+        <Money value={t.income + t.expense} currency={found.show} class="block font-semibold" />
+        {#if t.second}<SecondTotal value={t.second.income + t.second.expense} currency={t.second.currency} />{/if}
+      </span>
     </div>
     {#if t.missing}<div class="text-muted-foreground text-xs">{t.missing.toLocaleString("en-GB")} without an exchange rate</div>{/if}
   </div>

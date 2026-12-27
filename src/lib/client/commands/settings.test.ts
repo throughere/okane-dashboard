@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { currencyAlpha } from "#lib/currency.ts";
 import { boardCurrency, listDashboards } from "#lib/engine/boards.ts";
 import { buildLedger, type Ledger } from "#lib/engine/ledger.ts";
-import { accounts, connections, currencyChoices, regular, things } from "#lib/engine/pages.ts";
+import { accounts, connections, currencyChoices, rates, regular, searchTransactions, things, transactionRows, transactions } from "#lib/engine/pages.ts";
+import { DEFAULT_CONFIG, runReport } from "#lib/engine/widgets.ts";
 import type { Docs } from "#lib/engine/model.ts";
 import { createDashboard, ensureCashConnection, ensureDefaultDashboard, ensureSettings, merge, put, setDashboardCurrency, setSettings, type Change, type Put } from "./index.ts";
 
@@ -80,4 +81,43 @@ test("the empty cash account follows the choice only while there are no transact
 test("only currencies with exchange rates can be the main one", () => {
   expect(() => setSettings(ledgerOf({}), { currency: "51" })).toThrow("There are no exchange rates for this currency");
   expect(() => setSettings(ledgerOf({}), { currency: "" })).toThrow("Choose a currency");
+});
+
+test("the second currency gives the same totals as choosing it on the page", () => {
+  const bank = put("connection", { provider: "revolut", label: "Revolut", lastSyncedAt: null });
+  const [card, dollars] = [UAH, USD].map((currency) => put("account", { title: String(currency), type: "CARD", currency, externalId: String(currency) }, { parentId: bank.id }));
+  const lamp = put("asset", {
+    name: "Lamp", boughtOn: "2026-12-01", price: 9_999, currency: UAH, currentPrice: 5_001, usedPrice: null, note: null,
+    photoUrl: null, photoType: null, photoAt: null, soldOn: null, soldPrice: null, purchases: [],
+  });
+  const docs = {
+    connection: [bank], account: [card, dollars], transaction: [tx(card.id, UAH), tx(card.id, UAH), tx(dollars.id, USD)], asset: [lamp],
+    settings: [put("settings", { onboarding: {} as never, currency: UAH, secondCurrency: EUR })],
+  };
+  const list = [{ quote: EUR, day: "2026-12-01", rate: 49.13 }, { quote: USD, day: "2026-12-01", rate: 44.17 }, { quote: EUR, day: "2026-12-05", rate: 50.71 }];
+  const l = buildLedger({ docs, rates: list }), search = new URLSearchParams({ c: String(EUR) });
+  expect(l.second).toBe(EUR);
+  expect(accounts(l).second!.accounts).toEqual(accounts(l, { search }).accounts);
+  expect(connections(l).total.second).toEqual(connections(l, { search }).total.money[0]);
+  expect(things(l).second!.items).toEqual(things(l, { search }).items);
+  expect(regular(l).second!.items).toEqual(regular(l, { search }).items);
+  const found = (s?: URLSearchParams) => { const page = transactions(l, { search: s }); return searchTransactions(l, transactionRows(l), page).totals; };
+  const chosen = found(new URLSearchParams({ c: String(EUR), p: "all" }));
+  expect(found(new URLSearchParams({ c: String(UAH), p: "all" })).second).toEqual({ currency: EUR, income: chosen.income, expense: chosen.expense });
+  for (const metric of ["out", "net", "balance"] as const) {
+    const stat = { ...DEFAULT_CONFIG, chart: "stat", group: "month", metric, limit: null } as const;
+    expect(runReport(l, stat).second!.totals).toEqual(runReport(l, stat, undefined, EUR).totals!);
+    expect(runReport(l, stat, undefined, EUR).second).toBeUndefined();
+  }
+  expect([accounts, things, regular].map((page) => page(l, { search }).second)).toEqual([null, null, null]);
+  expect(accounts(buildLedger({ docs, rates: list.slice(0, 1) })).second).toBeNull();
+  expect([rates(l).quote, currencyChoices(l)]).toEqual([EUR, [UAH, EUR, USD]]);
+});
+
+test("the second currency can be taken away, and is never the main one", () => {
+  let l = after(ledgerOf({}), setSettings(ledgerOf({}), { currency: String(CZK), secondCurrency: String(EUR) }));
+  expect([l.currency, l.second]).toEqual([CZK, EUR]);
+  expect(after(l, setSettings(l, { currency: String(EUR) })).second).toBeNull();
+  l = after(l, setSettings(l, { secondCurrency: "" }));
+  expect([l.currency, l.second]).toEqual([CZK, null]);
 });

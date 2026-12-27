@@ -275,9 +275,15 @@
 {/snippet}
 
 {#snippet currencies()}
-  <Field label="Main currency" for="currency" class="max-w-xl">
-    <CurrencyPicker id="currency" value={String(db.ledger.currency)} pinned={pages.currencyChoices(db.ledger)} onchange={(v) => chosen.run((l) => setSettings(l, { currency: v }), "Saved")} />
-  </Field>
+  <div class="grid max-w-xl gap-5 sm:grid-cols-2">
+    <Field label="Main currency" for="currency">
+      <CurrencyPicker id="currency" value={String(db.ledger.currency)} pinned={pages.currencyChoices(db.ledger)} onchange={(v) => chosen.run((l) => setSettings(l, { currency: v }), "Saved")} />
+    </Field>
+    <Field label="Second currency" for="second_currency">
+      <CurrencyPicker id="second_currency" value={String(db.ledger.second ?? "")} extra={[{ value: "", label: "None" }]} pinned={pages.currencyChoices(db.ledger)} exclude={[db.ledger.currency]}
+        onchange={(v) => chosen.run((l) => setSettings(l, { secondCurrency: v }), "Saved")} />
+    </Field>
+  </div>
 {/snippet}
 
 {#snippet dateFormats()}
@@ -438,7 +444,7 @@
 
     <div class="mt-4 max-sm:mt-0">
       {@render section("s-profile", "Profile", "The name you see in Okane.", profile)}
-      {@render section("s-currency", "Currency", "Your totals are in it.", currencies)}
+      {@render section("s-currency", "Currency", "Totals are in the main one. The second one is small, below them.", currencies)}
       {@render section("s-dates", "Date format", "On all your devices.", dateFormats)}
       {@render section("s-ignored", "Ignored payments", "Not shown in Regular payments.", ignored)}
       {@render section("s-email", "Email", "You sign in with it.", emails)}

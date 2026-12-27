@@ -42,7 +42,7 @@ Check with `okane status`. If not signed in, run `okane login` in the background
 | Things they own | `okane things --json`, `things show <thing>`, `things add Laptop --price 1200 --currency USD --bought 2026-12-01 --tx <id>`, `things set <thing> --new-today 900 --used-today 600 --note "..." --photo <file or link> --sold 500 --sold-on 2026-12-01`, `things delete <thing>` |
 | Dashboards | `okane dashboards`, `dashboards show <dashboard> --json`, `dashboards add <name>`, `dashboards set <dashboard> --name Home --period 12m --currency USD`, `dashboards delete <dashboard>` |
 | Widgets | `okane widgets`, `widgets show <widget> --json` (settings and numbers), `widgets add <name> --on <dashboard> --chart columns --show spending --by month --only "group Food"`, `widgets set <widget> --period 3m`, `widgets place <widget> --on <dashboard> --width half --position 1`, `widgets copy/remove/delete`. Or between filters: `--only "category Groceries" --only "or account Black"`. All settings: `okane widgets --help` |
-| Main currency and date format | `okane settings`, `settings set --currency EUR --date-format DD.MM.YYYY` |
+| Main currency, second currency and date format | `okane settings`, `settings set --currency EUR --second-currency USD --date-format DD.MM.YYYY` |
 | Exchange rates | `okane rates USD --to EUR --date 2026-12-01 --amount 100 --json`, `okane rates refresh` |
 | Banks and accounts | `okane connections`, `connections add <bank>`, `accounts add-cash <name> --currency EUR`, `accounts rename <account> <new name>`, `connections rename <connection> <new name>`, `accounts delete`, `connections delete` |
 | Import a bank statement | `okane import <file> --connection <connection> [--part <card or currency>] [--account <account> \| --new-account <name>]` |
