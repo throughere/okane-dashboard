@@ -1,4 +1,5 @@
 import type { Condition, Outcome } from "#lib/rules/match.ts";
+import type { Every } from "./regular.ts";
 
 export type TxEdit = {
   date?: string | null;
@@ -44,6 +45,7 @@ export type Bodies = {
     soldOn: string | null; soldPrice: number | null; purchases: string[];
   };
   photo: Uint8Array | null;
+  regular: { payee: string; amount: number | null; currency: number | null; every: Every | null; ignored: boolean };
   settings: { onboarding: Onboarding; dateFormat?: string };
 };
 

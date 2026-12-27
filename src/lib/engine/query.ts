@@ -5,6 +5,7 @@ import { fold } from "#lib/fold.ts";
 import { addDays, isDay } from "./clock.ts";
 import { collate } from "./collate.ts";
 import { valueIn, type Ledger, type Tx } from "./ledger.ts";
+import { regularIds } from "./regular.ts";
 
 export type Filters = {
   from?: string | null;
@@ -188,6 +189,7 @@ export function accountTotals(l: Ledger) {
 }
 
 export function drillIds(l: Ledger, d: DrillSpec) {
+  if (d.regular) return { ids: regularIds(l, d.regular), currency: null };
   if (d.rule) return { ids: l.txs.filter((t) => t.rule?.ruleIds.includes(d.rule!)).map((t) => t.id), currency: null };
   const group = isGroupKey(d.group) ? d.group : null;
   const shift = d.shift && Number.isFinite(d.shift.start) && Number.isFinite(d.shift.end) ? d.shift : undefined;

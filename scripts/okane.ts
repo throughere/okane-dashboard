@@ -7,9 +7,10 @@ import { parseArgs } from "node:util";
 import { currencyAlpha, currencyCode, currencyExponent, fromMinor, isDisplayCurrency, UAH } from "#lib/currency.ts";
 import {
   aggregate, categoryTree, crossRate, DEFAULT_CONFIG, isGroupKey, listAssets, listDashboards, listLibrary, listPlacements, pages, parseConfig,
-  pgStamp, prettyKey, runReport, STATUSES, totals, where, windowOf, boardRange,
-  type Filters, type GroupKey, type Ledger, type Tx,
+  pgStamp, prettyKey, runReport, STATUSES, totals, where, windowOf, boardRange, EVERY, EVERY_LABEL, isEvery,
+  type Filters, type GroupKey, type Ledger, type Regular, type Tx,
 } from "#lib/engine/index.ts";
+import { listRegular, payeeKey } from "#lib/engine/regular.ts";
 import { deviceNow } from "#lib/time.ts";
 import { ruleName } from "#lib/engine/ledger.ts";
 import { CATEGORY_COLORS, categoryColor, oneEmoji } from "#lib/category-look.ts";
@@ -20,9 +21,9 @@ import { FIELDS, OPS } from "#lib/rules/match.ts";
 import {
   applyRules, assetFields, clearOverride, CommandError, createAsset, createCashAccount, createCategory, createConnection, createDashboard,
   createGroup, createManualTransaction, createRule, deleteAccount, deleteAsset, deleteCategory, deleteConnection, deleteDashboard,
-  deleteGroup, deleteManualTransaction, deleteRule, deleteWidget, duplicateOnBoard, duplicateWidget, ensureCashConnection, fail, isDay,
-  merge, moveCategory, now, patch, photoChange, placeWidget, previewRule, renameAccount, renameCategory, renameConnection,
-  saveOverride, saveReport, setDateFormat, toggleRule, unplaceWidget, updateAsset, updateCategory, updateGroup, updateRule,
+  deleteGroup, deleteManualTransaction, deleteRegular, deleteRule, deleteWidget, duplicateOnBoard, duplicateWidget, ensureCashConnection, fail, isDay,
+  merge, moveCategory, now, patch, photoChange, placeWidget, previewRule, renameAccount, renameCategory, renameConnection, restoreRegular,
+  saveOverride, saveReport, setDateFormat, setRegular, toggleRule, unplaceWidget, updateAsset, updateCategory, updateGroup, updateRule,
   type Change, type PhotoChange, type Put,
 } from "#lib/client/commands/index.ts";
 import {
@@ -75,6 +76,11 @@ See
   groups                 groups of categories
   rules                  rules, in their order
   rules show <rule>      one rule
+  regular                subscriptions and regular payments, the next one first
+      --all              also the stopped ones
+      --currency USD
+  regular show <payment> one of them, with everything paid
+  regular ignored        deleted ones that Okane won’t find again
   things                 things you own
       --currency USD
   things show <thing>    one thing
@@ -140,6 +146,13 @@ Change (add --dry to see what would change, without saving)
       --account <account> or --new-account <name>
       --part <card or currency>   if the file has several
   mirrors                update jars, deposits, bonds and investments
+  regular add <payee> --every month
+                         a payment Okane didn’t find itself
+  regular set <payment> --every year
+                         how often: ${EVERY.join(", ")}
+  regular delete <payment> --yes
+                         its transactions stay, Okane won’t find it again
+  regular bring-back <payment>
   things add <name> --price 1200
   things set <thing>     only what you add changes
       --name <new name> --price 1200 --currency USD --bought 2026-12-01
@@ -292,10 +305,11 @@ const signed = (n: number, currency: string) => {
 
 type Row = Record<string, unknown>;
 
-const MONEY = new Set(["amount", "balance", "income", "spending", "net", "price", "newToday", "usedToday", "leftToPay", "sold"]);
+const MONEY = new Set(["amount", "balance", "income", "spending", "net", "price", "newToday", "usedToday", "leftToPay", "sold", "perMonth", "perYear"]);
+const SHOWN = new Set(["perMonth", "perYear"]);
 const HEADERS: Record<string, string> = {
   id: "ID", last: "Last used", latest: "Last used", imported: "Last import", leftOut: "Left out",
-  newToday: "New today", usedToday: "Used today", leftToPay: "Left to pay", categoryGroup: "Group", provider: "Bank", mcc: "Shop type", count: "Transactions", kind: "Type", icon: "Emoji", sets: "Then",
+  newToday: "New today", usedToday: "Used today", leftToPay: "Left to pay", every: "How often", perMonth: "Per month", perYear: "Per year", categoryGroup: "Group", provider: "Bank", mcc: "Shop type", count: "Transactions", kind: "Type", icon: "Emoji", sets: "Then",
 };
 const EMPTY: Record<string, string> = { payee: "No payee", category: "Uncategorised", group: "No group" };
 
@@ -323,7 +337,7 @@ function cellText(key: string, row: Row): string {
   if (isEmpty(v)) return EMPTY[key] ?? "—";
   if (MONEY.has(key) && typeof v === "number") {
     const { currency, unit } = row as { currency?: string; unit?: string };
-    return currency ? `${signed(v, currency)} ${currency}` : signed(v, unit ?? "UAH");
+    return currency && !SHOWN.has(key) ? `${signed(v, currency)} ${currency}` : signed(v, unit ?? "UAH");
   }
   if (typeof v === "number") return v.toLocaleString("en-GB");
   if (typeof v === "boolean") return v ? "yes" : "no";
@@ -410,12 +424,12 @@ function txOf(l: Ledger, id: string) {
   return l.txById.get(id) ?? fail(`No transaction “${id}”. See: ${ME} tx`);
 }
 
-function named<T extends { id: string }>(list: T[], ref: string, nameOf: (x: T) => string, word: string): T {
+function named<T extends { id: string }>(list: T[], ref: string, nameOf: (x: T) => string, word: string, where = `${word}s`): T {
   const name = ref.trim().toLowerCase();
   const byId = list.find((x) => x.id === name);
   const hits = byId ? [byId] : list.filter((x) => nameOf(x).trim().toLowerCase() === name);
-  if (!hits.length) fail(`No ${word} “${ref}”. See: ${ME} ${word}s`);
-  if (hits.length > 1) fail(`${count(hits.length, word)} are called “${ref}”. Use the ID instead. See: ${ME} ${word}s`);
+  if (!hits.length) fail(`No ${word} “${ref}”. See: ${ME} ${where}`);
+  if (hits.length > 1) fail(`${count(hits.length, word)} are called “${ref}”. Use the ID instead. See: ${ME} ${where}`);
   return hits[0];
 }
 
@@ -609,6 +623,21 @@ function thingRows(l: Ledger, show: number) {
   }));
 }
 
+const REGULAR = { every: { type: "string" } } as const;
+
+const regularOf = (l: Ledger, ref: string, show = UAH) => named(listRegular(l, show).items, ref, (r) => r.payee, "regular payment", "regular --all");
+
+function everyOf(v: string | undefined) {
+  if (v !== undefined && !isEvery(v)) throw new UsageError(`--every can be ${listed([...EVERY]).replace(" and ", " or ")}`);
+  return v;
+}
+
+const regularRow = (r: Regular, show: number) => ({
+  payee: r.payee, next: r.next, late: r.late, every: r.every, amount: money(r.amount, r.currency), currency: currencyAlpha(r.currency),
+  perMonth: money(r.perMonth, show), perYear: money(r.perYear, show), category: r.category, account: r.account.label,
+  state: r.state, id: r.id,
+});
+
 const widgetReader = (l: Ledger) => ({
   valuesOf: (field: FilterField, name: string): string[] => {
     const typed = name.toLowerCase();
@@ -661,7 +690,7 @@ type Command = {
   run: (o: { s: Session; values: Record<string, any>; positionals: string[]; dry: boolean }) => Promise<Out> | Out;
 };
 
-const ALIASES: Record<string, string> = { transactions: "tx", group: "groups", category: "categories", rule: "rules", account: "accounts", connection: "connections", rate: "rates", transaction: "tx", thing: "things", dashboard: "dashboards", widget: "widgets" };
+const ALIASES: Record<string, string> = { transactions: "tx", group: "groups", category: "categories", rule: "rules", account: "accounts", connection: "connections", rate: "rates", transaction: "tx", thing: "things", dashboard: "dashboards", widget: "widgets", subscriptions: "regular", subscription: "regular" };
 
 const STATUS_WORDS: Record<string, string> = { completed: "booked", pending: "pending", "info-only": "information" };
 const wordOf = (status: string) => Object.keys(STATUS_WORDS).find((k) => STATUS_WORDS[k] === status)!.replace("-", " ");
@@ -1120,6 +1149,88 @@ const COMMANDS: Record<string, Command> = {
   },
   "rules apply": {
     run: ({ s }) => said(applyRules(s.ledger).message ?? "Applied"),
+  },
+
+  regular: {
+    options: { currency: { type: "string" }, all: { type: "boolean" } },
+    run: ({ s, values }) => {
+      const show = displayCurrency(values.currency ?? "UAH"), unit = currencyAlpha(show);
+      const { items, missingRates } = listRegular(s.ledger, show);
+      const active = items.filter((r) => r.state === "active");
+      const payments = (values.all ? items : active).map((r) => regularRow(r, show));
+      const sum = (key: "perMonth" | "perYear") => money(active.reduce((n, r) => n + r[key], 0), show)!;
+      const json = { payments, currency: unit, perMonth: sum("perMonth"), perYear: sum("perYear"), missingRates };
+      const rows = payments.map((p) => ({ ...p, every: EVERY_LABEL[p.every], unit }));
+      const text = rows.length
+        ? `${table(rows, ["next", "payee", "every", "amount", "perMonth", "perYear", "account", ...(values.all ? ["state"] : []), "id"])}\n` +
+          `Total: ${signed(json.perMonth, unit)} ${unit} per month, ${signed(json.perYear, unit)} ${unit} per year${missingRates ? `\n${NO_RATES}` : ""}`
+        : "No regular payments yet";
+      return { json, text };
+    },
+  },
+  "regular show": {
+    args: 1, options: { currency: { type: "string" } },
+    run: ({ s, values, positionals: [ref] }) => {
+      const show = displayCurrency(values.currency ?? "UAH"), unit = currencyAlpha(show);
+      const r = regularOf(s.ledger, ref, show), row = regularRow(r, show);
+      const change = r.change && { date: r.change.day, from: money(r.change.from, r.change.currency), to: money(r.change.to, r.change.currency), currency: currencyAlpha(r.change.currency) };
+      const payments = r.payments.map((p) => ({ date: p.day, payee: p.payee, amount: money(p.amount, p.currency), currency: currencyAlpha(p.currency), category: p.category, account: p.account, id: p.id }));
+      const paid = money(r.paid, show);
+      const { currency, ...rest } = row, plain = (n: number, code = currency) => `${signed(n, code)} ${code}`;
+      return {
+        json: { ...rest, currency, shownIn: unit, paid, priceChange: change, payments },
+        text: `${details([
+          ["Payee", row.payee], ["How often", EVERY_LABEL[r.every]], ["Next payment", row.next], ["State", r.state === "active" ? null : row.state],
+          ["Last amount", plain(row.amount!)],
+          ["New price", change && `${plain(change.from!, change.currency)} → ${plain(change.to!, change.currency)} on ${change.date}`],
+          ["Per month", plain(row.perMonth!, unit)], ["Per year", plain(row.perYear!, unit)], ["Paid in total", plain(paid!, unit)],
+          ["Category", row.category], ["Account", row.account], ["ID", row.id],
+        ])}\n\n${table(payments.slice().reverse(), ["date", "amount", "payee", "id"])}`,
+      };
+    },
+  },
+  "regular add": {
+    args: 1, writes: true, options: { every: REGULAR.every },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const every = everyOf(values.every);
+      if (!every) throw new UsageError("Add --every month");
+      const { items, free } = listRegular(s.ledger, UAH), key = payeeKey(ref);
+      const known = items.find((r) => payeeKey(r.payee) === key);
+      if (known) fail(`“${known.payee}” is already there. Change it: ${ME} regular set`);
+      const payee = free.find((p) => payeeKey(p) === key) ?? fail(`No spending with the payee “${ref}”. See: ${ME} tx --search`);
+      return said(await write(s, setRegular(s, { payee, amount: null, currency: null, every }), dry));
+    },
+  },
+  "regular set": {
+    args: 1, writes: true, options: REGULAR,
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      changes(REGULAR, values);
+      const r = regularOf(s.ledger, ref);
+      return said(await write(s, setRegular(s, { ...r.target, every: everyOf(values.every) }), dry));
+    },
+  },
+  "regular delete": {
+    args: 1, writes: true, options: { yes: { type: "boolean" } },
+    run: async ({ s, values, positionals: [ref], dry }) => {
+      const r = regularOf(s.ledger, ref);
+      if (!values.yes && !dry) fail(`Delete “${r.payee}”? Its transactions stay. Add --yes`);
+      return said(await write(s, deleteRegular(s, r), dry));
+    },
+  },
+  "regular ignored": {
+    run: ({ s }) => {
+      const rows = listRegular(s.ledger, UAH).ignored.map((i) => ({
+        payee: i.payee, amount: i.currency == null ? null : money(-i.amount!, i.currency), currency: i.currency == null ? null : currencyAlpha(i.currency), id: i.id,
+      }));
+      return { json: rows, text: rows.length ? table(rows, ["payee", "amount", "id"]) : "Nothing ignored" };
+    },
+  },
+  "regular bring-back": {
+    args: 1, writes: true,
+    run: async ({ s, positionals: [ref], dry }) => {
+      const i = named(listRegular(s.ledger, UAH).ignored, ref, (x) => x.payee, "ignored payment", "regular ignored");
+      return said(await write(s, restoreRegular(s, { id: i.id }), dry));
+    },
   },
 
   things: {
