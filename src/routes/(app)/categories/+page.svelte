@@ -9,6 +9,7 @@
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
   import { keepPlace } from "#lib/client/place.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
+  import CategorisePopup from "#lib/components/categorise-popup.svelte";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
@@ -30,8 +31,16 @@
   let search = $state("");
   let category = $state<Job | null>(null);
   let group = $state<Group | "new" | null>(null);
+  let categorising = $state(false);
 
   const phone = new IsMobile();
+
+  function categorise(e: MouseEvent) {
+    if (!phone.current) return;
+    e.preventDefault();
+    categorising = true;
+  }
+
   const place = keepPlace("categories");
   let width = $state(0);
   const cols = $derived(phone.current || width < 672 ? 1 : width < 928 ? 2 : 3);
@@ -77,7 +86,7 @@
 {#snippet controls()}
   <SearchField bind:value={search} label="Search categories" />
   {#if tree.uncategorised}
-    <a href="/transactions#category={NO_CATEGORY}" class="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[0.9375rem] pointer-coarse:h-9">
+    <a href="/transactions#category={NO_CATEGORY}" onclick={categorise} class="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[0.9375rem] pointer-coarse:h-9">
       {n(tree.uncategorised)} uncategorised <ArrowRightIcon class="size-3.5" />
     </a>
   {/if}
@@ -157,6 +166,9 @@
   </div>
 {/if}
 
+{#if categorising}
+  <CategorisePopup onclosed={() => (categorising = false)} />
+{/if}
 {#if group}
   {#key group}
     <GroupPopup group={group === "new" ? null : group} {tree} onclose={() => (group = null)} />
