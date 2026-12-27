@@ -9,6 +9,7 @@
   import { page } from "$app/state";
   import { showDay } from "#lib/client/dates.svelte.ts";
   import { hash, hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { keepPlace } from "#lib/client/place.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import ColumnSearch from "#lib/components/app/column-search.svelte";
   import CurrencyPicker from "#lib/components/app/currency-picker.svelte";
@@ -39,6 +40,7 @@
   const data = $derived(pages.things(db.ledger, { search: hash }));
   const photos = new Photos(() => data.items);
   const compact = new IsMobile(1024);
+  const place = keepPlace("things");
 
   const VIEW = "okane-things";
   let view = $state<"photos" | "table">(localStorage.getItem(VIEW) === "table" ? "table" : "photos");
@@ -59,7 +61,10 @@
 
   const percent = (part: number, whole: number) => Math.round((part / whole - 1) * 100);
   const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("en-GB")}%`;
-  const known = (k: Sum, s: typeof all) => (k !== "sold" && s[k].count < s.price.count ? `${s[k].count} of ${s.price.count} · ` : "");
+  const known = (k: Sum, s: typeof all) => {
+    const owned = s.price.count - s.sold.count;
+    return k !== "sold" && s[k].count < owned ? `${s[k].count} of ${owned} · ` : "";
+  };
 
   const fit = $derived(
     fitColumns(width, [columns], 1, (k, whole) => {
@@ -78,7 +83,7 @@
   );
   const figured = $derived(sums.slice(1).filter((k) => total[k].count));
 
-  const LINES = "grid grid-cols-[minmax(min-content,1fr)_auto] content-start gap-x-2 text-xs sm:w-72";
+  const LINES = "grid grid-cols-[minmax(min-content,1fr)_auto] content-start gap-x-2 text-xs";
 
   const setCurrency = (code: string) => {
     const p = hash.copy();
@@ -143,7 +148,7 @@
 {#snippet entry(one: Thing)}
   {@const s = sumThings([one])}
   {@const gone = one.soldShown != null}
-  <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-3 {gone ? 'text-muted-foreground' : ''}">
+  <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] content-start gap-x-3 {gone ? 'text-muted-foreground' : ''}">
     <button type="button" class="focus-visible:after:ring-ring line-clamp-2 text-left leading-5 font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset" title={one.name}
       onclick={() => (opened = one)}>{one.name}</button>
     <Money value={s.price.amount} currency={data.show} tone="plain" class="text-right leading-5 font-medium {gone ? 'text-muted-foreground!' : ''}" />
@@ -154,7 +159,7 @@
       </span>
       {#if one.note}<span class="line-clamp-2 wrap-anywhere">{one.note}</span>{/if}
     </div>
-    <div class="{LINES} max-sm:col-span-2">{@render lines(sums.slice(1).filter((k) => s[k].count), s, one)}</div>
+    <div class="{LINES} max-sm:col-span-2 sm:w-64">{@render lines(sums.slice(1).filter((k) => s[k].count), s, one)}</div>
   </div>
 {/snippet}
 
@@ -162,21 +167,18 @@
   {@const s = sumThings([one])}
   {@const gone = one.soldPrice != null}
   <li class="bg-card hover:border-foreground/25 group relative flex min-w-0 flex-col overflow-hidden rounded-xs border transition-colors">
-    <Photo src={photos.of(one)} large class="aspect-[4/3] w-full rounded-none border-0 border-b {gone ? 'opacity-60 grayscale' : ''}" />
-    <div class="flex flex-1 flex-col gap-1 p-4 pt-3 max-sm:p-3">
+    <Photo src={photos.of(one)} waiting={photos.waits(one)} large class="aspect-[4/3] w-full rounded-none border-0 border-b {gone ? 'opacity-60 grayscale' : ''}" />
+    <div class="flex flex-1 flex-col gap-1 p-4 pt-3 max-sm:p-3 max-[22rem]:p-2">
       <button type="button" class="focus-visible:after:ring-ring line-clamp-2 text-left leading-5 font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset" title={one.name}
         onclick={() => (opened = one)}>{one.name}</button>
-      {#if one.note}<p class="text-muted-foreground line-clamp-2 text-xs wrap-anywhere">{one.note}</p>{/if}
-      {#if one.boughtOn}<p class="text-muted-foreground num text-xs">Bought {showDay(one.boughtOn)}</p>{/if}
-      {#if one.soldOn}<p class="text-muted-foreground num text-xs">Sold {showDay(one.soldOn)}</p>{/if}
-      <div class="mt-auto pt-2">
+      <div>
         <Money value={s.price.amount} currency={data.show} tone="plain" class="block text-lg font-semibold {gone ? 'text-muted-foreground!' : ''}" />
         {#each sums.slice(1).filter((k) => s[k].count) as k (k)}
           <p class="flex flex-wrap items-baseline gap-x-2 text-xs leading-5">
             <span class="text-muted-foreground mr-auto">{LABEL[k]}</span>
-            <span class="flex items-baseline gap-2">
+            <span class="flex items-baseline gap-2 max-[22rem]:flex-wrap max-[22rem]:gap-x-1.5 max-[22rem]:gap-y-0">
               <Money value={s[k].amount} currency={data.show} tone={TONE[k]} size="xs" />
-              {#if k !== "left"}<span class="num text-muted-foreground min-w-10 text-right">{@render detail(k, s, one)}</span>{/if}
+              {#if k !== "left"}<span class="num text-muted-foreground min-w-10 text-right max-[22rem]:min-w-0">{@render detail(k, s, one)}</span>{/if}
             </span>
           </p>
         {/each}
@@ -186,6 +188,9 @@
           <p class="text-muted-foreground num mt-1 text-xs">{paid}% paid</p>
         {/if}
       </div>
+      {#if one.boughtOn}<p class="text-muted-foreground text-xs">Bought <span class="num">{showDay(one.boughtOn)}</span></p>{/if}
+      {#if one.soldOn}<p class="text-muted-foreground text-xs">Sold <span class="num">{showDay(one.soldOn)}</span></p>{/if}
+      {#if one.note}<p class="text-muted-foreground line-clamp-2 text-xs wrap-anywhere">{one.note}</p>{/if}
     </div>
   </li>
 {/snippet}
@@ -193,7 +198,7 @@
 {#snippet summed()}
   {#if data.items.length > 1}
     {#if figured.length}
-      <div class="bg-card flex border-t px-4 py-2.5 md:px-6"><div class="{LINES} max-sm:flex-1 sm:ml-auto">{@render lines(figured, total, null)}</div></div>
+      <div class="bg-card flex border-t px-4 py-2.5 md:px-6"><div class="{LINES} max-sm:flex-1 sm:ml-auto sm:w-80">{@render lines(figured, total, null)}</div></div>
     {/if}
     <div class="bg-card sticky bottom-0 pb-[env(safe-area-inset-bottom)] font-semibold">
       <div class="bg-muted/50 flex h-11 items-center justify-between gap-3 border-t px-4 md:px-6">
@@ -219,7 +224,7 @@
       {#each sections as g (g.title)}
         <section class="grid gap-3">
           {#if sections.length > 1}<h2 class="font-semibold">{g.title} <span class="text-muted-foreground num ml-1 text-xs font-normal">{g.list.length}</span></h2>{/if}
-          <ul class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] sm:gap-4">
+          <ul class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(max(15rem,12vw),1fr))] sm:gap-4">
             {#each g.list as i (i.id)}{@render card(i)}{/each}
           </ul>
         </section>
@@ -230,11 +235,11 @@
     {#if compact.current}
       {@render summed()}
     {:else if data.items.length > 1}
-      <dl class="bg-card sticky bottom-0 z-10 grid auto-cols-fr grid-flow-col divide-x rounded-xs border">
+      <dl class="bg-card after:bg-background sticky bottom-6 z-10 grid auto-cols-auto grid-flow-col divide-x rounded-xs border after:absolute after:-inset-x-px after:top-full after:mt-px after:h-6 after:border-0">
         <div class="bg-muted/50 flex items-center gap-3 px-4 py-2 font-semibold"><dt>Total</dt><dd class="text-muted-foreground num font-normal">{count(visible.length, "thing")}</dd></div>
         {#each sums.filter((k) => k === "price" || total[k].count) as k (k)}
-          <div class="bg-muted/50 flex min-w-0 items-center justify-between gap-3 px-4 py-2">
-            <dt class="text-muted-foreground text-sm">{LABEL[k]}</dt>
+          <div class="bg-muted/50 flex min-w-0 px-4 py-2 {width && width < 928 ? 'flex-col items-end' : 'items-center justify-between gap-3'}">
+            <dt class="text-muted-foreground">{LABEL[k]}</dt>
             <dd class="text-right leading-5">
               <Money value={total[k].amount} currency={data.show} tone={TONE[k]} class="block font-semibold" />
               <span class="num text-muted-foreground block text-xs empty:hidden">{@render detail(k, total, null)}</span>
@@ -245,8 +250,8 @@
     {/if}
   </div>
 {:else if table}
-  <Panel flush class="min-h-96 flex-1" bodyClass="relative">
-    <div class="absolute inset-0 flex flex-col overflow-auto">
+  <Panel flush class="min-h-96 flex-1 low:min-h-0" bodyClass="relative">
+    <div {@attach place} class="absolute inset-0 flex flex-col overflow-auto low:static low:overflow-visible">
       <table class="table-lines w-full table-fixed text-[0.9375rem]">
         {@render widths()}
         <thead class="bg-card sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--border)]">
@@ -266,7 +271,7 @@
             <tr class="hover:bg-muted/50 h-16 cursor-pointer border-b transition-colors {i.soldPrice == null ? '' : 'text-muted-foreground'}" onclick={() => (opened = i)}>
               <td class="py-1.5 pl-4">
                 <button type="button" class="focus-visible:ring-ring flex w-full min-w-0 cursor-pointer items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset">
-                  <Photo src={photos.of(i)} class="size-11 {i.soldPrice == null ? '' : 'opacity-60'}" />
+                  <Photo src={photos.of(i)} waiting={photos.waits(i)} class="size-11 {i.soldPrice == null ? '' : 'opacity-60'}" />
                   <span class="grid min-w-0">
                     <span class="truncate font-medium" title={i.name}>{i.name}</span>
                     {#if i.note}<span class="text-muted-foreground truncate text-xs" title={i.note}>{i.note}</span>{/if}
@@ -280,9 +285,10 @@
         </tbody>
       </table>
       {#if visible.length}
-        <div class="-mt-px flex flex-1" aria-hidden="true">
-          {#each columns as k (k)}<span class="not-first:shadow-[inset_1px_0_0_var(--border)]" style={fit.share(k)}></span>{/each}
-        </div>
+        <table class="table-lines -mt-px w-full flex-1 table-fixed" aria-hidden="true">
+          {@render widths()}
+          <tbody><tr>{#each columns as k (k)}<td></td>{/each}</tr></tbody>
+        </table>
       {:else}
         {@render nothing()}
       {/if}
@@ -308,7 +314,7 @@
     <ul class="-mb-px">
       {#each visible as i (i.id)}
         <li class="active:bg-muted/50 relative flex gap-3 border-b px-4 py-2.5 md:px-6">
-          <Photo src={photos.of(i)} class="size-10 {i.soldPrice == null ? '' : 'opacity-60'}" />
+          <Photo src={photos.of(i)} waiting={photos.waits(i)} class="size-10 {i.soldPrice == null ? '' : 'opacity-60'}" />
           {@render entry(i)}
         </li>
       {/each}

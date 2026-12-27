@@ -15,7 +15,7 @@
 </script>
 
 <fieldset class="grid gap-2">
-  <legend class="mb-2 text-sm font-medium">Amount in {currencyAlpha(found.show)}</legend>
+  <legend class="mb-1.5 text-sm leading-none font-medium">Amount in {currencyAlpha(found.show)}</legend>
   <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
     <Input class="num h-8" inputmode="decimal" placeholder="From" aria-label="Amount from" value={min.text} oninput={(e) => min.type(e.currentTarget.value, 350)} />
     <span class="text-muted-foreground">–</span>

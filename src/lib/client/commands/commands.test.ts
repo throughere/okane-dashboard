@@ -318,6 +318,10 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     s = apply(s, c.createConnection(s, { provider: "otp" }));
     expect(labels(s).sort()).toEqual(["Joint", "Monobank", "Monobank 2", "Monobank 3", "OTP bank"]);
     expect(c.newConnectionName(s, "otp")).toBe("OTP bank 2");
+    expect(tryMsg(() => c.createConnection(s, { provider: "otp", label: "joint" }))).toBe("“Joint” already exists");
+    const { id } = buildLedger(s).connections.find((x) => x.body.label === "Joint")!;
+    expect(tryMsg(() => c.renameConnection(s, { id, label: "Monobank" }))).toBe("“Monobank” already exists");
+    expect(c.renameConnection(s, { id, label: "JOINT" }).puts).toHaveLength(1);
   });
 
   test("someone who already has cash keeps its name and gets no second one", () => {
@@ -453,7 +457,7 @@ describe.skipIf(!db)("commands on the real user's documents (read-only)", () => 
     expect(cleared.deletes).toEqual([ph.id]);
     expect(tryMsg(() => c.assetFields({ name: "x", price: "" }))).toBe("Enter a price");
     expect(tryMsg(() => c.assetFields({ name: "", price: "5" }))).toBe("Enter a name");
-    expect(tryMsg(() => c.assetFields({ name: "x", price: "5", usedPrice: "cheap" }))).toBe("“cheap” isn’t a price");
+    expect(tryMsg(() => c.assetFields({ name: "x", price: "5", usedPrice: "cheap" }))).toBe("Enter a price");
     expect(c.deleteAsset(s2, { id: a.id }).deletes).toEqual([a.id]);
     expect(c.deleteAsset(l, { id: a.id })).toEqual(c.none("Deleted"));
   });

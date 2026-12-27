@@ -8,7 +8,6 @@ import { change, clean, fail, ledgerOf, merge, newId, none, optionalUuid, patch,
 
 const groupKind = (k: string) => (k === "income" || k === "transfer" ? k : "expense");
 
-
 export const categoryNamed = (l: Ledger, name: string) =>
   l.categoryByName.get(name) ?? l.categories.find((c) => sameName(c.body.name, name));
 

@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { Action } from "#lib/client/action.svelte.ts";
+  import { takeFresh } from "#lib/client/form.ts";
   import { clearOverride, deleteManualTransaction, saveOverride, withCategory } from "#lib/client/commands/index.ts";
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
@@ -41,20 +42,16 @@
     excluded: t.excluded,
     note: t.note ?? "",
   });
-  type Fields = ReturnType<typeof read>;
   let seen = untrack(() => read(tx));
   const f = $state({ ...seen });
 
   $effect.pre(() => {
-    const fresh = read(tx);
-    untrack(() => {
-      Object.assign(f, Object.fromEntries(Object.entries(fresh).filter(([k]) => f[k as keyof Fields] === seen[k as keyof Fields])));
-      seen = fresh;
-    });
+    const now = read(tx);
+    untrack(() => (seen = takeFresh(f, seen, now)));
   });
 
   const STATUSES: Option[] = [
-    { value: "booked", label: "Booked" },
+    { value: "booked", label: "Completed" },
     { value: "pending", label: "Pending" },
     { value: "information", label: "Info only", hint: "left out" },
   ];
@@ -160,7 +157,7 @@
   </div>
 
   {#snippet start()}
-    {#if tx.byHand}<Button variant="destructive-ghost" disabled={act.pending} onclick={() => (asking = true)}>Delete</Button>{/if}
+    {#if tx.byHand}<Button variant="destructive-ghost" disabled={act.pending} onclick={() => { act.reset(); asking = true; }}>Delete</Button>{/if}
     {#if tx.edited}<Button variant="ghost" disabled={act.pending} class="text-muted-foreground" onclick={revert}>Undo edits</Button>{/if}
   {/snippet}
   {#snippet footer()}

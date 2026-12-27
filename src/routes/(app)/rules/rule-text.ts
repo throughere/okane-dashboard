@@ -4,7 +4,6 @@ export type RulesPage = ReturnType<typeof rules>;
 export type Rule = RulesPage["rules"][number];
 type Condition = Rule["conditions"][number];
 
-
 function conditionText(data: RulesPage, c: Condition): { what: string; value: string } {
   if (c.field === "direction") return { what: c.op === "not_equals" ? "Not" : "", value: c.value === "in" ? "Money in" : "Money out" };
   const field = data.fields.find((f) => f.id === c.field)?.label.replace(" (MCC)", "") ?? c.field;

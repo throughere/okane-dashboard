@@ -7,6 +7,7 @@
   import TagsIcon from "@lucide/svelte/icons/tags";
   import { sameName } from "#lib/bank/accounts.ts";
   import { hashHref } from "#lib/client/hash-params.svelte.ts";
+  import { keepPlace } from "#lib/client/place.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
   import EmptyState from "#lib/components/app/empty-state.svelte";
@@ -24,13 +25,14 @@
   const tree = $derived(pages.categories(db.ledger).tree);
   type Group = (typeof tree)["groups"][number];
   type Line = { name: string; transactions: number; id?: string };
-  type Block = { group?: Group; name: string; kind: string; categories: Line[] };
+  type Block = { group?: Group; into?: string; name: string; kind: string; categories: Line[] };
 
   let search = $state("");
   let category = $state<Job | null>(null);
   let group = $state<Group | "new" | null>(null);
 
   const phone = new IsMobile();
+  const place = keepPlace("categories");
   let width = $state(0);
   const cols = $derived(phone.current || width < 672 ? 1 : width < 928 ? 2 : 3);
 
@@ -40,9 +42,9 @@
       .toSorted((a, b) => ORDER.indexOf(kindOf(a.kind)) - ORDER.indexOf(kindOf(b.kind)))
       .map((g) => {
         const kind = KINDS.find((k) => k.value === kindOf(g.kind))!;
-        return { group: g, name: g.name, kind: kind.value === "expense" || sameName(kind.label, g.name) ? "" : kind.label, categories: g.categories };
+        return { group: g, into: g.id, name: g.name, kind: kind.value === "expense" || sameName(kind.label, g.name) ? "" : kind.label, categories: g.categories };
       });
-    if (tree.ungrouped.length) all.push({ name: "No group", kind: "", categories: tree.ungrouped });
+    if (tree.ungrouped.length) all.push({ into: "", name: "No group", kind: "", categories: tree.ungrouped });
     if (tree.stray.length) all.push({ name: "Not in your list", kind: "", categories: tree.stray });
     if (!search.trim()) return all;
     return all.map((g) => ({ ...g, categories: g.categories.filter((c) => hasWords(`${g.group?.name ?? ""} ${c.name}`, search)) })).filter((g) => g.categories.length || hasWords(g.group?.name ?? "", search));
@@ -55,7 +57,7 @@
   const n = (v: number) => v.toLocaleString("en-GB");
   const total = $derived(count(listed.length, "category"));
   const EDIT = "text-muted-foreground relative size-8 shrink-0 pointer-coarse:size-9";
-  const HOVER = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100";
+  const HOVER = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-60";
   const COVER = "focus-visible:ring-ring absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-inset";
 </script>
 
@@ -63,7 +65,7 @@
 
 <PageChrome
   title="Categories"
-  help={{ title: "Categories", body: ["A category’s group decides if it counts as spending, income or a transfer."] }}
+  help={{ title: "Categories", body: ["A group’s type sorts this page."] }}
   controls={any ? controls : undefined}
   fillControls
 >
@@ -98,15 +100,17 @@
   </li>
 {/snippet}
 
-{#snippet block({ group: g, name, kind, categories }: Block)}
+{#snippet block({ group: g, into, name, kind, categories }: Block)}
   <section>
     <header class="group/head bg-muted/50 flex h-11 items-center gap-2 border-b px-4 text-sm font-semibold">
       <h2 class="min-w-0 truncate tracking-[-0.01em]" title={name}>{name}</h2>
       {#if kind}<span class="text-muted-foreground shrink-0 font-normal">{kind}</span>{/if}
       {#if g}
         <Button variant="ghost" size="icon" class="{EDIT} {HOVER} ml-auto group-hover/head:opacity-100" aria-label="Edit group {name}" onclick={() => (group = g)}><PencilIcon class="size-4" /></Button>
-        <span class="flex w-12 shrink-0 justify-end">
-          <Button variant="ghost" size="icon" class="{EDIT} -mr-2 pointer-coarse:-mr-2.5" aria-label="Add a category to {name}" onclick={() => (category = { groupId: g.id })}><PlusIcon class="size-4" /></Button>
+      {/if}
+      {#if into != null}
+        <span class="flex w-12 shrink-0 justify-end {g ? '' : 'ml-auto'}">
+          <Button variant="ghost" size="icon" class="{EDIT} -mr-2 pointer-coarse:-mr-2.5" aria-label="Add a category to {name}" onclick={() => (category = { groupId: into })}><PlusIcon class="size-4" /></Button>
         </span>
       {/if}
     </header>
@@ -149,7 +153,7 @@
   <div class="bg-card -m-4 flex flex-1 flex-col">{@render list()}</div>
 {:else}
   <div class="flex flex-1 flex-col" bind:clientWidth={width}>
-    <Panel flush class="flex-1" bodyClass="flex flex-col">{@render list()}</Panel>
+    <Panel flush class="min-h-96 flex-1 low:min-h-0" bodyClass="relative"><div {@attach place} class="absolute inset-0 flex flex-col overflow-auto low:static low:overflow-visible">{@render list()}</div></Panel>
   </div>
 {/if}
 

@@ -8,6 +8,7 @@
   import { Action } from "#lib/client/action.svelte.ts";
   import { toggleRule } from "#lib/client/commands/index.ts";
   import { hash } from "#lib/client/hash-params.svelte.ts";
+  import { keepPlace } from "#lib/client/place.svelte.ts";
   import { data as db } from "#lib/client/store.svelte.ts";
   import AppSelect from "#lib/components/app/app-select.svelte";
   import CategoryBadge from "#lib/components/app/category-badge.svelte";
@@ -33,6 +34,7 @@
   const ordered = $derived(rules.length > 1 && rules[0].priority !== rules[rules.length - 1].priority);
   const looks = $derived(new Map(data.categories.map((c) => [c.name, c])));
   const phone = new IsMobile(1024);
+  const place = keepPlace("rules");
   let width = $state(0);
   const narrow = $derived(phone.current || (width > 0 && width < 900));
 
@@ -56,10 +58,11 @@
       const stays = kept.has(r.id);
       if (!stays && !(narrow || view !== "off" ? IN[view](r) : true)) return false;
       const name = r.name, when = whenText(data, r), then = thenText(r);
-      if (narrow) return hasWords(`${name} ${when} ${then}`, search);
+      const asked = hash.get("then"), theirs = r.set_category === asked;
+      if (narrow) return search && search === asked ? theirs : hasWords(`${name} ${when} ${then}`, search);
       if (!stays && find.on && r.enabled !== (find.on === "on")) return false;
       if (ordered && !String(r.priority).startsWith(find.priority.trim())) return false;
-      return hasWords(name, find.name) && hasWords(when, find.when) && hasWords(then, find.then);
+      return hasWords(name, find.name) && hasWords(when, find.when) && (find.then && find.then === asked ? theirs : hasWords(then, find.then));
     }),
   );
   const matched = $derived.by(() => {
@@ -71,7 +74,8 @@
     kept.add(r.id);
     const want = { enabled };
     switching.set(r.id, want);
-    await new Action(true).run((l) => toggleRule(l, { id: r.id, enabled }));
+    const act = new Action(true);
+    if (!(await act.run((l) => toggleRule(l, { id: r.id, enabled }))) && rules.find((x) => x.id === r.id)?.enabled === enabled) act.reset();
     if (switching.get(r.id) === want) switching.delete(r.id);
   }
 
@@ -90,7 +94,7 @@
 
 <PageChrome
   title="Rules"
-  help={{ title: "Rules", body: ["Rules run one after another, lowest priority number first. Each one sees what the earlier ones changed, but can’t change it again. Your own changes always stay."] }}
+  help={{ title: "Rules", body: ["If two rules set the same thing, the lower priority number wins. Your own changes always stay."] }}
   controls={rules.length ? controls : undefined}
   fillControls
 >
@@ -133,7 +137,7 @@
 
 {#snippet then(r: Rule)}
   {#if r.set_category}
-    <CategoryBadge name={r.set_category} icon={looks.get(r.set_category)?.icon} color={looks.get(r.set_category)?.color} />
+    <CategoryBadge class="max-w-full shrink-0" name={r.set_category} icon={looks.get(r.set_category)?.icon} color={looks.get(r.set_category)?.color} />
   {/if}
   {#if r.set_description}<span class="max-w-full truncate"><span class="text-muted-foreground">Payee:</span> {r.set_description}</span>{/if}
   {#if r.set_excluded}<span class="text-muted-foreground shrink-0 rounded-sm border px-1.5 text-xs">Left out</span>{/if}
@@ -169,13 +173,13 @@
     </div>
   </div>
 {:else}
-  <Panel flush class="min-h-96 flex-1" bodyClass="relative">
-    <div class="absolute inset-0 overflow-auto">
+  <Panel flush class="min-h-96 flex-1 low:min-h-0" bodyClass="relative">
+    <div {@attach place} class="absolute inset-0 overflow-auto low:static low:overflow-visible">
       <table class="table-lines flex min-h-full flex-col text-[0.9375rem]">
         <thead class="bg-card sticky top-0 z-10">
           <tr class="{COLUMNS} h-10 border-b">
             <td class="hover:bg-muted/50 relative p-0! {find.on ? 'bg-accent' : ''}">
-              <AppSelect options={ON} bind:value={find.on} label="On or off" onchange={() => kept.clear()} class="absolute inset-0 h-full! rounded-none border-0 bg-transparent! justify-center px-0 pt-2.5 [&>svg]:hidden text-[0.9375rem] focus-visible:ring-inset {find.on ? '' : 'text-muted-foreground'}" />
+              <AppSelect options={ON} bind:value={find.on} label="On or off" onchange={() => kept.clear()} class="absolute inset-0 h-full! rounded-none border-0 bg-transparent! justify-center px-0 pt-0.5 pb-0 [&>svg]:hidden text-[0.9375rem] focus-visible:ring-inset {find.on ? '' : 'text-muted-foreground'}" />
             </td>
             {#if ordered}<ColumnSearch bind:value={find.priority} label="priority" tight class="px-1 text-center" />{/if}
             <ColumnSearch bind:value={find.name} label="rule" class="px-3" />

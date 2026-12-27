@@ -1,12 +1,14 @@
 <script lang="ts">
   import XIcon from "@lucide/svelte/icons/x";
   import { CATEGORY_COLORS, categoryColor, toHex, toHsl, type Hsl } from "#lib/category-look.ts";
+  import { radioKeys } from "#lib/client/radio-keys.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
 
   let { value = $bindable() }: { value: string } = $props();
 
   const START = "#3b82f6";
   const own = $derived(value.startsWith("#"));
+  const at = $derived(own || value in CATEGORY_COLORS ? value : "");
   let last = $state(value.startsWith("#") ? value : START);
   let hsl = $state<Hsl>(toHsl(value.startsWith("#") ? value : START));
   let hex = $state(value.startsWith("#") ? value : START);
@@ -37,19 +39,20 @@
     { part: "l", label: "Lightness", max: 100, track: `#000, hsl(${hsl.h} ${hsl.s}% 50%), #fff` },
   ] as const);
 
-  const DOT = "ring-offset-popover aria-checked:ring-foreground grid size-8 place-items-center rounded-full ring-offset-2 aria-checked:ring-2 sm:size-6";
+  const DOT = "ring-offset-popover aria-checked:ring-foreground grid size-6 place-items-center rounded-full ring-offset-2 aria-checked:ring-2 touch:size-8";
 </script>
 
 {#snippet dot(key: string, label: string, css: string)}
-  <button type="button" role="radio" aria-checked={value === key} aria-label={label} title={label} class="{DOT} {key ? '' : 'border'}" style="background: {css}" onclick={() => (value = key)}>
+  <button type="button" role="radio" aria-checked={value === key} tabindex={key === at ? 0 : -1} aria-label={label} title={label} class="{DOT} {key ? '' : 'border'}" style="background: {css}" onclick={() => (value = key)}>
     {#if !key}<XIcon class="text-muted-foreground size-4" />{/if}
   </button>
 {/snippet}
 
-<div class="grid grid-cols-7 gap-2 py-1 sm:flex sm:justify-between sm:gap-0" role="radiogroup" aria-label="Colour">
+<!-- svelte-ignore a11y_interactive_supports_focus -->
+<div class="flex justify-between py-1 touch:grid touch:grid-cols-7 touch:gap-2" role="radiogroup" aria-label="Colour" onkeydown={radioKeys}>
   {@render dot("", "No colour", "var(--card)")}
   {#each Object.entries(CATEGORY_COLORS) as [key, css] (key)}{@render dot(key, key[0].toUpperCase() + key.slice(1), css)}{/each}
-  <button type="button" role="radio" aria-checked={own} aria-label="Any colour" title="Any colour" class={DOT} style="background: conic-gradient({RAINBOW})" onclick={() => (value = last)}></button>
+  <button type="button" role="radio" aria-checked={own} tabindex={own ? 0 : -1} aria-label="Any colour" title="Any colour" class={DOT} style="background: conic-gradient({RAINBOW})" onclick={() => (value = last)}></button>
 </div>
 
 {#if own}

@@ -25,7 +25,7 @@
     { value: "date:asc", label: "Oldest first" },
     { value: "amount:desc", label: "Most money in" },
     { value: "amount:asc", label: "Most money out" },
-    { value: "description:asc", label: "Payee A–Z" },
+    { value: "description:asc", label: "Payee A to Z" },
   ];
 </script>
 

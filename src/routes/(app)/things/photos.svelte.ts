@@ -25,7 +25,11 @@ export class Photos {
   }
 
   of(t: Thing): string | null {
-    return t.photoId ? (this.#urls.get(this.#key(t)) ?? null) : t.photo;
+    return t.photoId ? this.#urls.get(this.#key(t)) || null : t.photo;
+  }
+
+  waits(t: Thing) {
+    return !!t.photoId && !this.#urls.has(this.#key(t));
   }
 
   #key(t: Thing) {
@@ -39,7 +43,7 @@ export class Photos {
       URL.revokeObjectURL(url);
       this.#urls.delete(key);
     }
-    for (const w of wanted) if (!this.#urls.has(w.key) && !this.#loading.has(w.key)) void this.#load(w);
+    for (const w of wanted) if (!this.#urls.get(w.key) && !this.#loading.has(w.key)) void this.#load(w);
   }
 
   async #load(w: Wanted) {
@@ -48,7 +52,7 @@ export class Photos {
       const bytes = (await db.fetchBody(w.id)) as Uint8Array<ArrayBuffer>;
       if (!this.#gone && this.#wanted.some((x) => x.key === w.key)) this.#urls.set(w.key, URL.createObjectURL(new Blob([bytes], { type: w.type })));
     } catch {
-      return;
+      this.#urls.set(w.key, "");
     } finally {
       this.#loading.delete(w.key);
     }

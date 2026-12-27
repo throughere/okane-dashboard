@@ -3,7 +3,8 @@ import { plainNumber } from "#lib/currency.ts";
 import { filtersKey } from "#lib/client/filters-key.ts";
 import { gotoHash, hash } from "#lib/client/hash-params.svelte.ts";
 import type { Pick } from "#lib/components/app/period-picker.svelte";
-import { FIND_KEYS, MARKS, type Column, type pages } from "#lib/engine/index.ts";
+import { FIND_KEYS, MARKS, NO_CATEGORY, type Column, type pages } from "#lib/engine/index.ts";
+import { data as db } from "#lib/client/store.svelte.ts";
 import { parseDrill } from "#lib/drill.ts";
 
 export type TxPage = ReturnType<typeof pages.transactions>;
@@ -11,13 +12,22 @@ export type Found = ReturnType<typeof pages.searchTransactions>;
 export type Row = Found["rows"][number];
 export type Tx = ReturnType<typeof pages.transactionRows>[number];
 
-const KEYS = { accounts: ["account", "connection", "provider"], categories: ["category"], marks: ["only"], period: ["p", "from", "to", "month"], amount: ["min", "max"] };
+const KEYS = { accounts: ["account", "connection", "provider"], categories: ["category"], marks: ["only"], period: ["p", "from", "to", "month"], amount: ["min", "max", "mc"] };
 
 let going: URLSearchParams | undefined;
 
 const key = () => filtersKey(page.data.user.id);
 
-export const remembered = () => new URLSearchParams(localStorage.getItem(key()) ?? "");
+const isCategory = (name: string) => name === NO_CATEGORY || db.ledger.categoryByName.has(name) || db.ledger.txs.some((t) => t.category === name);
+
+export function remembered() {
+  const p = new URLSearchParams(localStorage.getItem(key()) ?? "");
+  const names = p.getAll("category");
+  if (names.every(isCategory)) return p;
+  p.delete("category");
+  for (const name of names) if (isCategory(name)) p.append("category", name);
+  return p;
+}
 
 export function restore() {
   const p = remembered();
@@ -41,6 +51,11 @@ function rewrite(drop: string[], add: [string, string][] = []) {
 
 const periodKey = (key: string): [string, string][] => (key === "all" && !hash.has("d") ? [] : [["p", key]]);
 
+function amount(edge: "min" | "max", other: "min" | "max", v: string, currency: number) {
+  if (v) return rewrite([edge, "mc"], [[edge, v], ["mc", String(currency)]]);
+  return rewrite((going ?? hash).has(other) ? [edge] : [edge, "mc"]);
+}
+
 export const set = {
   find: (column: Column, v: string) => rewrite([FIND_KEYS[column]], [[FIND_KEYS[column], v]]),
   dir: (v: "all" | "in" | "out") => rewrite(["dir"], v === "all" ? [] : [["dir", v]]),
@@ -51,8 +66,8 @@ export const set = {
   marks: (marks: string[]) => rewrite(KEYS.marks, marks.map((m) => ["only", m])),
   period: (pick: Pick | null) =>
     rewrite(KEYS.period, pick && "from" in pick ? [["from", pick.from], ["to", pick.to]] : periodKey(pick?.range ?? "all")),
-  min: (v: string, currency: number) => rewrite(v ? ["min", "c"] : ["min"], v ? [["min", v], ["c", String(currency)]] : []),
-  max: (v: string, currency: number) => rewrite(v ? ["max", "c"] : ["max"], v ? [["max", v], ["c", String(currency)]] : []),
+  min: (v: string, currency: number) => amount("min", "max", v, currency),
+  max: (v: string, currency: number) => amount("max", "min", v, currency),
   more: () => rewrite([...KEYS.amount, ...KEYS.marks]),
   drill: (kept?: TxPage["filter"]["period"]) =>
     rewrite(["d", ...KEYS.period], kept?.key === "custom" ? [["from", kept.from ?? ""], ["to", kept.to ?? ""]] : kept && kept.key !== "all" ? [["p", kept.key]] : []),
@@ -64,7 +79,7 @@ export const set = {
 };
 
 export const typedAmount = (v: string) => {
-  const n = plainNumber(v);
+  const n = plainNumber(v).replace(/^[-−]/, "");
   return /^\d+(\.\d*)?$|^\.\d+$/.test(n) ? String(Number(n)) : "";
 };
 
@@ -78,7 +93,6 @@ export function moreLabel({ filter: f }: TxPage) {
 
 export const activeCount = ({ filter: f }: TxPage) =>
   [f.period.key !== "all", f.accounts.length, f.categories.length, f.dir !== "all", f.min != null || f.max != null, f.marks.length, f.find.date, f.find.category, f.find.account, f.find.amount].filter(Boolean).length;
-
 
 export function drillLabel({ drill, filter: f }: TxPage) {
   if (!drill) return "";

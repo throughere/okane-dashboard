@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Action } from "#lib/client/action.svelte.ts";
   import { createGroup, deleteGroup, newId, updateGroup } from "#lib/client/commands/index.ts";
   import { takeFresh } from "#lib/client/form.ts";
@@ -30,13 +31,16 @@
   let asking = $state(false);
   let seen = read();
   const form = $state(read());
+  $effect.pre(() => {
+    const now = live && read();
+    if (now) untrack(() => (seen = takeFresh(form, seen, now)));
+  });
   const act = new Action();
   const removal = new Action();
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (await act.run((l) => (group ? updateGroup(l, { ...form, id: group.id }) : createGroup(l, { ...form, id })))) open = false;
-    else if (live) seen = takeFresh(form, seen, read());
   }
 
   async function remove() {
@@ -58,7 +62,7 @@
     {#if group}<Button variant="destructive-ghost" onclick={() => { removal.reset(); asking = true; }}>Delete</Button>{/if}
   {/snippet}
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (open = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending}>{group ? "Save" : "Add"}</Button>
   {/snippet}
 </Popup>

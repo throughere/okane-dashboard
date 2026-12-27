@@ -5,6 +5,7 @@
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchXIcon from "@lucide/svelte/icons/search-x";
   import SlidersIcon from "@lucide/svelte/icons/sliders-horizontal";
+  import { beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { Action } from "#lib/client/action.svelte.ts";
   import { setCategory, withCategory } from "#lib/client/commands/index.ts";
@@ -16,6 +17,7 @@
   import EmptyState from "#lib/components/app/empty-state.svelte";
   import FilterButton from "#lib/components/app/filter-button.svelte";
   import type { ChoiceGroup } from "#lib/components/app/filter-menu.svelte";
+  import { notice } from "#lib/components/app/notice.svelte.ts";
   import PageChrome from "#lib/components/app/page-chrome.svelte";
   import Panel from "#lib/components/app/panel.svelte";
   import SearchField from "#lib/components/app/search-field.svelte";
@@ -30,7 +32,11 @@
   import { activeCount, drillLabel, remembered, restore, set, type Row } from "./filters.svelte.ts";
 
   const all = $derived(pages.transactionRows(db.ledger));
-  const params = $derived(hash.size ? hash : remembered());
+  let popped = $state(false);
+  beforeNavigate((nav) => {
+    popped = nav.type === "popstate";
+  });
+  const params = $derived(hash.size || popped ? hash : remembered());
   const data = $derived(pages.transactions(db.ledger, { search: params }));
   const found = $derived(pages.searchTransactions(db.ledger, all, data));
   const unfolded = new SvelteSet<string>();
@@ -47,7 +53,7 @@
     if (list) picking = null;
   });
   $effect(() => {
-    if (page.route.id === "/(app)/transactions" && !hash.size) untrack(restore);
+    if (page.route.id === "/(app)/transactions" && !hash.size && !popped) untrack(restore);
   });
   let made = $state("");
   let grid = $state<TransactionsGrid>();
@@ -126,7 +132,7 @@
   {#if data.drill && named}
     <FilterButton label={drillLabel(data)} name={drillLabel(data)} hint={data.drill.label} active class="max-w-none flex-1" onclear={() => set.drill()} />
   {/if}
-  <SearchField bind:value={() => search.text, (v) => search.type(v, v ? 200 : 0)} label="Search transactions" placeholder={named ? "" : "Search"} class={named ? "w-9 min-w-0 flex-none sm:w-9" : "sm:w-44"} onfocus={() => (searching = true)} onblur={() => (searching = false)} />
+  <SearchField bind:value={() => search.text, (v) => search.type(v, v ? 100 : 0)} label="Search transactions" placeholder={named ? "" : "Search"} class={named ? "w-9 min-w-0 flex-none sm:w-9" : "sm:w-44"} onfocus={() => (searching = true)} onblur={() => (searching = false)} />
   <Button variant="outline" size="sm" class="shrink-0 gap-1.5" onclick={() => (filtersOpen = true)}>
     <SlidersIcon class="size-3.5" /> <span class={named ? "max-sm:sr-only" : ""}>Filters</span>{#if inFilters}<span class="bg-primary text-primary-foreground num -mr-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs">{inFilters}</span>{/if}
   </Button>
@@ -201,7 +207,7 @@
 {/if}
 
 {#if adding}
-  <CashDialog accounts={data.manualAccounts} categories={pickOptions} onclosed={() => (adding = false)} />
+  <CashDialog accounts={data.manualAccounts} categories={pickOptions} onadded={(id) => found.rows.slice(0, 12).some((r) => r.id === id) || notice.say("Cash entry added")} onclosed={() => (adding = false)} />
 {/if}
 
 <PhoneFilters bind:open={filtersOpen} {data} {found} accounts={accountGroups} categories={categoryGroups} />

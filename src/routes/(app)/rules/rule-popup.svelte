@@ -1,6 +1,6 @@
 <script lang="ts">
   import { count } from "#lib/count.ts";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import XIcon from "@lucide/svelte/icons/x";
   import { Action, errorMessage } from "#lib/client/action.svelte.ts";
@@ -45,6 +45,10 @@
   let seen = $state.raw(untrack(() => read(rule)));
   const form = $state(untrack(() => read(rule)));
   const live = $derived(rule && (data.rules.find((r) => r.id === rule.id) ?? rule));
+  $effect.pre(() => {
+    const now = live && read(live);
+    if (now) untrack(() => (seen = takeFresh(form, seen, now)));
+  });
   const act = new Action();
   const removal = new Action();
 
@@ -78,17 +82,30 @@
 
   const listed = (field: string) => field === "direction" || field === "provider";
 
+  let chose = untrack(() => (rule?.conditions.length ?? 0) > 1);
+  function guessMatch() {
+    const { conditions: [{ field }, ...rest] } = form;
+    if (!chose) form.match = rest.length && field !== "amount" && form.conditions.every((c) => c.field === field && !c.op.startsWith("not_")) ? "any" : "all";
+  }
+
   function pickField(c: (typeof form.conditions)[number], field: string) {
     if (listed(field) || listed(c.field)) c.value = "";
     c.field = field;
     if (!opsFor(field).some((o) => o.value === c.op)) c.op = opsFor(field)[0].value;
+    guessMatch();
     act.reset();
+  }
+
+  async function addCondition() {
+    form.conditions.push(blank());
+    guessMatch();
+    await tick();
+    document.getElementById(`${matchMedia("(pointer: coarse)").matches ? "r-field" : "r-value"}-${form.conditions.length - 1}`)?.focus();
   }
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (await act.run((l) => withCategory(l, made, rule ? updateRule(l, { ...form, id: rule.id }) : createRule(l, { ...form, id })))) open = false;
-    else if (live) seen = takeFresh(form, seen, read(live));
   }
 
   async function remove() {
@@ -98,8 +115,8 @@
   }
 </script>
 
-<Popup bind:open title={live?.name ?? "New rule"} size="lg" error={act.error} busy={act.pending} class="mt-4 max-h-[calc(100dvh-2rem)] sm:mt-[8dvh] sm:max-h-[calc(92dvh-1rem)]" onsubmit={save} onclosed={onclose} oninput={() => act.reset()} bodyClass="gap-5">
-  <div class="flex items-start gap-5">
+<Popup bind:open title={live?.name ?? "New rule"} size="lg" error={act.error} busy={act.pending} class="mt-4 max-h-[calc(100dvh-2rem)] sm:mt-[8dvh] sm:max-h-[calc(92dvh-1rem)]" onsubmit={save} onclosed={onclose} focus={rule ? undefined : "r-value-0"} oninput={() => act.reset()} bodyClass="gap-5">
+  <div class="flex items-start gap-2">
     <Field label="Name" for="r-name" class="flex-1">
       <Input id="r-name" bind:value={form.name} placeholder={form.setCategory || form.setDescription} autocomplete="off" />
     </Field>
@@ -114,15 +131,15 @@
     <div class="flex h-7 items-center gap-2 text-sm font-medium">
       When
       {#if form.conditions.length > 1}
-        <Segmented label="When" size="xs" items={[{ value: "all", label: "all" }, { value: "any", label: "any" }]} bind:value={form.match} />
+        <Segmented label="When" size="xs" items={[{ value: "all", label: "all" }, { value: "any", label: "any" }]} bind:value={form.match} onchange={() => (chose = true)} />
         of these match
       {/if}
     </div>
     {#each form.conditions as c, i (i)}
-      <div class="grid grid-cols-2 items-center gap-2 sm:grid-cols-[11rem_10.5rem_minmax(0,1fr)_auto]">
-        <AppSelect options={fields} value={c.field} onchange={(v) => pickField(c, v)} />
-        <AppSelect options={opsFor(c.field)} bind:value={c.op} onchange={() => act.reset()} />
-        <div class="flex min-w-0 items-center gap-2 max-sm:col-span-2 {form.conditions.length > 1 ? '' : 'sm:col-span-2'}">
+      <div class="grid grid-cols-2 items-center gap-2 sm:grid-cols-[11rem_10.5rem_minmax(0,1fr)]">
+        <AppSelect id="r-field-{i}" label="Field" options={fields} value={c.field} onchange={(v) => pickField(c, v)} />
+        <AppSelect label="Match" options={opsFor(c.field)} bind:value={c.op} onchange={() => { guessMatch(); act.reset(); }} />
+        <div class="flex min-w-0 items-center gap-2 max-sm:col-span-2">
           {#if c.field === "direction"}
             <AppSelect id="r-value-{i}" options={[{ value: "in", label: "Money in" }, { value: "out", label: "Money out" }]} bind:value={c.value} placeholder="Choose" onchange={() => act.reset()} />
           {:else if c.field === "provider"}
@@ -131,15 +148,15 @@
             <Input id="r-value-{i}" bind:value={c.value} placeholder={(c.op === "in" && LIST[c.field]) || EXAMPLE[c.field]} aria-label="Value" autocomplete="off" />
           {/if}
           {#if form.conditions.length > 1}
-            <Button type="button" variant="ghost" size="icon" class="text-muted-foreground size-8 shrink-0" aria-label="Remove condition" onclick={() => { form.conditions.splice(i, 1); act.reset(); }}>
+            <Button type="button" variant="ghost" size="icon" class="text-muted-foreground touch:size-10 size-8 shrink-0" aria-label="Remove condition" onclick={(e) => { e.currentTarget.closest<HTMLElement>("[role=dialog]")?.focus(); form.conditions.splice(i, 1); guessMatch(); act.reset(); }}>
               <XIcon class="size-4" />
             </Button>
           {/if}
         </div>
       </div>
     {/each}
-    <Button type="button" size="sm" variant="outline" class="h-8 gap-1.5 justify-self-start" onclick={() => form.conditions.push(blank())}>
-      <PlusIcon class="size-3.5" /> Condition
+    <Button type="button" variant="outline" class="gap-1.5 justify-self-start" onclick={addCondition}>
+      <PlusIcon class="size-4" /> Condition
     </Button>
   </section>
 
@@ -166,7 +183,7 @@
     {/if}
   </section>
 
-  {#if found}
+  {#if found && !(found.problem && act.error)}
     <div class="bg-muted/40 rounded-xs border text-[0.9375rem]">
       <p class="num flex flex-wrap gap-x-2 px-3 py-1.5" role="status">
         {#if found.problem}
@@ -179,7 +196,7 @@
         {/if}
       </p>
       {#if found.rows.length}
-        <ul class="max-h-[max(9rem,calc(100dvh-43rem))] overflow-y-auto border-t" onscroll={({ currentTarget: u }) => { if (u.scrollTop + u.clientHeight * 2 > u.scrollHeight) shown += MORE; }}>
+        <ul class="overflow-y-auto border-t" style:max-height="max(9rem, calc(100dvh - {38 + 2.5 * form.conditions.length}rem))" onscroll={({ currentTarget: u }) => { if (u.scrollTop + u.clientHeight * 2 > u.scrollHeight) shown += MORE; }}>
           {#each found.rows.slice(0, shown) as { tx: t, payee } (t.id)}
             <li class="grid h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 px-3 max-sm:h-12 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:content-center">
               <span class="num text-muted-foreground max-sm:order-last max-sm:text-xs">{showDay(t.day)}</span>
@@ -196,7 +213,7 @@
     {#if rule}<Button variant="destructive-ghost" onclick={() => { removal.reset(); asking = true; }}>Delete</Button>{/if}
   {/snippet}
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+    <Button variant="ghost" disabled={act.pending} onclick={() => (open = false)}>Cancel</Button>
     <Button type="submit" disabled={act.pending}>{rule ? "Save" : "Add"}</Button>
   {/snippet}
 </Popup>

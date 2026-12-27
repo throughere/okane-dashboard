@@ -2,9 +2,10 @@
   import XIcon from "@lucide/svelte/icons/x";
   import { oneEmoji } from "#lib/category-look.ts";
   import SearchField from "#lib/components/app/search-field.svelte";
-  import { hasWords } from "#lib/fold.ts";
+  import { fold, hasWords } from "#lib/fold.ts";
+  import { EXACT, rank } from "#lib/options.ts";
 
-  type Emoji = { char: string; name: string; words: string };
+  type Emoji = { char: string; name: string; tags: string[] };
 
   let { value = $bindable() }: { value: string } = $props();
 
@@ -21,17 +22,30 @@
       list: data
         .filter((e) => e.group === group)
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-        .map((e) => ({ char: e.unicode, name: e.label, words: [e.label, ...(e.tags ?? [])].join(" ") })),
+        .map((e) => ({ char: e.unicode, name: e.label, tags: e.tags ?? [] })),
     }));
   });
 
   const names = $derived(new Map(all.flatMap((g) => g.list).map((e) => [e.char, e.name])));
-  const often = $derived(OFTEN.map((char) => ({ char, name: names.get(char) ?? char, words: "" })));
+  const plain = (char: string) => char.replaceAll("\uFE0F", "");
+  const COMMON = new Set(OFTEN.map(plain));
+  const often = $derived(OFTEN.map((char) => ({ char, name: names.get(char) ?? char, tags: [] })));
   const typed = $derived(oneEmoji(find));
+  const found = $derived.by(() => {
+    const word = fold(find).trim();
+    const near = (e: Emoji) => {
+      const named = rank(e.name, find);
+      return Math.max(named, e.tags.includes(word) ? EXACT - 0.5 : 0) + (COMMON.has(plain(e.char)) ? 0.4 : 0) + (named ? 0.05 : 0);
+    };
+    return all
+      .flatMap((g) => g.list)
+      .filter((e) => hasWords([e.name, ...e.tags].join(" "), find))
+      .sort((a, b) => near(b) - near(a));
+  });
   const shown = $derived.by(() => {
-    if (typed) return [{ title: "", list: [{ char: typed, name: names.get(typed) ?? typed, words: "" }] }];
-    if (find.trim()) return [{ title: "", list: all.flatMap((g) => g.list).filter((e) => hasWords(e.words, find)) }];
-    const own = value && !OFTEN.includes(value) ? [{ char: value, name: names.get(value) ?? value, words: "" }] : [];
+    if (typed) return [{ title: "", list: [{ char: typed, name: names.get(typed) ?? typed, tags: [] }] }];
+    if (find.trim()) return [{ title: "", list: found }];
+    const own = value && !OFTEN.includes(value) ? [{ char: value, name: names.get(value) ?? value, tags: [] }] : [];
     return [{ title: "", list: [...own, ...often] }, ...all];
   });
   const none = $derived(!shown.some((g) => g.list.length));
@@ -71,7 +85,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="border-b p-1.5" onkeydown={pickFirst}><SearchField bind:value={find} label="Search emoji" class="sm:w-full" /></div>
   <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div bind:this={box} class="h-48 overflow-y-auto overscroll-contain p-1.5" role="radiogroup" aria-label="Emoji" {onkeydown}>
+  <div bind:this={box} class="h-48 overflow-y-auto p-1.5" role="radiogroup" aria-label="Emoji" {onkeydown}>
     {#if none && all.length}<p class="text-muted-foreground grid h-full place-items-center text-sm">Nothing found</p>{/if}
     {#each shown as g, n (g.title)}
       {#if g.title}<p class="text-muted-foreground px-1 pt-3 pb-1 text-xs">{g.title}</p>{/if}
